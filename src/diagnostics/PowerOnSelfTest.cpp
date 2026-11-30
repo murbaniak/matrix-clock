@@ -1,190 +1,110 @@
 
+#include <Arduino.h>
+
 #include "PowerOnSelfTest.h"
 
-using namespace BoardConfig;
-
-// --------------------------------------------------
-// Constructor
-// --------------------------------------------------
-
 PowerOnSelfTest::PowerOnSelfTest(
-    LedStrip& strip,
+    FrameBuffer& frameBuffer,
+    Graphics& graphics,
+    LedMatrixDriver& driver,
     const PostConfig& config
 )
-    : _strip(strip),
+    : _frameBuffer(frameBuffer),
+      _graphics(graphics),
+      _driver(driver),
       _config(config)
 {
 }
 
-// --------------------------------------------------
-// Colour conversion
-// --------------------------------------------------
-
-PixelColor PowerOnSelfTest::makeColor(
-    uint8_t r,
-    uint8_t g,
-    uint8_t b,
-    uint8_t w
-) const
+void PowerOnSelfTest::show()
 {
-#ifdef WOKWI_SIMULATION
-
-    return RgbColor(
-        min(255, r + w),
-        min(255, g + w),
-        min(255, b + w)
-    );
-
-#else
-
-    return RgbwColor(r, g, b, w);
-
-#endif
+    _driver.show(_frameBuffer);
 }
 
-// --------------------------------------------------
-// Matrix coordinate mapping
-// --------------------------------------------------
-
-uint16_t PowerOnSelfTest::pixelIndex(
-    uint8_t x,
-    uint8_t y
-) const
+void PowerOnSelfTest::testMatrixColorChannels()
 {
-    if (y % 2 == 0)
-    {
-        return y * MATRIX_WIDTH + x;
-    }
-
-    return y * MATRIX_WIDTH
-        + (MATRIX_WIDTH - 1 - x);
-}
-
-void PowerOnSelfTest::setPixel(
-    uint8_t x,
-    uint8_t y,
-    PixelColor color
-)
-{
-    if (x >= MATRIX_WIDTH ||
-        y >= MATRIX_HEIGHT)
-    {
-        return;
-    }
-
-    _strip.SetPixelColor(
-        pixelIndex(x, y),
-        color
-    );
-}
-
-// --------------------------------------------------
-// Basic display operations
-// --------------------------------------------------
-
-void PowerOnSelfTest::clear()
-{
-    _strip.ClearTo(makeColor(0, 0, 0));
-}
-
-void PowerOnSelfTest::fill(PixelColor color)
-{
-    _strip.ClearTo(color);
-    _strip.Show();
-}
-
-// --------------------------------------------------
-// Test 1: Colour channels
-// --------------------------------------------------
-
-void PowerOnSelfTest::testColorChannels()
-{
-    const uint8_t b = _config.brightness;
-    const uint16_t duration = _config.colorDurationMs;
-
     Serial.println("[POST] Testing RED");
-    fill(makeColor(b, 0, 0));
-    delay(duration);
+
+    _graphics.clear(MatrixColors::Red);
+    show();
+    delay(_config.MatrixColorDurationMs);
 
     Serial.println("[POST] Testing GREEN");
-    fill(makeColor(0, b, 0));
-    delay(duration);
+
+    _graphics.clear(MatrixColors::Green);
+    show();
+    delay(_config.MatrixColorDurationMs);
 
     Serial.println("[POST] Testing BLUE");
-    fill(makeColor(0, 0, b));
-    delay(duration);
+
+    _graphics.clear(MatrixColors::Blue);
+    show();
+    delay(_config.MatrixColorDurationMs);
 
     Serial.println("[POST] Testing WHITE");
-    fill(makeColor(0, 0, 0, b));
-    delay(duration);
-}
 
-// --------------------------------------------------
-// Test 2: Corner pixels
-// --------------------------------------------------
+    _graphics.clear(MatrixColors::White);
+    show();
+    delay(_config.MatrixColorDurationMs);
+}
 
 void PowerOnSelfTest::testCornerPixels()
 {
     Serial.println("[POST] Testing matrix corners");
 
-    const uint8_t b = _config.brightness;
+    _graphics.clear();
 
-    clear();
-
-    // Top-left: red
-    setPixel(0, 0,
-        makeColor(b, 0, 0));
-
-    // Top-right: green
-    setPixel(MATRIX_WIDTH - 1, 0,
-        makeColor(0, b, 0));
-
-    // Bottom-left: blue
-    setPixel(0, MATRIX_HEIGHT - 1,
-        makeColor(0, 0, b));
-
-    // Bottom-right: white
-    setPixel(
-        MATRIX_WIDTH - 1,
-        MATRIX_HEIGHT - 1,
-        makeColor(0, 0, 0, b)
+    _graphics.drawPixel(
+        0,
+        0,
+        MatrixColors::Red
     );
 
-    _strip.Show();
+    _graphics.drawPixel(
+        FrameBuffer::Width - 1,
+        0,
+        MatrixColors::Green
+    );
+
+    _graphics.drawPixel(
+        0,
+        FrameBuffer::Height - 1,
+        MatrixColors::Blue
+    );
+
+    _graphics.drawPixel(
+        FrameBuffer::Width - 1,
+        FrameBuffer::Height - 1,
+        MatrixColors::White
+    );
+
+    show();
 
     delay(_config.cornerDurationMs);
 }
-
-// --------------------------------------------------
-// Test 3: Column sweep
-// --------------------------------------------------
 
 void PowerOnSelfTest::testColumnSweep()
 {
     Serial.println("[POST] Testing column mapping");
 
-    const PixelColor color = makeColor(
-        0, 0, 0, _config.brightness
-    );
-
-    for (uint8_t x = 0; x < MATRIX_WIDTH; x++)
+    for (int16_t x = 0;
+         x < FrameBuffer::Width;
+         x++)
     {
-        clear();
+        _graphics.clear();
 
-        for (uint8_t y = 0; y < MATRIX_HEIGHT; y++)
-        {
-            setPixel(x, y, color);
-        }
+        _graphics.drawVerticalLine(
+            x,
+            0,
+            FrameBuffer::Height,
+            MatrixColors::White
+        );
 
-        _strip.Show();
+        show();
 
         delay(_config.sweepStepMs);
     }
 }
-
-// --------------------------------------------------
-// Execute POST
-// --------------------------------------------------
 
 void PowerOnSelfTest::run()
 {
@@ -196,36 +116,36 @@ void PowerOnSelfTest::run()
 
     const uint32_t startedAt = millis();
 
+    // Preserve normal application brightness.
+    const uint8_t previousBrightness =
+        _driver.getBrightness();
+
+    _driver.setBrightness(_config.brightness);
+
     Serial.println();
     Serial.println("============================");
     Serial.println(" MATRIX CLOCK POWER-ON TEST ");
     Serial.println("============================");
 
-#ifdef WOKWI_SIMULATION
-    Serial.println("[POST] Target: Wokwi RGB");
-#else
-    Serial.println("[POST] Target: Physical RGBW");
-#endif
-
     Serial.printf(
         "[POST] Matrix: %u x %u\n",
-        MATRIX_WIDTH,
-        MATRIX_HEIGHT
+        static_cast<unsigned>(FrameBuffer::Width),
+        static_cast<unsigned>(FrameBuffer::Height)
     );
 
     Serial.printf(
         "[POST] Pixels: %u\n",
-        PIXEL_COUNT
+        static_cast<unsigned>(FrameBuffer::PixelCount)
     );
 
     Serial.printf(
         "[POST] Brightness: %u/255\n",
-        _config.brightness
+        static_cast<unsigned>(_config.brightness)
     );
 
-    if (_config.testColors)
+    if (_config.testMatrixColors)
     {
-        testColorChannels();
+        testMatrixColorChannels();
     }
 
     if (_config.testCorners)
@@ -238,8 +158,11 @@ void PowerOnSelfTest::run()
         testColumnSweep();
     }
 
-    clear();
-    _strip.Show();
+    _graphics.clear();
+    show();
+
+    // Restore normal application brightness.
+    _driver.setBrightness(previousBrightness);
 
     Serial.printf(
         "[POST] Sequence completed in %lu ms\n",

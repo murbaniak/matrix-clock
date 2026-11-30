@@ -29,7 +29,7 @@
       "top": 0,
       "left": -100,
       "attrs": {
-        "color": "blue",
+        "MatrixColor": "blue",
         "label": "SELECT"
       }
     },
@@ -39,7 +39,7 @@
       "top": 70,
       "left": -100,
       "attrs": {
-        "color": "green",
+        "MatrixColor": "green",
         "label": "+"
       }
     },
@@ -49,7 +49,7 @@
       "top": 140,
       "left": -100,
       "attrs": {
-        "color": "red",
+        "MatrixColor": "red",
         "label": "-"
       }
     },
@@ -59,7 +59,7 @@
       "top": 210,
       "left": -100,
       "attrs": {
-        "color": "yellow",
+        "MatrixColor": "yellow",
         "label": "SET"
       }
     },
@@ -69,7 +69,7 @@
       "top": 280,
       "left": -100,
       "attrs": {
-        "color": "white",
+        "MatrixColor": "white",
         "label": "AUX"
       }
     }

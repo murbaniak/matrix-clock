@@ -1,0 +1,101 @@
+
+{
+  "version": 1,
+  "author": "Maciej Urbaniak",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-led-matrix",
+      "id": "matrix",
+      "top": -320,
+      "left": -300,
+      "attrs": {
+        "rows": "9",
+        "cols": "27",
+        "layout": "serpentine",
+        "pixelShape": "square"
+      }
+    },
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 0,
+      "left": 120,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnSelect",
+      "top": 0,
+      "left": -100,
+      "attrs": {
+        "color": "blue",
+        "label": "SELECT"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnPlus",
+      "top": 70,
+      "left": -100,
+      "attrs": {
+        "color": "green",
+        "label": "+"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnMinus",
+      "top": 140,
+      "left": -100,
+      "attrs": {
+        "color": "red",
+        "label": "-"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnSet",
+      "top": 210,
+      "left": -100,
+      "attrs": {
+        "color": "yellow",
+        "label": "SET"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnAux",
+      "top": 280,
+      "left": -100,
+      "attrs": {
+        "color": "white",
+        "label": "AUX"
+      }
+    }
+  ],
+  "connections": [
+    ["esp:D23", "matrix:DIN", "green", []],
+    ["esp:VIN", "matrix:VDD", "red", []],
+    ["esp:GND.1", "matrix:VSS", "black", []],
+
+    ["esp:D32", "btnSelect:1.r", "blue", []],
+    ["esp:D33", "btnPlus:1.r", "green", []],
+    ["esp:D26", "btnMinus:1.r", "orange", []],
+    ["esp:D14", "btnSet:1.r", "yellow", []],
+    ["esp:D13", "btnAux:1.r", "gray", []],
+
+    ["btnSelect:2.l", "esp:GND.2", "black", []],
+    ["btnPlus:2.l", "esp:GND.2", "black", []],
+    ["btnMinus:2.l", "esp:GND.2", "black", []],
+    ["btnSet:2.l", "esp:GND.2", "black", []],
+    ["btnAux:2.l", "esp:GND.2", "black", []],
+
+    ["esp:TX0", "$serialMonitor:RX", "", []],
+    ["esp:RX0", "$serialMonitor:TX", "", []]
+  ],
+  "serialMonitor": {
+    "display": "terminal"
+  },
+  "dependencies": {}
+}

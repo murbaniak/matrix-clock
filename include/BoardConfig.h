@@ -61,5 +61,6 @@ namespace BoardConfig
     #endif
 
     constexpr uint32_t LED_BRIGHTNESS_TRANSITION_MS = 500;
+    constexpr uint32_t LED_FRAME_REFRESH_INTERVAL_MS = 1000;
 
 }

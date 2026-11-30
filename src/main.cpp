@@ -21,6 +21,7 @@
 #include "events/EventListener.h"
 
 #include "services/DateTimeService.h"
+#include "services/WiFiService.h"
 
 #include "app/AppEvents.h"
 
@@ -42,6 +43,26 @@ EventDispatcher eventDispatcher(eventQueue);
 // --------------------------------------------------
 
 DateTimeService dateTimeService(eventQueue);
+
+#ifdef WOKWI_SIMULATION
+
+WiFiConfig wifiConfig
+{
+    "Wokwi-GUEST",
+    "",
+    6,
+    15000,
+    5000,
+    250
+};
+
+#else
+
+WiFiConfig wifiConfig{};
+
+#endif
+
+WiFiService wifiService(wifiConfig);
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -176,13 +197,39 @@ bool initializeEventInfrastructure()
 
 bool initializeServices()
 {
-    // Simulated initial date and time:
-    // 2026-12-31 23:59:55 UTC
+#ifdef WOKWI_SIMULATION
 
-    constexpr int64_t InitialTimestamp =
+
+    if (!wifiService.begin())
+    {
+        Serial.println(
+            "[APP] WiFiService initialization failed"
+        );
+
+        return false;
+    }
+
+#endif
+
+    DateTimeConfig dateTimeConfig{};
+
+#ifdef WOKWI_SIMULATION
+
+    dateTimeConfig.mode = DateTimeMode::Ntp;
+
+#else
+
+    dateTimeConfig.mode = DateTimeMode::Simulated;
+
+#endif
+
+    dateTimeConfig.initialUtcTimestamp =
         1798761595LL;
 
-    if (!dateTimeService.begin(InitialTimestamp))
+    dateTimeConfig.timezone =
+        "CET-1CEST,M3.5.0,M10.5.0/3";
+   
+    if (!dateTimeService.begin(dateTimeConfig))
     {
         Serial.println(
             "[APP] DateTimeService initialization failed"

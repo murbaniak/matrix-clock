@@ -38,11 +38,21 @@ void TimeView::render(
         _dateTime.hour > 23 ||
         _dateTime.minute > 59)
     {
-        graphics.drawTextCentered(
-            1,
-            "--:--",
-            _color
-        );
+        constexpr int16_t digitPositions[] =
+        {
+            1, 7, 15, 21
+        };
+
+        for (const int16_t x : digitPositions)
+        {
+            for (int16_t i = 0; i < 5; ++i)
+            {
+                graphics.drawPixel(x + i, 4, _color);
+            }
+        }
+
+        graphics.drawPixel(13, 3, _color);
+        graphics.drawPixel(13, 6, _color);
 
         return;
     }
@@ -57,13 +67,7 @@ void TimeView::render(
         '\0'
     };
 
-    graphics.drawTextCentered(
-        1,
-        text,
-        _color
-    );
-
-    // Blink the colon at 1 Hz with a 50% duty cycle.
+    graphics.drawTextCentered(1, text, _color);
 
     const bool colonVisible =
         (nowMs % 1000ULL) < 500ULL;
@@ -71,10 +75,6 @@ void TimeView::render(
     if (!colonVisible)
     {
         graphics.drawVerticalLine(
-            13,
-            1,
-            7,
-            MatrixColors::Black
-        );
+            13, 1, 7, MatrixColors::Black);
     }
 }

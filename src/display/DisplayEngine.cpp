@@ -331,12 +331,19 @@ void DisplayEngine::run()
 
         renderedFrames++;
 
-        // Only transmit if the image changed.
-        if (frameChanged())
+        // Transmit changed frames and periodically refresh static frames.
+        const bool refreshRequired =
+            BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS > 0 &&
+            (nowMs - _lastTransmissionMs >=
+                BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS);
+
+        if (frameChanged() || refreshRequired)
         {
             _driver.show(_frameBuffer);
 
             saveFrame();
+
+            _lastTransmissionMs = monotonicMs();
 
             transmittedFrames++;
         }

@@ -1,14 +1,11 @@
-
 #pragma once
 
 #include <Arduino.h>
 #include <NeoPixelBus.h>
 
 #include "BoardConfig.h"
-
 #include "../graphics/FrameBuffer.h"
 #include "../graphics/MatrixColor.h"
-
 #include "PowerLimiter.h"
 
 class LedMatrixDriver
@@ -18,9 +15,7 @@ public:
 
     void begin();
 
-    void show(
-        const FrameBuffer& frameBuffer
-    );
+    void show(const FrameBuffer& frameBuffer);
 
     void clear();
 
@@ -37,12 +32,12 @@ private:
 #ifdef WOKWI_SIMULATION
 
     using PixelFeature = NeoGrbFeature;
-    using PixelColor = RgbColor;
+    using PixelColor   = RgbColor;
 
 #else
 
     using PixelFeature = NeoGrbwFeature;
-    using PixelColor = RgbwColor;
+    using PixelColor   = RgbwColor;
 
 #endif
 

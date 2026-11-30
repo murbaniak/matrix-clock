@@ -97,4 +97,6 @@ private:
     uint8_t _previousBrightness;    
 
     EventDispatcher& _eventDispatcher;
+
+    uint64_t _lastTransmissionMs = 0;    
 };

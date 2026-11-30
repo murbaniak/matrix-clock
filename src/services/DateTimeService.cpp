@@ -1,56 +1,70 @@
 #include "DateTimeService.h"
 
-#include <Arduino.h>
-#include <ctime>
+#include <WiFi.h>
 #include <esp_timer.h>
+#include <esp_sntp.h>
 
-DateTimeService::DateTimeService(EventQueue& queue)
-    : _queue(queue)
+#include <time.h>
+#include <cstdlib>
+
+#include "../app/AppEvents.h"
+
+std::atomic<bool>
+    DateTimeService::_syncReceived{false};
+
+DateTimeService::DateTimeService(
+    EventQueue& eventQueue)
+    : _eventQueue(eventQueue)
 {
 }
 
-// --------------------------------------------------
-// Initialization
-// --------------------------------------------------
-
 bool DateTimeService::begin(
-    int64_t initialUtcTimestamp)
+    const DateTimeConfig& config)
 {
     if (_taskHandle != nullptr)
     {
         return false;
     }
 
-    _initialUtcTimestamp = initialUtcTimestamp;
+    if (config.timezone == nullptr ||
+        config.timezone[0] == '\0')
+    {
+        Serial.println(
+            "[DATETIME] Invalid timezone"
+        );
+
+        return false;
+    }
+
+    if (config.mode == DateTimeMode::Ntp &&
+        (config.ntpServer1 == nullptr ||
+         config.ntpServer1[0] == '\0' ||
+         config.syncIntervalMs < 15000))
+    {
+        Serial.println(
+            "[DATETIME] Invalid NTP configuration"
+        );
+
+        return false;
+    }
+
+    _config = config;
+
     _startMs = monotonicMs();
 
-    const BaseType_t result = xTaskCreatePinnedToCore(
-        taskEntry,
-        "DateTimeService",
-        TaskStackBytes,
-        this,
-        TaskPriority,
-        &_taskHandle,
-        TaskCore
-    );
+    const BaseType_t result =
+        xTaskCreatePinnedToCore(
+            taskEntry,
+            "DateTimeService",
+            TaskStackBytes,
+            this,
+            TaskPriority,
+            &_taskHandle,
+            TaskCore
+        );
 
     return result == pdPASS;
 }
-
-// --------------------------------------------------
-// Monotonic clock
-// --------------------------------------------------
-
-uint64_t DateTimeService::monotonicMs()
-{
-    return static_cast<uint64_t>(
-        esp_timer_get_time()
-    ) / 1000;
-}
-
-// --------------------------------------------------
-// Task entry
-// --------------------------------------------------
 
 void DateTimeService::taskEntry(void* parameter)
 {
@@ -60,64 +74,175 @@ void DateTimeService::taskEntry(void* parameter)
     service->run();
 }
 
-// --------------------------------------------------
-// Publish current date and time
-// --------------------------------------------------
+uint64_t DateTimeService::monotonicMs()
+{
+    return static_cast<uint64_t>(
+        esp_timer_get_time()
+    ) / 1000ULL;
+}
+
+void DateTimeService::onTimeSynchronized(
+    struct timeval* /* timeValue */)
+{
+    _syncReceived.store(
+        true,
+        std::memory_order_relaxed
+    );
+}
+
+void DateTimeService::updateNtp()
+{
+    if (!_ntpStarted &&
+        WiFi.status() == WL_CONNECTED)
+    {
+        Serial.println(
+            "[DATETIME] Starting NTP synchronization"
+        );
+
+        Serial.printf(
+            "[DATETIME] NTP server: %s\r\n",
+            _config.ntpServer1
+        );
+
+        sntp_set_time_sync_notification_cb(
+            onTimeSynchronized
+        );
+
+        sntp_set_sync_interval(
+            _config.syncIntervalMs
+        );
+
+        configTzTime(
+            _config.timezone,
+            _config.ntpServer1,
+            _config.ntpServer2,
+            _config.ntpServer3
+        );
+
+        _ntpStarted = true;
+    }
+
+    if (_syncReceived.exchange(
+            false,
+            std::memory_order_relaxed))
+    {
+        _hasSynchronized = true;
+
+        const time_t timestamp = time(nullptr);
+
+        struct tm localTime{};
+
+        if (localtime_r(&timestamp, &localTime))
+        {
+            char text[32];
+
+            strftime(
+                text,
+                sizeof(text),
+                "%Y-%m-%d %H:%M:%S %Z",
+                &localTime
+            );
+
+            Serial.printf(
+                "[DATETIME] NTP synchronized: %s\r\n",
+                text
+            );
+        }
+    }
+}
 
 void DateTimeService::publishDateTime()
 {
     const uint64_t nowMs = monotonicMs();
 
-    const uint64_t elapsedSeconds =
-        (nowMs - _startMs) / 1000;
+    AppEvents::DateTimePayload data{};
 
-    const int64_t utcTimestamp =
-        _initialUtcTimestamp +
-        static_cast<int64_t>(elapsedSeconds);
+    data.monotonicMs = nowMs;
 
-    const time_t timestamp =
-        static_cast<time_t>(utcTimestamp);
+    int64_t timestamp = 0;
 
-    struct tm dateTime{};
-
-    AppEvents::DateTimePayload payload{};
-
-    payload.utcTimestamp = utcTimestamp;
-    payload.monotonicMs = nowMs;
-    payload.synchronized = false;
-
-    if (gmtime_r(&timestamp, &dateTime) != nullptr)
+    if (_config.mode == DateTimeMode::Simulated)
     {
-        payload.year = dateTime.tm_year + 1900;
-        payload.month = dateTime.tm_mon + 1;
-        payload.day = dateTime.tm_mday;
+        const uint64_t elapsedSeconds =
+            (nowMs - _startMs) / 1000ULL;
 
-        payload.hour = dateTime.tm_hour;
-        payload.minute = dateTime.tm_min;
-        payload.second = dateTime.tm_sec;
+        timestamp =
+            _config.initialUtcTimestamp +
+            static_cast<int64_t>(elapsedSeconds);
 
-        payload.dayOfWeek = dateTime.tm_wday;
+        data.valid = true;
+        data.synchronized = false;
+    }
+    else
+    {
+        timestamp = static_cast<int64_t>(
+            time(nullptr)
+        );
 
-        payload.valid = true;
+        data.valid = _hasSynchronized;
+        data.synchronized = _hasSynchronized;
     }
 
-    const PublishResult result = _queue.publish(
-        AppEvents::createDateTimeChanged(payload)
-    );
+    data.utcTimestamp = timestamp;
+
+    if (data.valid)
+    {
+        const time_t rawTime =
+            static_cast<time_t>(timestamp);
+
+        struct tm localTime{};
+
+        if (localtime_r(&rawTime, &localTime))
+        {
+            data.year = static_cast<uint16_t>(
+                localTime.tm_year + 1900
+            );
+
+            data.month = static_cast<uint8_t>(
+                localTime.tm_mon + 1
+            );
+
+            data.day = static_cast<uint8_t>(
+                localTime.tm_mday
+            );
+
+            data.hour = static_cast<uint8_t>(
+                localTime.tm_hour
+            );
+
+            data.minute = static_cast<uint8_t>(
+                localTime.tm_min
+            );
+
+            data.second = static_cast<uint8_t>(
+                localTime.tm_sec
+            );
+
+            data.dayOfWeek = static_cast<uint8_t>(
+                localTime.tm_wday
+            );
+        }
+        else
+        {
+            data.valid = false;
+        }
+    }
+
+    const Event event =
+        AppEvents::createDateTimeChanged(data);
+
+    const PublishResult result =
+        _eventQueue.publish(event);
 
     if (result != PublishResult::Enqueued &&
         result != PublishResult::Replaced)
     {
         Serial.printf(
-            "[DATETIME] Publish failed: %u\r\n",
+            "[DATETIME] Event publication failed: %u\r\n",
             static_cast<unsigned>(result)
         );
     }
 }
-
-// --------------------------------------------------
-// Service task
-// --------------------------------------------------
 
 void DateTimeService::run()
 {
@@ -126,18 +251,37 @@ void DateTimeService::run()
         xPortGetCoreID()
     );
 
-    TickType_t lastWakeTime = xTaskGetTickCount();
+    Serial.printf(
+        "[DATETIME] Mode: %s\r\n",
+        _config.mode == DateTimeMode::Simulated
+            ? "Simulated"
+            : "NTP"
+    );
 
-    const TickType_t interval =
-        pdMS_TO_TICKS(PublishIntervalMs);
+    Serial.printf(
+        "[DATETIME] Timezone: %s\r\n",
+        _config.timezone
+    );
+
+    setenv("TZ", _config.timezone, 1);
+
+    tzset();
+
+    TickType_t lastWakeTime =
+        xTaskGetTickCount();
 
     for (;;)
     {
+        if (_config.mode == DateTimeMode::Ntp)
+        {
+            updateNtp();
+        }
+
         publishDateTime();
 
         vTaskDelayUntil(
             &lastWakeTime,
-            interval
+            pdMS_TO_TICKS(PublishIntervalMs)
         );
     }
 }

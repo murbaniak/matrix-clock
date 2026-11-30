@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <atomic>
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -11,6 +12,7 @@
 #include "../views/View.h"
 
 #include "LedMatrixDriver.h"
+#include "BrightnessController.h"
 
 class DisplayEngine
 {
@@ -35,6 +37,10 @@ public:
     );
 
     bool begin();
+
+    void setTargetBrightness(uint8_t brightness);
+
+    uint8_t getTargetBrightness() const;    
 
 private:
     struct ViewEntry
@@ -80,4 +86,10 @@ private:
     void saveFrame();
 
     static uint64_t monotonicMs();
+
+    BrightnessController _brightnessController;
+
+    std::atomic<uint8_t> _targetBrightness;
+
+    uint8_t _previousBrightness;    
 };

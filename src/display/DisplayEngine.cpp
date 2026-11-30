@@ -33,7 +33,10 @@ DisplayEngine::DisplayEngine(
       _viewStartMs(0),
       _taskHandle(nullptr),
       _previousFrame{},
-      _previousFrameValid(false)
+      _previousFrameValid(false),
+      _brightnessController(BoardConfig::LED_DEFAULT_BRIGHTNESS),
+      _targetBrightness(BoardConfig::LED_DEFAULT_BRIGHTNESS),
+      _previousBrightness(BoardConfig::LED_DEFAULT_BRIGHTNESS)      
 {
 }
 
@@ -191,7 +194,8 @@ void DisplayEngine::updateActiveView(
 
 bool DisplayEngine::frameChanged() const
 {
-    if (!_previousFrameValid)
+    if (!_previousFrameValid ||
+        _driver.getBrightness() != _previousBrightness)
     {
         return true;
     }
@@ -224,7 +228,25 @@ void DisplayEngine::saveFrame()
         _previousFrame[i] = pixels[i];
     }
 
+    _previousBrightness = _driver.getBrightness();    
     _previousFrameValid = true;
+}
+
+void DisplayEngine::setTargetBrightness(
+    uint8_t brightness
+)
+{
+    _targetBrightness.store(
+        brightness,
+        std::memory_order_relaxed
+    );
+}
+
+uint8_t DisplayEngine::getTargetBrightness() const
+{
+    return _targetBrightness.load(
+        std::memory_order_relaxed
+    );
 }
 
 // --------------------------------------------------
@@ -248,6 +270,10 @@ void DisplayEngine::run()
         static_cast<unsigned>(_viewCount)
     );
 
+    _brightnessController.setImmediate(
+        _driver.getBrightness()
+    );
+    
     activateView(0, monotonicMs());
 
     TickType_t lastWakeTime =
@@ -266,6 +292,26 @@ void DisplayEngine::run()
     {
         const uint64_t nowMs =
             monotonicMs();
+
+        // Process the latest brightness request.
+
+        const uint8_t targetBrightness =
+            _targetBrightness.load(
+                std::memory_order_relaxed
+            );
+
+        _brightnessController.setTarget(
+            targetBrightness,
+            nowMs,
+            BoardConfig::LED_BRIGHTNESS_TRANSITION_MS
+        );
+
+        _brightnessController.update(nowMs);
+
+        const uint8_t currentBrightness =
+            _brightnessController.getCurrent();
+
+        _driver.setBrightness(currentBrightness);            
 
         // Change active view if required.
         updateActiveView(nowMs);
@@ -317,6 +363,47 @@ void DisplayEngine::run()
                     uxTaskGetStackHighWaterMark(nullptr)
                 )
             );
+
+            const PowerStatus& power =
+                _driver.getPowerStatus();
+
+            Serial.printf(
+                "[POWER] Target: %u, "
+                "current: %u, "
+                "effective: %u, "
+                "requested: %lu mA, "
+                "estimated: %lu mA, "
+                "limited: %s\r\n",
+
+                static_cast<unsigned>(
+                    _brightnessController.getTarget()
+                ),
+
+                static_cast<unsigned>(
+                    power.requestedBrightness
+                ),
+
+                static_cast<unsigned>(
+                    power.effectiveBrightness
+                ),
+
+                static_cast<unsigned long>(
+                    power.requestedCurrentMa
+                ),
+
+                static_cast<unsigned long>(
+                    power.effectiveCurrentMa
+                ),
+
+                power.limitingActive ? "YES" : "NO"
+            );
+
+            if (!power.limitAchievable)
+            {
+                Serial.println(
+                    "[POWER] ERROR: Current limit below idle current"
+                );
+            }            
 
             renderedFrames = 0;
             transmittedFrames = 0;

@@ -12,6 +12,7 @@
 #include "display/DisplayEngine.h"
 
 #include "diagnostics/PowerOnSelfTest.h"
+#include "diagnostics/PowerLimiterTest.h"
 
 #include "views/ClockView.h"
 #include "views/TemperatureView.h"
@@ -96,11 +97,10 @@ void initializeHardware()
 
     display.begin();
 
-#ifdef WOKWI_SIMULATION
-    display.setBrightness(255);
-#else
-    display.setBrightness(64);
-#endif
+    display.setBrightness(
+      BoardConfig::LED_DEFAULT_BRIGHTNESS
+    );
+
 }
 
 // --------------------------------------------------
@@ -152,6 +152,20 @@ void setup()
     // task takes ownership of the graphics subsystem.
     post.run();
 
+#ifdef WOKWI_SIMULATION
+
+    if (!PowerLimiterTest::run())
+    {
+        Serial.println(
+            "[APP] ERROR: Power limiter test failed"
+        );
+
+        return;
+    }
+
+#endif
+
+
     graphics.setFont(font5x7);
 
     Serial.printf(
@@ -197,9 +211,53 @@ void setup()
 
 void loop()
 {
-    // The display task operates independently.
-    // Future application services will be added
-    // without accessing the framebuffer directly.
+#ifdef WOKWI_SIMULATION
+
+    static constexpr uint8_t BrightnessLevels[] =
+    {
+        255,
+        128,
+        32,
+        0,
+        64,
+        255
+    };
+
+    static constexpr size_t LevelCount =
+        sizeof(BrightnessLevels) /
+        sizeof(BrightnessLevels[0]);
+
+    static size_t index = 0;
+
+    static uint32_t lastChangeMs = millis();
+
+    const uint32_t nowMs = millis();
+
+    if (nowMs - lastChangeMs >= 5000UL)
+    {
+        lastChangeMs = nowMs;
+
+        index = (index + 1) % LevelCount;
+
+        const uint8_t brightness =
+            BrightnessLevels[index];
+
+        Serial.printf(
+            "[APP] Requesting brightness: %u\r\n",
+            static_cast<unsigned>(brightness)
+        );
+
+        displayEngine.setTargetBrightness(
+            brightness
+        );
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(50));
+
+#else
 
     vTaskDelay(pdMS_TO_TICKS(1000));
+
+#endif
 }
+

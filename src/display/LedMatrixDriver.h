@@ -5,8 +5,11 @@
 #include <NeoPixelBus.h>
 
 #include "BoardConfig.h"
+
 #include "../graphics/FrameBuffer.h"
 #include "../graphics/MatrixColor.h"
+
+#include "PowerLimiter.h"
 
 class LedMatrixDriver
 {
@@ -15,7 +18,9 @@ public:
 
     void begin();
 
-    void show(const FrameBuffer& frameBuffer);
+    void show(
+        const FrameBuffer& frameBuffer
+    );
 
     void clear();
 
@@ -23,17 +28,21 @@ public:
 
     uint8_t getBrightness() const;
 
+    uint8_t getEffectiveBrightness() const;
+
+    const PowerStatus& getPowerStatus() const;
+
 private:
 
 #ifdef WOKWI_SIMULATION
 
     using PixelFeature = NeoGrbFeature;
-    using PixelColor   = RgbColor;
+    using PixelColor = RgbColor;
 
 #else
 
     using PixelFeature = NeoGrbwFeature;
-    using PixelColor   = RgbwColor;
+    using PixelColor = RgbwColor;
 
 #endif
 
@@ -45,6 +54,9 @@ private:
     LedStrip _strip;
 
     uint8_t _brightness;
+
+    PowerLimiter _powerLimiter;
+    PowerStatus _powerStatus;
 
     uint16_t physicalIndex(
         uint8_t x,

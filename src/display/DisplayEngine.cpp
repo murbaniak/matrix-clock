@@ -22,7 +22,8 @@ namespace
 DisplayEngine::DisplayEngine(
     FrameBuffer& frameBuffer,
     Graphics& graphics,
-    LedMatrixDriver& driver
+    LedMatrixDriver& driver,
+    EventDispatcher& eventDispatcher
 )
     : _frameBuffer(frameBuffer),
       _graphics(graphics),
@@ -36,7 +37,8 @@ DisplayEngine::DisplayEngine(
       _previousFrameValid(false),
       _brightnessController(BoardConfig::LED_DEFAULT_BRIGHTNESS),
       _targetBrightness(BoardConfig::LED_DEFAULT_BRIGHTNESS),
-      _previousBrightness(BoardConfig::LED_DEFAULT_BRIGHTNESS)      
+      _previousBrightness(BoardConfig::LED_DEFAULT_BRIGHTNESS),
+      _eventDispatcher(eventDispatcher)
 {
 }
 
@@ -290,6 +292,8 @@ void DisplayEngine::run()
 
     for (;;)
     {
+        _eventDispatcher.dispatchPending();
+        
         const uint64_t nowMs =
             monotonicMs();
 

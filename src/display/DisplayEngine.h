@@ -7,6 +7,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "../events/EventDispatcher.h"
+
 #include "../graphics/FrameBuffer.h"
 #include "../graphics/Graphics.h"
 #include "../views/View.h"
@@ -22,7 +24,8 @@ public:
     DisplayEngine(
         FrameBuffer& frameBuffer,
         Graphics& graphics,
-        LedMatrixDriver& driver
+        LedMatrixDriver& driver,
+        EventDispatcher& eventDispatcher
     );
 
     DisplayEngine(const DisplayEngine&) = delete;
@@ -92,4 +95,6 @@ private:
     std::atomic<uint8_t> _targetBrightness;
 
     uint8_t _previousBrightness;    
+
+    EventDispatcher& _eventDispatcher;
 };

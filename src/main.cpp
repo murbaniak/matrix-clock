@@ -13,10 +13,35 @@
 
 #include "diagnostics/PowerOnSelfTest.h"
 #include "diagnostics/PowerLimiterTest.h"
+#include "diagnostics/EventQueueTest.h"
+#include "diagnostics/EventDispatcherTest.h"
 
-#include "views/ClockView.h"
+#include "events/EventQueue.h"
+#include "events/EventDispatcher.h"
+#include "events/EventListener.h"
+
+#include "services/DateTimeService.h"
+
+#include "app/AppEvents.h"
+
+#include "views/TimeView.h"
+#include "views/DateView.h"
 #include "views/TemperatureView.h"
 #include "views/ScrollingTextView.h"
+
+// --------------------------------------------------
+// Event infrastructure
+// --------------------------------------------------
+
+EventQueue eventQueue;
+
+EventDispatcher eventDispatcher(eventQueue);
+
+// --------------------------------------------------
+// Application services
+// --------------------------------------------------
+
+DateTimeService dateTimeService(eventQueue);
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -50,16 +75,19 @@ PowerOnSelfTest post(
 DisplayEngine displayEngine(
     frameBuffer,
     graphics,
-    display
+    display,
+    eventDispatcher
 );
 
 // --------------------------------------------------
 // Application views
 // --------------------------------------------------
 
-ClockView clockView(
-    18,
-    30,
+TimeView timeView(
+    MatrixColors::White
+);
+
+DateView dateView(
     MatrixColors::White
 );
 
@@ -98,9 +126,72 @@ void initializeHardware()
     display.begin();
 
     display.setBrightness(
-      BoardConfig::LED_DEFAULT_BRIGHTNESS
+        BoardConfig::LED_DEFAULT_BRIGHTNESS
     );
+}
 
+// --------------------------------------------------
+// Event infrastructure initialization
+// --------------------------------------------------
+
+bool initializeEventInfrastructure()
+{
+    if (!eventQueue.begin())
+    {
+        Serial.println(
+            "[APP] EventQueue initialization failed"
+        );
+
+        return false;
+    }
+
+    if (!eventDispatcher.subscribe(
+            AppEvents::DateTimeChanged,
+            timeView))
+    {
+        Serial.println(
+            "[APP] TimeView subscription failed"
+        );
+
+        return false;
+    }
+
+    if (!eventDispatcher.subscribe(
+            AppEvents::DateTimeChanged,
+            dateView))
+    {
+        Serial.println(
+            "[APP] DateView subscription failed"
+        );
+
+        return false;
+    }
+
+    return true;
+}
+
+// --------------------------------------------------
+// Application service initialization
+// --------------------------------------------------
+
+bool initializeServices()
+{
+    // Simulated initial date and time:
+    // 2026-12-31 23:59:55 UTC
+
+    constexpr int64_t InitialTimestamp =
+        1798761595LL;
+
+    if (!dateTimeService.begin(InitialTimestamp))
+    {
+        Serial.println(
+            "[APP] DateTimeService initialization failed"
+        );
+
+        return false;
+    }
+
+    return true;
 }
 
 // --------------------------------------------------
@@ -111,8 +202,13 @@ bool registerViews()
 {
     return
         displayEngine.addView(
-            clockView,
+            timeView,
             10000
+        )
+        &&
+        displayEngine.addView(
+            dateView,
+            4000
         )
         &&
         displayEngine.addView(
@@ -146,11 +242,16 @@ void setup()
     Serial.println("Matrix Clock starting...");
     Serial.println("========================");
 
+    // Initialize hardware.
+
     initializeHardware();
 
     // POST runs synchronously before the display
     // task takes ownership of the graphics subsystem.
+
     post.run();
+
+    // Run functional diagnostics in Wokwi.
 
 #ifdef WOKWI_SIMULATION
 
@@ -163,15 +264,50 @@ void setup()
         return;
     }
 
+    if (!EventQueueTest::run())
+    {
+        Serial.println(
+            "[APP] ERROR: Event queue test failed"
+        );
+
+        return;
+    }
+
+    if (!EventDispatcherTest::run())
+    {
+        Serial.println(
+            "[APP] ERROR: Event dispatcher test failed"
+        );
+
+        return;
+    }
+
 #endif
 
+    // Initialize graphics.
 
     graphics.setFont(font5x7);
+
+    // Application diagnostics.
 
     Serial.printf(
         "[APP] Framebuffer size: %u bytes\r\n",
         static_cast<unsigned>(
             sizeof(FrameBuffer)
+        )
+    );
+
+    Serial.printf(
+        "[APP] EventQueue size: %u bytes\r\n",
+        static_cast<unsigned>(
+            sizeof(EventQueue)
+        )
+    );
+
+    Serial.printf(
+        "[APP] EventDispatcher size: %u bytes\r\n",
+        static_cast<unsigned>(
+            sizeof(EventDispatcher)
         )
     );
 
@@ -182,6 +318,20 @@ void setup()
         )
     );
 
+    // Initialize the event queue and register
+    // event subscriptions before starting tasks.
+
+    if (!initializeEventInfrastructure())
+    {
+        Serial.println(
+            "[APP] ERROR: Event infrastructure initialization failed"
+        );
+
+        return;
+    }
+
+    // Register application views.
+
     if (!registerViews())
     {
         Serial.println(
@@ -190,6 +340,21 @@ void setup()
 
         return;
     }
+
+    // Start application services.
+
+    if (!initializeServices())
+    {
+        Serial.println(
+            "[APP] ERROR: Service initialization failed"
+        );
+
+        return;
+    }
+
+    // Start the display task.
+    // From this point onward, DisplayEngine owns
+    // event dispatching and graphics rendering.
 
     if (!displayEngine.begin())
     {
@@ -211,53 +376,5 @@ void setup()
 
 void loop()
 {
-#ifdef WOKWI_SIMULATION
-
-    static constexpr uint8_t BrightnessLevels[] =
-    {
-        255,
-        128,
-        32,
-        0,
-        64,
-        255
-    };
-
-    static constexpr size_t LevelCount =
-        sizeof(BrightnessLevels) /
-        sizeof(BrightnessLevels[0]);
-
-    static size_t index = 0;
-
-    static uint32_t lastChangeMs = millis();
-
-    const uint32_t nowMs = millis();
-
-    if (nowMs - lastChangeMs >= 5000UL)
-    {
-        lastChangeMs = nowMs;
-
-        index = (index + 1) % LevelCount;
-
-        const uint8_t brightness =
-            BrightnessLevels[index];
-
-        Serial.printf(
-            "[APP] Requesting brightness: %u\r\n",
-            static_cast<unsigned>(brightness)
-        );
-
-        displayEngine.setTargetBrightness(
-            brightness
-        );
-    }
-
-    vTaskDelay(pdMS_TO_TICKS(50));
-
-#else
-
     vTaskDelay(pdMS_TO_TICKS(1000));
-
-#endif
 }
-

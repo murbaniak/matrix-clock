@@ -1,0 +1,58 @@
+Matrix Clock
+
+
+An ESP32-based smart LED matrix clock built using C++, PlatformIO and the Arduino framework. The project aims to provide a configurable, extensible clock with environmental sensing, network services and an interactive user interface.
+Project status
+Work in progress. The initial PlatformIO project builds successfully. The features and hardware configuration below describe the intended design and are subject to change; they are not a claim of completed or hardware-validated functionality.
+Planned features
+- 27 × 9 addressable RGBW LED matrix (243 pixels).
+- Custom 5 × 7 bitmap fonts, scrolling text and display animations.
+- Wi-Fi connectivity and NTP time synchronization.
+- Ambient temperature and light measurements.
+- Automatic display brightness and presence-based activation.
+- Local weather information and Google Calendar integration.
+- Physical controls: SELECT, PLUS, MINUS, SET and optional AUX.
+- Persistent user settings and configurable display modes.
+- Wokwi simulation for firmware development and testing.
+Target hardware
+Component	Description
+ESP32-WROOM-32	30-pin development board
+SK6812 RGBW	27 × 9 addressable LED matrix
+BH1750	I2C ambient light sensor
+MAX6675	K-type thermocouple interface; alternative ambient sensor under consideration
+HLK-LD2410C	24 GHz human presence radar
+Push buttons	Four or five momentary switches
+Power supply	Regulated 5 V DC, 10 A
+74AHCT125	Proposed LED data logic-level shifter
+
+
+Software architecture
+The intended architecture separates application logic, graphics rendering, hardware drivers and network services. FreeRTOS tasks and event queues coordinate display updates, sensor readings and user input. A hardware-independent framebuffer and bitmap font engine support reusable graphics and animation logic. NeoPixelBus is the intended LED driver library.
+Development environment
+- Visual Studio Code
+- PlatformIO IDE
+- Arduino framework for ESP32
+- C++
+- Wokwi (planned simulation environment)
+Getting started
+Clone the repository:
+git clone https://github.com/murbaniak/matrix-clock.git
+cd matrix-clock
+Open the project in Visual Studio Code with the PlatformIO extension installed. PlatformIO resolves dependencies declared in platformio.ini.
+
+Build the firmware:
+pio run
+To upload to a compatible connected ESP32 and open the serial monitor:
+pio run -t upload
+pio device monitor
+Check the board configuration and GPIO assignments before connecting external hardware.
+Simulation
+Wokwi integration is planned. Once the simulation configuration is available, the firmware can be built with PlatformIO and launched using the Wokwi VS Code extension. Some sensors or RGBW LED behavior may require custom simulation models.
+Configuration and security
+Keep Wi-Fi passwords, API keys, OAuth credentials, tokens and personal configuration outside version control. Do not commit secrets to this repository.
+Scope
+This repository covers the open-source firmware and associated software documentation. Mechanical designs, enclosure models and manufacturing files are outside its scope and are not licensed by this repository.
+License
+The software in this repository is licensed under the MIT License.
+
+Copyright (c) 2026 Maciej Urbaniak.

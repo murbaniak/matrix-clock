@@ -6,9 +6,10 @@
 #include "graphics/MatrixColor.h"
 #include "graphics/FrameBuffer.h"
 #include "graphics/Graphics.h"
+#include "graphics/Font5x7.h"
+#include "graphics/FontSymbols.h"
 
 #include "display/LedMatrixDriver.h"
-
 #include "diagnostics/PowerOnSelfTest.h"
 
 // --------------------------------------------------
@@ -17,6 +18,9 @@
 
 FrameBuffer frameBuffer;
 Graphics graphics(frameBuffer);
+
+Font5x7 font5x7;
+
 LedMatrixDriver display;
 
 PostConfig postConfig;
@@ -54,132 +58,167 @@ void initializeHardware()
 }
 
 // --------------------------------------------------
-// Graphics test 1: Shapes
+// Display a centered test string
 // --------------------------------------------------
 
-void testShapes()
+void showText(
+    const char* text,
+    const MatrixColor& color,
+    uint32_t durationMs = 2000
+)
 {
-    Serial.println("[GRAPHICS] Shapes");
+    Serial.printf(
+        "[FONT] \"%s\" - width: %ld px\r\n",
+        text,
+        static_cast<long>(
+            graphics.measureText(text)
+        )
+    );
 
     graphics.clear();
 
-    graphics.drawRect(
-        1, 1, 7, 7,
-        MatrixColors::Red
-    );
-
-    graphics.fillRect(
-        10, 1, 7, 7,
-        MatrixColors::Green
-    );
-
-    graphics.drawLine(
-        19, 1, 25, 7,
-        MatrixColors::Blue
+    graphics.drawTextCentered(
+        1,
+        text,
+        color
     );
 
     display.show(frameBuffer);
+
+    delay(durationMs);
 }
 
-// --------------------------------------------------
-// Graphics test 2: Lines
-// --------------------------------------------------
-
-void testLines()
+void showTemperature(
+    int temperature,
+    bool indoor,
+    uint32_t durationMs = 3000
+)
 {
-    Serial.println("[GRAPHICS] Lines");
+    char text[16];
+
+    snprintf(
+        text,
+        sizeof(text),
+        "%d\xC2\xB0",
+        temperature
+    );
+
+    const MatrixColor& color = indoor
+        ? MatrixColors::IndoorTemperature
+        : MatrixColors::OutdoorTemperature;
+
+    const uint32_t symbol = indoor
+        ? FontSymbols::House
+        : FontSymbols::Tree;
 
     graphics.clear();
 
-    graphics.drawHorizontalLine(
-        0, 0, 27,
-        MatrixColors::Red
+    // Fixed pictogram position
+    graphics.drawChar(
+        0,
+        1,
+        symbol,
+        color
     );
 
-    graphics.drawHorizontalLine(
-        0, 8, 27,
-        MatrixColors::Blue
-    );
-
-    graphics.drawVerticalLine(
-        13, 0, 9,
-        MatrixColors::Green
-    );
-
-    graphics.drawLine(
-        0, 0, 26, 8,
-        MatrixColors::White
+    // Right-aligned temperature
+    graphics.drawTextRight(
+        1,
+        text,
+        color
     );
 
     display.show(frameBuffer);
+
+    Serial.printf(
+        "[TEMP] %s: %s\r\n",
+        indoor ? "Indoor" : "Outdoor",
+        text
+    );
+
+    delay(durationMs);
 }
 
 // --------------------------------------------------
-// Graphics test 3: Clipping
+// Scrolling text test
 // --------------------------------------------------
 
-void testClipping()
+void testScrollingText()
 {
-    Serial.println("[GRAPHICS] Clipping");
+    const char* text =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789";
 
-    graphics.clear();
+    const int32_t width =
+        graphics.measureText(text);
 
-    graphics.fillRect(
-        -3, -3, 8, 8,
-        MatrixColors::Yellow
+    Serial.printf(
+        "[FONT] Scrolling text: %ld px\r\n",
+        static_cast<long>(width)
     );
 
-    graphics.fillRect(
-        23, 5, 8, 8,
-        MatrixColors::Cyan
-    );
-
-    graphics.drawHorizontalLine(
-        9, 4, 9,
-        MatrixColors::Magenta
-    );
-
-    // These writes must be safely ignored.
-    graphics.drawPixel(-1, 0, MatrixColors::Red);
-    graphics.drawPixel(27, 0, MatrixColors::Red);
-    graphics.drawPixel(0, 9, MatrixColors::Red);
-
-    display.show(frameBuffer);
-}
-
-// --------------------------------------------------
-// Graphics test 4: Colour rendering
-// --------------------------------------------------
-
-void testMatrixColors()
-{
-    Serial.println("[GRAPHICS] Colours");
-
-    graphics.clear();
-
-    const MatrixColor MatrixColors[] =
+    for (int32_t x = FrameBuffer::Width;
+         x >= -width;
+         x--)
     {
-        MatrixColors::Red,
-        MatrixColors::Green,
-        MatrixColors::Blue,
-        MatrixColors::White,
-        MatrixColors::Yellow,
-        MatrixColors::Cyan,
-        MatrixColors::Magenta
-    };
+        graphics.clear();
 
-    for (uint8_t i = 0; i < 7; i++)
-    {
-        graphics.fillRect(
-            i * 4,
-            0,
-            4,
-            FrameBuffer::Height,
-            MatrixColors[i]
+        graphics.drawText(
+            static_cast<int16_t>(x),
+            1,
+            text,
+            MatrixColors::White
         );
+
+        display.show(frameBuffer);
+
+        delay(75);
     }
+}
+
+// --------------------------------------------------
+// Text alignment test
+// --------------------------------------------------
+
+void testAlignment()
+{
+    Serial.println("[FONT] Left alignment");
+
+    graphics.clear();
+
+    graphics.drawText(
+        0, 1,
+        "LEFT",
+        MatrixColors::Red
+    );
 
     display.show(frameBuffer);
+    delay(2000);
+
+    Serial.println("[FONT] Center alignment");
+
+    graphics.clear();
+
+    graphics.drawTextCentered(
+        1,
+        "MID",
+        MatrixColors::Green
+    );
+
+    display.show(frameBuffer);
+    delay(2000);
+
+    Serial.println("[FONT] Right alignment");
+
+    graphics.clear();
+
+    graphics.drawTextRight(
+        1,
+        "END",
+        MatrixColors::Blue
+    );
+
+    display.show(frameBuffer);
+    delay(2000);
 }
 
 // --------------------------------------------------
@@ -199,31 +238,55 @@ void setup()
 
     post.run();
 
-    Serial.println("[APP] Initialization complete");
+    graphics.setFont(font5x7);
 
     Serial.printf(
-        "[APP] Framebuffer size: %u bytes\n",
-        static_cast<unsigned>(sizeof(FrameBuffer))
+        "[APP] Font height: %u px\r\n",
+        static_cast<unsigned>(
+            graphics.getFontHeight()
+        )
     );
 
-    Serial.println("[APP] Starting graphics tests");
+    Serial.println("[APP] Starting font tests");
 }
 
 // --------------------------------------------------
-// Temporary graphics demonstration
+// Temporary font demonstration
 // --------------------------------------------------
 
 void loop()
 {
-    testShapes();
-    delay(3000);
+    // Static clock
+    showText("18:30", MatrixColors::White, 4000);
 
-    testLines();
-    delay(3000);
+    // Numeric glyphs
+    showText("12:45", MatrixColors::Green);
+    showText("06:79", MatrixColors::Cyan);
 
-    testClipping();
-    delay(3000);
+    // Temperature and UTF-8 degree symbol
+    //showText("23\xC2\xB0" "C", MatrixColors::Orange);
+    //showText("-5\xC2\xB0" "C", MatrixColors::Blue);
 
-    testMatrixColors();
-    delay(3000);
+    showTemperature(23, true);
+    showTemperature(5, false);
+    showTemperature(-5, false);
+    showTemperature(-12, false);
+    showTemperature(0, false);
+    showTemperature(35, false);
+
+    // Humidity
+    showText("65%", MatrixColors::Cyan);
+
+    // Uppercase letters
+    showText("TEMP", MatrixColors::Yellow);
+    showText("WIND", MatrixColors::Green);
+
+    // Automatic uppercase conversion
+    showText("test", MatrixColors::Magenta);
+
+    // Text alignment
+    testAlignment();
+
+    // All letters and digits
+    testScrollingText();
 }

@@ -194,3 +194,334 @@ void Graphics::fillRect(
         );
     }
 }
+
+
+// --------------------------------------------------
+// Font management
+// --------------------------------------------------
+
+void Graphics::setFont(const Font& font)
+{
+    _font = &font;
+}
+
+const Font* Graphics::getFont() const
+{
+    return _font;
+}
+
+uint8_t Graphics::getFontHeight() const
+{
+    return _font ? _font->height() : 0;
+}
+
+// --------------------------------------------------
+// UTF-8 decoding
+// --------------------------------------------------
+
+uint32_t Graphics::decodeUtf8(
+    const char*& text
+)
+{
+    const uint8_t first =
+        static_cast<uint8_t>(*text++);
+
+    // Single-byte ASCII
+    if (first < 0x80)
+    {
+        return first;
+    }
+
+    uint8_t continuationCount;
+    uint32_t codepoint;
+    uint32_t minimum;
+
+    if ((first & 0xE0) == 0xC0)
+    {
+        continuationCount = 1;
+        codepoint = first & 0x1F;
+        minimum = 0x80;
+    }
+    else if ((first & 0xF0) == 0xE0)
+    {
+        continuationCount = 2;
+        codepoint = first & 0x0F;
+        minimum = 0x800;
+    }
+    else if ((first & 0xF8) == 0xF0)
+    {
+        continuationCount = 3;
+        codepoint = first & 0x07;
+        minimum = 0x10000;
+    }
+    else
+    {
+        return '?';
+    }
+
+    for (uint8_t i = 0;
+         i < continuationCount;
+         i++)
+    {
+        const uint8_t next =
+            static_cast<uint8_t>(*text);
+
+        if ((next & 0xC0) != 0x80)
+        {
+            return '?';
+        }
+
+        codepoint =
+            (codepoint << 6) | (next & 0x3F);
+
+        text++;
+    }
+
+    // Reject invalid Unicode values.
+    if (codepoint < minimum ||
+        codepoint > 0x10FFFF ||
+        (codepoint >= 0xD800 &&
+         codepoint <= 0xDFFF))
+    {
+        return '?';
+    }
+
+    return codepoint;
+}
+
+// --------------------------------------------------
+// Text measurement
+// --------------------------------------------------
+
+int32_t Graphics::measureText(
+    const char* text
+) const
+{
+    if (!_font || !text || !*text)
+    {
+        return 0;
+    }
+
+    int32_t width = 0;
+    bool first = true;
+
+    while (*text)
+    {
+        const uint32_t codepoint =
+            decodeUtf8(text);
+
+        const Glyph glyph =
+            _font->getGlyph(codepoint);
+
+        if (!first)
+        {
+            width += _font->spacing();
+        }
+
+        width += glyph.width;
+
+        first = false;
+    }
+
+    return width;
+}
+
+// --------------------------------------------------
+// Character rendering
+// --------------------------------------------------
+
+int16_t Graphics::drawChar(
+    int16_t x,
+    int16_t y,
+    uint32_t codepoint,
+    const MatrixColor& color,
+    const MatrixColor* background
+)
+{
+    if (!_font)
+    {
+        return 0;
+    }
+
+    const Glyph glyph =
+        _font->getGlyph(codepoint);
+
+    for (uint8_t row = 0;
+         row < _font->height();
+         row++)
+    {
+        const int32_t py =
+            static_cast<int32_t>(y) + row;
+
+        if (py < 0 || py >= FrameBuffer::Height)
+        {
+            continue;
+        }
+
+        const uint8_t bits = glyph.rows[row];
+
+        for (uint8_t col = 0;
+             col < glyph.width;
+             col++)
+        {
+            const int32_t px =
+                static_cast<int32_t>(x) + col;
+
+            if (px < 0 || px >= FrameBuffer::Width)
+            {
+                continue;
+            }
+
+            const uint8_t mask =
+                1U << (glyph.width - 1 - col);
+
+            if (bits & mask)
+            {
+                drawPixel(px, py, color);
+            }
+            else if (background)
+            {
+                drawPixel(px, py, *background);
+            }
+        }
+    }
+
+    return glyph.width;
+}
+
+// --------------------------------------------------
+// Text rendering
+// --------------------------------------------------
+
+void Graphics::drawText(
+    int16_t x,
+    int16_t y,
+    const char* text,
+    const MatrixColor& color,
+    const MatrixColor* background
+)
+{
+    if (!_font || !text)
+    {
+        return;
+    }
+
+    int32_t cursorX = x;
+
+    while (*text)
+    {
+        const uint32_t codepoint =
+            decodeUtf8(text);
+
+        const Glyph glyph =
+            _font->getGlyph(codepoint);
+
+        // Remaining characters are off-screen.
+        if (cursorX >= FrameBuffer::Width)
+        {
+            break;
+        }
+
+        // Skip characters completely left of screen.
+        if (cursorX + glyph.width > 0)
+        {
+            drawChar(
+                static_cast<int16_t>(cursorX),
+                y,
+                codepoint,
+                color,
+                background
+            );
+        }
+
+        cursorX += glyph.width;
+
+        // Add spacing only between characters.
+        if (*text)
+        {
+            if (background)
+            {
+                for (uint8_t s = 0;
+                     s < _font->spacing();
+                     s++)
+                {
+                    const int32_t px = cursorX + s;
+
+                    if (px >= 0 &&
+                        px < FrameBuffer::Width)
+                    {
+                        drawVerticalLine(
+                            px,
+                            y,
+                            _font->height(),
+                            *background
+                        );
+                    }
+                }
+            }
+
+            cursorX += _font->spacing();
+        }
+    }
+}
+
+// --------------------------------------------------
+// Centered text
+// --------------------------------------------------
+
+void Graphics::drawTextCentered(
+    int16_t y,
+    const char* text,
+    const MatrixColor& color,
+    const MatrixColor* background
+)
+{
+    const int32_t width = measureText(text);
+
+    const int32_t x =
+        (FrameBuffer::Width - width) / 2;
+
+    // Avoid narrowing an extreme negative position.
+    if (x < -32768)
+    {
+        return;
+    }
+
+    drawText(
+        static_cast<int16_t>(x),
+        y,
+        text,
+        color,
+        background
+    );
+}
+
+// --------------------------------------------------
+// Right-aligned text
+// --------------------------------------------------
+
+void Graphics::drawTextRight(
+    int16_t y,
+    const char* text,
+    const MatrixColor& color,
+    const MatrixColor* background
+)
+{
+    const int32_t width = measureText(text);
+
+    const int32_t x =
+        FrameBuffer::Width - width;
+
+    if (x < -32768)
+    {
+        return;
+    }
+
+    drawText(
+        static_cast<int16_t>(x),
+        y,
+        text,
+        color,
+        background
+    );
+}

@@ -128,18 +128,18 @@ void PowerOnSelfTest::run()
     Serial.println("============================");
 
     Serial.printf(
-        "[POST] Matrix: %u x %u\n",
+        "[POST] Matrix: %u x %u\r\n",
         static_cast<unsigned>(FrameBuffer::Width),
         static_cast<unsigned>(FrameBuffer::Height)
     );
 
     Serial.printf(
-        "[POST] Pixels: %u\n",
+        "[POST] Pixels: %u\r\n",
         static_cast<unsigned>(FrameBuffer::PixelCount)
     );
 
     Serial.printf(
-        "[POST] Brightness: %u/255\n",
+        "[POST] Brightness: %u/255\r\n",
         static_cast<unsigned>(_config.brightness)
     );
 
@@ -165,7 +165,7 @@ void PowerOnSelfTest::run()
     _driver.setBrightness(previousBrightness);
 
     Serial.printf(
-        "[POST] Sequence completed in %lu ms\n",
+        "[POST] Sequence completed in %lu ms\r\n",
         static_cast<unsigned long>(
             millis() - startedAt
         )

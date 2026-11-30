@@ -77,4 +77,13 @@ namespace MatrixColors
     constexpr MatrixColor Orange  (255, 128, 0,   0);
 
     constexpr MatrixColor RGBWhite(255, 255, 255, 0);
+
+    constexpr MatrixColor IndoorTemperature(
+        255, 189, 96, 0
+    );
+
+    constexpr MatrixColor OutdoorTemperature(
+        89, 186, 255, 0
+    );
 }
+

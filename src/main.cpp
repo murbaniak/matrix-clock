@@ -1,7 +1,10 @@
 
 #include <Arduino.h>
+#include <memory>
+#include <new>
 
 #include "BoardConfig.h"
+
 
 #include "graphics/MatrixColor.h"
 #include "graphics/FrameBuffer.h"
@@ -15,15 +18,22 @@
 #include "display/DisplayController.h"
 
 #include "diagnostics/PowerOnSelfTest.h"
+
+#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#include "diagnostics/ConfigurationTest.h"
 #include "diagnostics/PowerLimiterTest.h"
 #include "diagnostics/EventQueueTest.h"
 #include "diagnostics/EventDispatcherTest.h"
 #include "diagnostics/ViewRegistryTest.h"
 #include "diagnostics/DisplaySequenceTest.h"
+#endif
 
 #include "events/EventQueue.h"
 #include "events/EventDispatcher.h"
 #include "events/EventListener.h"
+
+#include "config/ConfigurationManager.h"
+#include "config/WiFiCredentials.h"
 
 #include "services/DateTimeService.h"
 #include "services/WiFiService.h"
@@ -39,6 +49,8 @@
 // Event infrastructure
 // --------------------------------------------------
 
+ConfigurationManager configurationManager;
+
 EventQueue eventQueue;
 
 EventDispatcher eventDispatcher(eventQueue);
@@ -49,25 +61,7 @@ EventDispatcher eventDispatcher(eventQueue);
 
 DateTimeService dateTimeService(eventQueue);
 
-#ifdef WOKWI_SIMULATION
-
-WiFiConfig wifiConfig
-{
-    "Wokwi-GUEST",
-    "",
-    6,
-    15000,
-    5000,
-    250
-};
-
-#else
-
-WiFiConfig wifiConfig{};
-
-#endif
-
-WiFiService wifiService(wifiConfig);
+WiFiService wifiService;
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -119,13 +113,8 @@ DisplayController displayController(displayEngine);
 // Application views
 // --------------------------------------------------
 
-TimeView timeView(
-    MatrixColors::White
-);
-
-DateView dateView(
-    MatrixColors::White
-);
+TimeView timeView;
+DateView dateView;
 
 TemperatureView indoorTemperatureView(
     TemperatureSource::Indoor,
@@ -137,11 +126,7 @@ TemperatureView outdoorTemperatureView(
     -5
 );
 
-ScrollingTextView scrollingTextView(
-    "MATRIX CLOCK",
-    MatrixColors::Green,
-    15
-);
+ScrollingTextView scrollingTextView;
 
 // --------------------------------------------------
 // Hardware initialization
@@ -224,41 +209,34 @@ bool initializeEventInfrastructure()
 // Application service initialization
 // --------------------------------------------------
 
-bool initializeServices()
+bool initializeServices(const ServicesConfig& config)
 {
-#ifdef WOKWI_SIMULATION
+    // Credentials remain separate from application configuration.
+    WiFiCredentials credentials{};
 
-
-    if (!wifiService.begin())
+    if (!wifiService.begin(config.wifi, credentials))
     {
-        Serial.println(
-            "[APP] WiFiService initialization failed"
-        );
-
+        Serial.println("[APP] WiFiService initialization failed");
         return false;
     }
 
-#endif
-
-    DateTimeConfig dateTimeConfig{};
+    DateTimeRuntimeConfig runtimeConfig{};
 
 #ifdef WOKWI_SIMULATION
 
-    dateTimeConfig.mode = DateTimeMode::Ntp;
+    runtimeConfig.mode = DateTimeMode::Ntp;
 
 #else
 
-    dateTimeConfig.mode = DateTimeMode::Simulated;
+    runtimeConfig.mode = DateTimeMode::Simulated;
 
 #endif
 
-    dateTimeConfig.initialUtcTimestamp =
-        1798761595LL;
+    runtimeConfig.initialUtcTimestamp = 1798761595LL;
 
-    dateTimeConfig.timezone =
-        "CET-1CEST,M3.5.0,M10.5.0/3";
-   
-    if (!dateTimeService.begin(dateTimeConfig))
+    if (!dateTimeService.begin(
+            config.dateTime,
+            runtimeConfig))
     {
         Serial.println(
             "[APP] DateTimeService initialization failed"
@@ -284,32 +262,143 @@ bool registerViews()
         viewRegistry.registerView("scrolling", scrollingTextView);
 }
  
-bool initializeDisplaySequence()
+bool initializeDisplaySequence(
+    const DisplaySequenceConfig& config)
 {
-    return
-        displaySequence.addEntry(
-            "time",
-            10000
-        ) &&
-        displaySequence.addEntry(
-            "date",
-            4000
-        ) &&
-        displaySequence.addEntry(
-            "indoor",
-            4000
-        ) &&
-        displaySequence.addEntry(
-            "outdoor",
-            4000
-        ) &&
-        displaySequence.addEntry(
-            "scrolling",
-            7000
-        ) &&
-        displaySequence.isValid();
+    displaySequence.clear();
+
+    if (config.entryCount == 0 ||
+        config.entryCount >
+            DisplaySequence::MaxEntries)
+    {
+        Serial.println(
+            "[APP] Invalid display sequence entry count"
+        );
+
+        return false;
+    }
+
+    for (size_t i = 0; i < config.entryCount; ++i)
+    {
+        const auto& entry = config.entries[i];
+
+        if (!displaySequence.addEntry(
+                entry.id,
+                entry.durationMs,
+                entry.enabled))
+        {
+            Serial.printf(
+                "[APP] Failed to add sequence entry %u\r\n",
+                static_cast<unsigned>(i)
+            );
+
+            displaySequence.clear();
+
+            return false;
+        }
+    }
+
+    if (!displaySequence.isValid())
+    {
+        Serial.println(
+            "[APP] Invalid display sequence"
+        );
+
+        displaySequence.clear();
+
+        return false;
+    }
+
+    return true;
 }
 
+
+// --------------------------------------------------
+// Application configuration initialization
+// --------------------------------------------------
+
+bool initializeApplicationConfiguration()
+{
+#ifdef WOKWI_SIMULATION
+    constexpr auto profile = ConfigurationProfile::Wokwi;
+#else
+    constexpr auto profile = ConfigurationProfile::Production;
+#endif
+
+    std::unique_ptr<ApplicationConfig> config(
+        new (std::nothrow) ApplicationConfig{});
+
+    if (!config)
+    {
+        Serial.println("[CONFIG] Snapshot allocation failed");
+        return false;
+    }
+
+    {
+        std::unique_ptr<ValidationResult> result(
+            new (std::nothrow) ValidationResult{});
+
+        if (!result)
+        {
+            Serial.println("[CONFIG] Validation result allocation failed");
+            return false;
+        }
+
+        if (!configurationManager.begin(profile, viewRegistry, *result))
+        {
+            for (size_t i = 0; i < result->errorCount(); ++i)
+            {
+                const auto* error = result->getError(i);
+                Serial.printf("[CONFIG] %s: %s\r\n",
+                              error->path, error->message);
+            }
+            if (result->isTruncated())
+            {
+                Serial.println("[CONFIG] Additional validation errors omitted");
+            }
+            return false;
+        }
+    }
+
+    uint32_t revision = 0;
+    if (!configurationManager.getSnapshot(*config, revision))
+    {
+        Serial.println("[CONFIG] Snapshot retrieval failed");
+        return false;
+    }
+
+    Serial.printf("[CONFIG] Profile: %s, schema: %u, revision: %lu\r\n",
+                  profile == ConfigurationProfile::Wokwi ? "Wokwi" : "Production",
+                  static_cast<unsigned>(config->schemaVersion),
+                  static_cast<unsigned long>(revision));
+
+    const auto& views = config->display.views;
+    timeView.configure(views.time);
+    dateView.configure(views.date);
+    indoorTemperatureView.configure(views.indoor);
+    outdoorTemperatureView.configure(views.outdoor);
+    scrollingTextView.configure(views.scrolling);
+
+    if (!initializeDisplaySequence(config->display.sequence))
+    {
+        Serial.println("[APP] Display sequence initialization failed");
+        return false;
+    }
+
+    if (!displayEngine.configureBrightness(config->display.brightness))
+    {
+        Serial.println("[APP] Brightness configuration failed");
+        return false;
+    }
+
+    if (!initializeServices(config->services))
+    {
+        Serial.println("[APP] Service initialization failed");
+        return false;
+    }
+
+    return true;
+}
 
 // --------------------------------------------------
 // Application setup
@@ -327,7 +416,6 @@ void setup()
     Serial.println("========================");
 
     // Initialize hardware.
-
     initializeHardware();
 
     // POST runs synchronously before the display
@@ -335,9 +423,9 @@ void setup()
 
     post.run();
 
-    // Run functional diagnostics in Wokwi.
+    // Run functional diagnostics when enabled.
 
-#ifdef WOKWI_SIMULATION
+#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 
     if (!PowerLimiterTest::run())
     {
@@ -390,6 +478,7 @@ void setup()
 
     graphics.setFont(font5x7);
 
+#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
     // Application diagnostics.
 
     Serial.printf(
@@ -420,6 +509,8 @@ void setup()
         )
     );
 
+#endif
+
     // Initialize the event queue and register
     // event subscriptions before starting tasks.
 
@@ -443,23 +534,19 @@ void setup()
         return;
     }
 
-    if (!initializeDisplaySequence())
-    {
-        Serial.println(
-            "[APP] Display sequence initialization failed"
-        );
+#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 
+    if (!ConfigurationTest::run(viewRegistry))
+    {
+        Serial.println("[APP] Configuration tests failed");
         return;
     }
 
-    // Start application services.
+#endif    
 
-    if (!initializeServices())
+    if (!initializeApplicationConfiguration())
     {
-        Serial.println(
-            "[APP] ERROR: Service initialization failed"
-        );
-
+        Serial.println("[APP] Configuration initialization failed");
         return;
     }
 

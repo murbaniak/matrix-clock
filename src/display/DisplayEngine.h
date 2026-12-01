@@ -7,10 +7,13 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "../config/BrightnessConfig.h"
+
 #include "../events/EventDispatcher.h"
 
 #include "../graphics/FrameBuffer.h"
 #include "../graphics/Graphics.h"
+
 #include "../views/View.h"
 
 #include "LedMatrixDriver.h"
@@ -54,6 +57,10 @@ public:
 
     bool isModalViewActive() const;    
 
+    bool configureBrightness(
+        const BrightnessConfig& config
+    );    
+
 private:
     FrameBuffer& _frameBuffer;
     Graphics& _graphics;
@@ -87,6 +94,9 @@ private:
     uint8_t _previousBrightness;
 
     uint64_t _lastTransmissionMs = 0;
+
+    uint32_t _brightnessTransitionMs =
+        BoardConfig::LED_BRIGHTNESS_TRANSITION_MS;    
 
     static void taskEntry(void* parameter);
 

@@ -5,6 +5,8 @@
 
 #include "ViewRegistry.h"
 
+#include "../config/ConfigurationLimits.h"
+
 struct DisplaySequenceEntry
 {
     View* view = nullptr;
@@ -15,7 +17,8 @@ struct DisplaySequenceEntry
 class DisplaySequence
 {
 public:
-    static constexpr size_t MaxEntries = 32;
+    static constexpr size_t MaxEntries =
+        ConfigurationLimits::MaxDisplaySequenceEntries;
 
     explicit DisplaySequence(
         const ViewRegistry& registry);

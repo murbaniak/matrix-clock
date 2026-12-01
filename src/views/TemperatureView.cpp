@@ -1,17 +1,26 @@
-
 #include "TemperatureView.h"
-
-#include <cstdio>
-
+#include "../graphics/Graphics.h"
 #include "../graphics/FontSymbols.h"
+
+#include <cmath>
+#include <cstdio>
 
 TemperatureView::TemperatureView(
     TemperatureSource source,
-    int initialTemperature
-)
+    float initialTemperature)
     : _source(source),
-      _temperature(initialTemperature)
+      _temperatureCelsius(initialTemperature)
 {
+    _config.color =
+        source == TemperatureSource::Indoor
+            ? MatrixColors::IndoorTemperature
+            : MatrixColors::OutdoorTemperature;
+}
+
+void TemperatureView::configure(
+    const TemperatureViewConfig& config)
+{
+    _config = config;
 }
 
 const char* TemperatureView::name() const
@@ -23,39 +32,54 @@ const char* TemperatureView::name() const
 
 void TemperatureView::render(
     Graphics& graphics,
-    uint64_t nowMs
-)
+    uint64_t nowMs)
 {
-    const bool indoor =
-        _source == TemperatureSource::Indoor;
+    float temperature = _temperatureCelsius;
 
-    const MatrixColor& color = indoor
-        ? MatrixColors::IndoorTemperature
-        : MatrixColors::OutdoorTemperature;
+    if (_config.unit == TemperatureUnit::Fahrenheit)
+    {
+        temperature =
+            temperature * 9.0f / 5.0f + 32.0f;
+    }
 
-    const uint32_t symbol = indoor
-        ? FontSymbols::House
-        : FontSymbols::Tree;
+    const int roundedTemperature =
+        static_cast<int>(std::round(temperature));
 
     char text[16];
 
-    snprintf(
+    std::snprintf(
         text,
         sizeof(text),
         "%d\xC2\xB0",
-        _temperature
+        roundedTemperature
     );
 
-    graphics.drawChar(
-        0,
-        1,
-        symbol,
-        color
-    );
+    if (_config.showIcon)
+    {
+        const uint32_t symbol =
+            _source == TemperatureSource::Indoor
+                ? FontSymbols::House
+                : FontSymbols::Tree;
 
-    graphics.drawTextRight(
-        1,
-        text,
-        color
-    );
+        graphics.drawChar(
+            0,
+            1,
+            symbol,
+            _config.color
+        );
+
+        graphics.drawTextRight(
+            1,
+            text,
+            _config.color
+        );
+    }
+    else
+    {
+        graphics.drawTextCentered(
+            1,
+            text,
+            _config.color
+        );
+    }
 }

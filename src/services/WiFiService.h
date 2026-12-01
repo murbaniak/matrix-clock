@@ -6,27 +6,27 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-struct WiFiConfig
-{
-    const char* ssid = "";
-    const char* password = "";
+#include "../config/WiFiConfig.h"
+#include "../config/WiFiCredentials.h"
 
-    uint8_t channel = 0;
-
-    uint32_t connectionTimeoutMs = 15000;
-    uint32_t reconnectDelayMs = 5000;
-    uint32_t pollIntervalMs = 250;
-};
 
 class WiFiService
 {
 public:
-    explicit WiFiService(const WiFiConfig& config);
+    explicit WiFiService(
+        const WiFiConfig& config,
+        const WiFiCredentials& credentials
+    );
 
     WiFiService(const WiFiService&) = delete;
     WiFiService& operator=(const WiFiService&) = delete;
 
-    bool begin();
+    WiFiService() = default;
+
+    bool begin(
+        const WiFiConfig& config,
+        const WiFiCredentials& credentials
+);
 
 private:
     enum class State : uint8_t
@@ -41,7 +41,8 @@ private:
     static constexpr UBaseType_t TaskPriority = 1;
     static constexpr BaseType_t TaskCore = 0;
 
-    WiFiConfig _config;
+    WiFiConfig _config{};
+    WiFiCredentials _credentials{};
 
     State _state = State::Disconnected;
 

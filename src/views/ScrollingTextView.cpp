@@ -1,18 +1,11 @@
-
 #include "ScrollingTextView.h"
-
+#include "../graphics/Graphics.h"
 #include "../graphics/FrameBuffer.h"
 
-ScrollingTextView::ScrollingTextView(
-    const char* text,
-    const MatrixColor& color,
-    uint16_t pixelsPerSecond
-)
-    : _text(text),
-      _color(color),
-      _pixelsPerSecond(pixelsPerSecond),
-      _startMs(0)
+void ScrollingTextView::configure(
+    const ScrollingTextViewConfig& config)
 {
+    _config = config;
 }
 
 const char* ScrollingTextView::name() const
@@ -20,50 +13,40 @@ const char* ScrollingTextView::name() const
     return "Scrolling text";
 }
 
-void ScrollingTextView::onEnter(
-    uint64_t nowMs
-)
+void ScrollingTextView::onEnter(uint64_t nowMs)
 {
     _startMs = nowMs;
 }
 
 void ScrollingTextView::render(
     Graphics& graphics,
-    uint64_t nowMs
-)
+    uint64_t nowMs)
 {
     const int32_t textWidth =
-        graphics.measureText(_text);
+        graphics.measureText(_config.text);
 
     if (textWidth <= 0)
     {
         return;
     }
 
+    const int32_t distance =
+        FrameBuffer::Width + textWidth;
+
     const uint64_t elapsedMs =
         nowMs - _startMs;
 
-    const uint32_t distance =
-        FrameBuffer::Width + textWidth;
-
     const uint64_t travelled =
-        elapsedMs * _pixelsPerSecond / 1000ULL;
+        elapsedMs * _config.pixelsPerSecond / 1000ULL;
 
     const int32_t x =
         FrameBuffer::Width -
-        static_cast<int32_t>(
-            travelled % distance
-        );
-
-    if (x < -32768 || x > 32767)
-    {
-        return;
-    }
+        static_cast<int32_t>(travelled % distance);
 
     graphics.drawText(
-        static_cast<int16_t>(x),
+        x,
         1,
-        _text,
-        _color
+        _config.text,
+        _config.color
     );
 }

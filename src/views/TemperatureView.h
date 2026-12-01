@@ -1,7 +1,7 @@
-
 #pragma once
 
 #include "View.h"
+#include "../config/TemperatureViewConfig.h"
 
 enum class TemperatureSource : uint8_t
 {
@@ -14,7 +14,11 @@ class TemperatureView : public View
 public:
     TemperatureView(
         TemperatureSource source,
-        int initialTemperature
+        float initialTemperature
+    );
+
+    void configure(
+        const TemperatureViewConfig& config
     );
 
     const char* name() const override;
@@ -26,5 +30,7 @@ public:
 
 private:
     TemperatureSource _source;
-    int _temperature;
+    float _temperatureCelsius;
+
+    TemperatureViewConfig _config{};
 };

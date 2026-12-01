@@ -2,28 +2,51 @@
 
 #include <esp_timer.h>
 
-WiFiService::WiFiService(const WiFiConfig& config)
-    : _config(config)
+WiFiService::WiFiService(
+    const WiFiConfig& config,
+    const WiFiCredentials& credentials
+)
+    : _config(config),
+      _credentials(credentials)
 {
 }
 
-bool WiFiService::begin()
+bool WiFiService::begin(
+    const WiFiConfig& config,
+    const WiFiCredentials& credentials)
 {
     if (_taskHandle != nullptr)
     {
+        Serial.println(
+            "[WIFI] Service already started"
+        );
+
         return false;
     }
 
-    if (_config.ssid == nullptr ||
-        _config.ssid[0] == '\0' ||
-        _config.password == nullptr ||
-        _config.connectionTimeoutMs == 0 ||
-        _config.reconnectDelayMs == 0 ||
-        _config.pollIntervalMs == 0)
+    if (!config.enabled)
     {
-        Serial.println("[WIFI] Invalid configuration");
+        Serial.println(
+            "[WIFI] Service disabled"
+        );
+
+        return true;
+    }
+
+    if (config.ssid[0] == '\0' ||
+        config.connectionTimeoutMs == 0 ||
+        config.reconnectDelayMs == 0 ||
+        config.pollIntervalMs == 0)
+    {
+        Serial.println(
+            "[WIFI] Invalid configuration"
+        );
+
         return false;
     }
+
+    _config = config;
+    _credentials = credentials;
 
     const BaseType_t result =
         xTaskCreatePinnedToCore(
@@ -36,7 +59,18 @@ bool WiFiService::begin()
             TaskCore
         );
 
-    return result == pdPASS;
+    if (result != pdPASS)
+    {
+        _taskHandle = nullptr;
+
+        Serial.println(
+            "[WIFI] Task creation failed"
+        );
+
+        return false;
+    }
+
+    return true;
 }
 
 void WiFiService::taskEntry(void* parameter)
@@ -69,7 +103,7 @@ void WiFiService::startConnection()
 
     WiFi.begin(
         _config.ssid,
-        _config.password,
+        _credentials.password,
         _config.channel
     );
 

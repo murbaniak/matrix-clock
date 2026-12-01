@@ -3,14 +3,18 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "../config/ConfigurationLimits.h"
 #include "../views/View.h"
 
 class ViewRegistry
 {
 public:
-    static constexpr size_t MaxViews = 16;
-    static constexpr size_t MaxIdLength = 31;
+    static constexpr size_t MaxViews =
+        ConfigurationLimits::MaxRegisteredViews;
 
+    static constexpr size_t MaxIdLength =
+        ConfigurationLimits::MaxViewIdLength;
+        
     ViewRegistry() = default;
 
     ViewRegistry(const ViewRegistry&) = delete;

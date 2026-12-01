@@ -1,22 +1,20 @@
-
 #pragma once
 
 #include "View.h"
+#include "../config/ScrollingTextViewConfig.h"
 
 class ScrollingTextView : public View
 {
 public:
-    ScrollingTextView(
-        const char* text,
-        const MatrixColor& color,
-        uint16_t pixelsPerSecond = 15
+    ScrollingTextView() = default;
+
+    void configure(
+        const ScrollingTextViewConfig& config
     );
 
     const char* name() const override;
 
-    void onEnter(
-        uint64_t nowMs
-    ) override;
+    void onEnter(uint64_t nowMs) override;
 
     void render(
         Graphics& graphics,
@@ -24,9 +22,8 @@ public:
     ) override;
 
 private:
-    const char* _text;
-    MatrixColor _color;
+    ScrollingTextViewConfig _config{};
 
-    uint16_t _pixelsPerSecond;
-    uint64_t _startMs;
+    uint64_t _startMs = 0;
 };
+

@@ -1,11 +1,10 @@
 #include "TimeView.h"
-
 #include "../graphics/Graphics.h"
 
-TimeView::TimeView(const MatrixColor& color)
-    : _color(color),
-      _dateTime{}
+void TimeView::configure(
+    const TimeViewConfig& config)
 {
+    _config = config;
 }
 
 const char* TimeView::name() const
@@ -20,61 +19,69 @@ void TimeView::onEvent(const Event& event)
         return;
     }
 
-    AppEvents::DateTimePayload data{};
+    AppEvents::DateTimePayload payload{};
 
-    if (!event.getPayload(data))
+    if (event.getPayload(payload))
     {
-        return;
+        _dateTime = payload;
     }
-
-    _dateTime = data;
 }
 
 void TimeView::render(
     Graphics& graphics,
     uint64_t nowMs)
 {
-    if (!_dateTime.valid ||
-        _dateTime.hour > 23 ||
-        _dateTime.minute > 59)
+    const auto& color = _config.color;
+
+    if (!_dateTime.valid)
     {
-        constexpr int16_t digitPositions[] =
-        {
-            1, 7, 15, 21
-        };
+        graphics.drawHorizontalLine(1, 4, 5, color);
+        graphics.drawHorizontalLine(7, 4, 5, color);
+        graphics.drawHorizontalLine(15, 4, 5, color);
+        graphics.drawHorizontalLine(21, 4, 5, color);
 
-        for (const int16_t x : digitPositions)
-        {
-            for (int16_t i = 0; i < 5; ++i)
-            {
-                graphics.drawPixel(x + i, 4, _color);
-            }
-        }
-
-        graphics.drawPixel(13, 3, _color);
-        graphics.drawPixel(13, 6, _color);
+        graphics.drawPixel(13, 3, color);
+        graphics.drawPixel(13, 6, color);
 
         return;
     }
 
-    const char text[6] =
+    uint8_t hour = _dateTime.hour;
+    const uint8_t minute = _dateTime.minute;
+
+    if (!_config.use24HourFormat)
     {
-        static_cast<char>('0' + _dateTime.hour / 10),
-        static_cast<char>('0' + _dateTime.hour % 10),
-        ':',
-        static_cast<char>('0' + _dateTime.minute / 10),
-        static_cast<char>('0' + _dateTime.minute % 10),
-        '\0'
-    };
+        hour %= 12;
 
-    graphics.drawTextCentered(1, text, _color);
+        if (hour == 0)
+        {
+            hour = 12;
+        }
+    }
 
-    const bool colonVisible =
-        (nowMs % 1000ULL) < 500ULL;
+    char text[6];
 
-    if (!colonVisible)
+    text[0] = '0' + hour / 10;
+    text[1] = '0' + hour % 10;
+    text[2] = ':';
+    text[3] = '0' + minute / 10;
+    text[4] = '0' + minute % 10;
+    text[5] = '\0';
+
+    graphics.drawTextCentered(
+        1,
+        text,
+        color
+    );
+
+    if (_config.blinkColon &&
+        (nowMs % 1000ULL) >= 500ULL)
     {
         graphics.drawVerticalLine(
-            13, 1, 7, MatrixColors::Black);
+            13,
+            1,
+            7,
+            MatrixColors::Black
+        );
     }
 }

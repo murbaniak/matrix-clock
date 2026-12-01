@@ -19,51 +19,52 @@ DateTimeService::DateTimeService(
 }
 
 bool DateTimeService::begin(
-    const DateTimeConfig& config)
+    const DateTimeConfig& config,
+    const DateTimeRuntimeConfig& runtimeConfig
+)
 {
     if (_taskHandle != nullptr)
     {
         return false;
     }
 
-    if (config.timezone == nullptr ||
-        config.timezone[0] == '\0')
+    if (config.timezone[0] == '\0')
     {
-        Serial.println(
-            "[DATETIME] Invalid timezone"
-        );
-
+        Serial.println("[DATETIME] Invalid timezone");
         return false;
     }
 
-    if (config.mode == DateTimeMode::Ntp &&
-        (config.ntpServer1 == nullptr ||
-         config.ntpServer1[0] == '\0' ||
-         config.syncIntervalMs < 15000))
+    if (runtimeConfig.mode != DateTimeMode::Ntp &&
+        runtimeConfig.mode != DateTimeMode::Simulated)
     {
-        Serial.println(
-            "[DATETIME] Invalid NTP configuration"
-        );
-
+        Serial.println("[DATETIME] Invalid operating mode");
         return false;
+    }
+
+    if (runtimeConfig.mode == DateTimeMode::Ntp)
+    {
+        if (config.ntpServers[0][0] == '\0' ||
+            config.syncIntervalMs < 15000)
+        {
+            Serial.println("[DATETIME] Invalid NTP configuration");
+            return false;
+        }
     }
 
     _config = config;
+    _runtimeConfig = runtimeConfig;
 
     _startMs = monotonicMs();
 
-    const BaseType_t result =
-        xTaskCreatePinnedToCore(
-            taskEntry,
-            "DateTimeService",
-            TaskStackBytes,
-            this,
-            TaskPriority,
-            &_taskHandle,
-            TaskCore
-        );
-
-    return result == pdPASS;
+    return xTaskCreatePinnedToCore(
+        taskEntry,
+        "DateTimeService",
+        TaskStackBytes,
+        this,
+        TaskPriority,
+        &_taskHandle,
+        TaskCore
+    ) == pdPASS;
 }
 
 void DateTimeService::taskEntry(void* parameter)
@@ -92,16 +93,13 @@ void DateTimeService::onTimeSynchronized(
 
 void DateTimeService::updateNtp()
 {
-    if (!_ntpStarted &&
-        WiFi.status() == WL_CONNECTED)
+    if (!_ntpStarted && WiFi.status() == WL_CONNECTED)
     {
-        Serial.println(
-            "[DATETIME] Starting NTP synchronization"
-        );
+        Serial.println("[DATETIME] Starting NTP synchronization");
 
         Serial.printf(
-            "[DATETIME] NTP server: %s\r\n",
-            _config.ntpServer1
+            "[DATETIME] Primary NTP server: %s\r\n",
+            _config.ntpServers[0]
         );
 
         sntp_set_time_sync_notification_cb(
@@ -114,9 +112,11 @@ void DateTimeService::updateNtp()
 
         configTzTime(
             _config.timezone,
-            _config.ntpServer1,
-            _config.ntpServer2,
-            _config.ntpServer3
+            _config.ntpServers[0],
+            _config.ntpServers[1][0] != '\0'
+                ? _config.ntpServers[1] : nullptr,
+            _config.ntpServers[2][0] != '\0'
+                ? _config.ntpServers[2] : nullptr
         );
 
         _ntpStarted = true;
@@ -128,13 +128,13 @@ void DateTimeService::updateNtp()
     {
         _hasSynchronized = true;
 
-        const time_t timestamp = time(nullptr);
+        const time_t now = time(nullptr);
 
         struct tm localTime{};
 
-        if (localtime_r(&timestamp, &localTime))
+        if (localtime_r(&now, &localTime) != nullptr)
         {
-            char text[32];
+            char text[64]{};
 
             strftime(
                 text,
@@ -155,84 +155,82 @@ void DateTimeService::publishDateTime()
 {
     const uint64_t nowMs = monotonicMs();
 
-    AppEvents::DateTimePayload data{};
+    AppEvents::DateTimePayload payload{};
 
-    data.monotonicMs = nowMs;
+    payload.monotonicMs = nowMs;
 
-    int64_t timestamp = 0;
+    int64_t utcTimestamp = 0;
 
-    if (_config.mode == DateTimeMode::Simulated)
+    if (_runtimeConfig.mode == DateTimeMode::Simulated)
     {
         const uint64_t elapsedSeconds =
             (nowMs - _startMs) / 1000ULL;
 
-        timestamp =
-            _config.initialUtcTimestamp +
+        utcTimestamp =
+            _runtimeConfig.initialUtcTimestamp +
             static_cast<int64_t>(elapsedSeconds);
 
-        data.valid = true;
-        data.synchronized = false;
+        payload.valid = true;
+        payload.synchronized = false;
     }
     else
     {
-        timestamp = static_cast<int64_t>(
+        utcTimestamp = static_cast<int64_t>(
             time(nullptr)
         );
 
-        data.valid = _hasSynchronized;
-        data.synchronized = _hasSynchronized;
+        payload.valid = _hasSynchronized;
+        payload.synchronized = _hasSynchronized;
     }
 
-    data.utcTimestamp = timestamp;
+    payload.utcTimestamp = utcTimestamp;
 
-    if (data.valid)
+    if (payload.valid)
     {
-        const time_t rawTime =
-            static_cast<time_t>(timestamp);
+        const time_t timestamp =
+            static_cast<time_t>(utcTimestamp);
 
         struct tm localTime{};
 
-        if (localtime_r(&rawTime, &localTime))
+        if (localtime_r(&timestamp, &localTime) != nullptr)
         {
-            data.year = static_cast<uint16_t>(
+            payload.year = static_cast<uint16_t>(
                 localTime.tm_year + 1900
             );
 
-            data.month = static_cast<uint8_t>(
+            payload.month = static_cast<uint8_t>(
                 localTime.tm_mon + 1
             );
 
-            data.day = static_cast<uint8_t>(
+            payload.day = static_cast<uint8_t>(
                 localTime.tm_mday
             );
 
-            data.hour = static_cast<uint8_t>(
+            payload.hour = static_cast<uint8_t>(
                 localTime.tm_hour
             );
 
-            data.minute = static_cast<uint8_t>(
+            payload.minute = static_cast<uint8_t>(
                 localTime.tm_min
             );
 
-            data.second = static_cast<uint8_t>(
+            payload.second = static_cast<uint8_t>(
                 localTime.tm_sec
             );
 
-            data.dayOfWeek = static_cast<uint8_t>(
+            payload.dayOfWeek = static_cast<uint8_t>(
                 localTime.tm_wday
             );
         }
         else
         {
-            data.valid = false;
+            payload.valid = false;
         }
     }
 
-    const Event event =
-        AppEvents::createDateTimeChanged(data);
-
-    const PublishResult result =
-        _eventQueue.publish(event);
+    const PublishResult result = _eventQueue.publish(
+        AppEvents::createDateTimeChanged(payload)
+    );
 
     if (result != PublishResult::Enqueued &&
         result != PublishResult::Replaced)
@@ -247,15 +245,15 @@ void DateTimeService::publishDateTime()
 void DateTimeService::run()
 {
     Serial.printf(
-        "[DATETIME] Service started on core %d\r\n",
+        "[DATETIME] Task started on core %d\r\n",
         xPortGetCoreID()
     );
 
     Serial.printf(
         "[DATETIME] Mode: %s\r\n",
-        _config.mode == DateTimeMode::Simulated
-            ? "Simulated"
-            : "NTP"
+        _runtimeConfig.mode == DateTimeMode::Ntp
+            ? "NTP"
+            : "Simulated"
     );
 
     Serial.printf(
@@ -264,15 +262,13 @@ void DateTimeService::run()
     );
 
     setenv("TZ", _config.timezone, 1);
-
     tzset();
 
-    TickType_t lastWakeTime =
-        xTaskGetTickCount();
+    TickType_t lastWakeTime = xTaskGetTickCount();
 
     for (;;)
     {
-        if (_config.mode == DateTimeMode::Ntp)
+        if (_runtimeConfig.mode == DateTimeMode::Ntp)
         {
             updateNtp();
         }

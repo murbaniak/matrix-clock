@@ -495,6 +495,57 @@ uint8_t DisplayEngine::getTargetBrightness() const
     );
 }
 
+bool DisplayEngine::configureBrightness(
+    const BrightnessConfig& config)
+{
+    if (_taskHandle != nullptr)
+    {
+        Serial.println(
+            "[DISPLAY] Cannot configure startup brightness "
+            "after task start"
+        );
+
+        return false;
+    }
+
+    const uint8_t initialBrightness =
+        config.mode == BrightnessMode::Manual
+            ? config.manualLevel
+            : config.fallbackLevel;
+
+    _brightnessTransitionMs = config.transitionMs;
+
+    _targetBrightness.store(
+        initialBrightness,
+        std::memory_order_relaxed
+    );
+
+    _brightnessController.setImmediate(
+        initialBrightness
+    );
+
+    _driver.setBrightness(initialBrightness);
+
+    Serial.printf(
+        "[DISPLAY] Brightness mode: %s\r\n",
+        config.mode == BrightnessMode::Manual
+            ? "Manual"
+            : "Automatic"
+    );
+
+    Serial.printf(
+        "[DISPLAY] Initial brightness: %u\r\n",
+        static_cast<unsigned>(initialBrightness)
+    );
+
+    Serial.printf(
+        "[DISPLAY] Brightness transition: %u ms\r\n",
+        static_cast<unsigned>(_brightnessTransitionMs)
+    );
+
+    return true;
+}
+
 // --------------------------------------------------
 // Main rendering task
 // --------------------------------------------------
@@ -580,7 +631,7 @@ void DisplayEngine::run()
         _brightnessController.setTarget(
             targetBrightness,
             nowMs,
-            BoardConfig::LED_BRIGHTNESS_TRANSITION_MS
+            _brightnessTransitionMs
         );
 
         _brightnessController.update(nowMs);
@@ -748,3 +799,4 @@ void DisplayEngine::run()
         }
     }
 }
+

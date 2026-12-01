@@ -1,17 +1,16 @@
 #pragma once
 
 #include "View.h"
-
 #include "../events/EventListener.h"
 #include "../app/AppEvents.h"
-#include "../graphics/MatrixColor.h"
+#include "../config/TimeViewConfig.h"
 
 class TimeView : public View, public EventListener
 {
 public:
-    explicit TimeView(
-        const MatrixColor& color = MatrixColors::White
-    );
+    TimeView() = default;
+
+    void configure(const TimeViewConfig& config);
 
     const char* name() const override;
 
@@ -23,7 +22,7 @@ public:
     ) override;
 
 private:
-    MatrixColor _color;
+    TimeViewConfig _config{};
 
     AppEvents::DateTimePayload _dateTime{};
 };

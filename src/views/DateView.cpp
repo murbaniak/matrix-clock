@@ -1,11 +1,10 @@
 #include "DateView.h"
-
 #include "../graphics/Graphics.h"
 
-DateView::DateView(const MatrixColor& color)
-    : _color(color),
-      _dateTime{}
+void DateView::configure(
+    const DateViewConfig& config)
 {
+    _config = config;
 }
 
 const char* DateView::name() const
@@ -20,48 +19,57 @@ void DateView::onEvent(const Event& event)
         return;
     }
 
-    AppEvents::DateTimePayload data{};
+    AppEvents::DateTimePayload payload{};
 
-    if (!event.getPayload(data))
+    if (event.getPayload(payload))
     {
-        return;
+        _dateTime = payload;
     }
-
-    _dateTime = data;
 }
 
 void DateView::render(
     Graphics& graphics,
-    uint64_t /* nowMs */)
+    uint64_t nowMs)
 {
-    if (!_dateTime.valid ||
-        _dateTime.day < 1 ||
-        _dateTime.day > 31 ||
-        _dateTime.month < 1 ||
-        _dateTime.month > 12)
+    const auto& color = _config.color;
+
+    if (!_dateTime.valid)
     {
         graphics.drawTextCentered(
             1,
             "--.--",
-            _color
+            color
         );
 
         return;
     }
 
-    const char text[6] =
+    uint8_t first;
+    uint8_t second;
+
+    if (_config.format == DateFormat::MonthDay)
     {
-        static_cast<char>('0' + _dateTime.day / 10),
-        static_cast<char>('0' + _dateTime.day % 10),
-        '.',
-        static_cast<char>('0' + _dateTime.month / 10),
-        static_cast<char>('0' + _dateTime.month % 10),
-        '\0'
-    };
+        first = _dateTime.month;
+        second = _dateTime.day;
+    }
+    else
+    {
+        first = _dateTime.day;
+        second = _dateTime.month;
+    }
+
+    char text[6];
+
+    text[0] = '0' + first / 10;
+    text[1] = '0' + first % 10;
+    text[2] = '.';
+    text[3] = '0' + second / 10;
+    text[4] = '0' + second % 10;
+    text[5] = '\0';
 
     graphics.drawTextCentered(
         1,
         text,
-        _color
+        color
     );
 }

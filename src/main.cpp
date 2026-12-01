@@ -26,6 +26,8 @@
 #include "diagnostics/EventDispatcherTest.h"
 #include "diagnostics/ViewRegistryTest.h"
 #include "diagnostics/DisplaySequenceTest.h"
+#include "diagnostics/ConfigurationSerializerTest.h"
+#include "diagnostics/ConfigurationStorageTest.h"
 #endif
 
 #include "events/EventQueue.h"
@@ -33,6 +35,7 @@
 #include "events/EventListener.h"
 
 #include "config/ConfigurationManager.h"
+#include "config/ConfigurationStorage.h"
 #include "config/WiFiCredentials.h"
 
 #include "services/DateTimeService.h"
@@ -50,6 +53,7 @@
 // --------------------------------------------------
 
 ConfigurationManager configurationManager;
+ConfigurationStorage configurationStorage;
 
 EventQueue eventQueue;
 
@@ -372,6 +376,7 @@ bool initializeApplicationConfiguration()
                   static_cast<unsigned>(config->schemaVersion),
                   static_cast<unsigned long>(revision));
 
+
     const auto& views = config->display.views;
     timeView.configure(views.time);
     dateView.configure(views.date);
@@ -399,6 +404,45 @@ bool initializeApplicationConfiguration()
 
     return true;
 }
+
+// --------------------------------------------------
+// Storage initialization
+// --------------------------------------------------
+
+void initializeConfigurationStorage()
+{
+    const uint32_t heapBefore =
+        ESP.getFreeHeap();
+
+    if (!configurationStorage.begin())
+    {
+        Serial.println(
+            "[APP] Continuing without persistent storage"
+        );
+
+        return;
+    }
+
+    const uint32_t heapAfter =
+        ESP.getFreeHeap();
+
+    Serial.printf(
+        "[STORAGE] Heap before mount: %u bytes\r\n",
+        static_cast<unsigned>(heapBefore)
+    );
+
+    Serial.printf(
+        "[STORAGE] Heap after mount:  %u bytes\r\n",
+        static_cast<unsigned>(heapAfter)
+    );
+
+    Serial.printf(
+        "[STORAGE] Mount heap change: %+ld bytes\r\n",
+        static_cast<long>(heapAfter) -
+        static_cast<long>(heapBefore)
+    );
+}
+
 
 // --------------------------------------------------
 // Application setup
@@ -542,7 +586,31 @@ void setup()
         return;
     }
 
+    if (!ConfigurationSerializerTest::run(viewRegistry))
+    {
+        Serial.println(
+            "[ERROR] Configuration serializer tests failed"
+        );
+
+        return;
+    }    
+
 #endif    
+
+    initializeConfigurationStorage();
+
+    #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+
+    if (!ConfigurationStorageTest::run(
+            configurationStorage))
+    {
+        Serial.println(
+            "[WARNING] Configuration storage tests "
+            "failed or were skipped"
+        );
+    }
+
+    #endif
 
     if (!initializeApplicationConfiguration())
     {
@@ -576,5 +644,6 @@ void loop()
 {
     vTaskDelay(pdMS_TO_TICKS(1000));
 }
+
 
 

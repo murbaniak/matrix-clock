@@ -1,0 +1,12 @@
+{
+    "flash_settings": {
+        "flash_size": "4MB"
+    },
+    "flash_files": {
+        "0x1000": ".pio/build/esp32dev_wokwi/bootloader.bin",
+        "0x8000": ".pio/build/esp32dev_wokwi/partitions.bin",
+        "0xe000": ".pio/build/esp32dev_wokwi/boot_app0.bin",
+        "0x10000": ".pio/build/esp32dev_wokwi/firmware.bin",
+        "0x290000": ".pio/build/esp32dev_wokwi/littlefs.bin"
+    }
+}

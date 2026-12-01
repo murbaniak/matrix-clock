@@ -6,26 +6,21 @@
 enum class ValidationErrorCode : uint8_t
 {
     None = 0,
-
     UnsupportedSchemaVersion,
-
     RequiredValueMissing,
-
     InvalidValue,
-
     ValueOutOfRange,
-
     InvalidEnumValue,
-
     InvalidString,
-
     InvalidArrayCount,
-
     InvalidOrdering,
-
     UnknownReference,
-
-    ConflictingValues
+    ConflictingValues,
+    InvalidJson,
+    MissingProperty,
+    UnknownProperty,
+    InvalidType,
+    OutOfMemory    
 };
 
 struct ValidationError

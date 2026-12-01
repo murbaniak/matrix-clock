@@ -1,0 +1,2502 @@
+#include <cstring>
+#include <cmath>
+#include <limits>
+#include <type_traits>
+#include <ArduinoJson.h>
+#include <cstdio>
+
+#include <memory>
+#include <new>
+
+#include "ConfigurationSerializer.h"
+#include "ValidationResult.h"
+
+namespace
+{
+    // --------------------------------------------------
+    // Common value serialization
+    // --------------------------------------------------
+
+    void serializeColor(
+        JsonObject object,
+        const char* key,
+        const MatrixColor& color)
+    {
+        char buffer[10];
+
+        snprintf(
+            buffer,
+            sizeof(buffer),
+            "#%02X%02X%02X%02X",
+            static_cast<unsigned>(color.r),
+            static_cast<unsigned>(color.g),
+            static_cast<unsigned>(color.b),
+            static_cast<unsigned>(color.w)
+        );
+
+        object[key] = buffer;
+    }
+
+    const char* serializeBrightnessMode(
+        BrightnessMode mode)
+    {
+        switch (mode)
+        {
+            case BrightnessMode::Manual:
+                return "manual";
+
+            case BrightnessMode::Automatic:
+                return "automatic";
+        }
+
+        return "invalid";
+    }
+
+    const char* serializeDateFormat(
+        DateFormat format)
+    {
+        switch (format)
+        {
+            case DateFormat::DayMonth:
+                return "dayMonth";
+
+            case DateFormat::MonthDay:
+                return "monthDay";
+        }
+
+        return "invalid";
+    }
+
+    const char* serializeTemperatureUnit(
+        TemperatureUnit unit)
+    {
+        switch (unit)
+        {
+            case TemperatureUnit::Celsius:
+                return "celsius";
+
+            case TemperatureUnit::Fahrenheit:
+                return "fahrenheit";
+        }
+
+        return "invalid";
+    }
+
+    // --------------------------------------------------
+    // Device configuration
+    // --------------------------------------------------
+
+    void serializeDevice(
+        JsonObject object,
+        const DeviceConfig& config)
+    {
+        object["name"] = config.name;
+    }
+
+    // --------------------------------------------------
+    // Service configurations
+    // --------------------------------------------------
+
+    void serializeWiFi(
+        JsonObject object,
+        const WiFiConfig& config)
+    {
+        object["enabled"] = config.enabled;
+        object["ssid"] = config.ssid;
+        object["channel"] = config.channel;
+
+        object["connectionTimeoutMs"] =
+            config.connectionTimeoutMs;
+
+        object["reconnectDelayMs"] =
+            config.reconnectDelayMs;
+
+        object["pollIntervalMs"] =
+            config.pollIntervalMs;
+    }
+
+    void serializeDateTime(
+        JsonObject object,
+        const DateTimeConfig& config)
+    {
+        object["timezone"] = config.timezone;
+
+        JsonArray servers =
+            object["ntpServers"].to<JsonArray>();
+
+        for (size_t i = 0;
+             i < ConfigurationLimits::MaxNtpServers;
+             ++i)
+        {
+            servers.add(config.ntpServers[i]);
+        }
+
+        object["syncIntervalMs"] =
+            config.syncIntervalMs;
+    }
+
+    void serializeAmbientLight(
+        JsonObject object,
+        const AmbientLightConfig& config)
+    {
+        object["enabled"] = config.enabled;
+
+        object["pollIntervalMs"] =
+            config.pollIntervalMs;
+
+        object["smoothingTimeMs"] =
+            config.smoothingTimeMs;
+
+        object["unavailableTimeoutMs"] =
+            config.unavailableTimeoutMs;
+    }
+
+    void serializePresence(
+        JsonObject object,
+        const PresenceConfig& config)
+    {
+        object["enabled"] = config.enabled;
+
+        object["pollIntervalMs"] =
+            config.pollIntervalMs;
+
+        object["sensorAbsenceTimeoutSeconds"] =
+            config.sensorAbsenceTimeoutSeconds;
+
+        object["unavailableTimeoutMs"] =
+            config.unavailableTimeoutMs;
+    }
+
+    void serializeServices(
+        JsonObject object,
+        const ServicesConfig& config)
+    {
+        serializeWiFi(
+            object["wifi"].to<JsonObject>(),
+            config.wifi
+        );
+
+        serializeDateTime(
+            object["dateTime"].to<JsonObject>(),
+            config.dateTime
+        );
+
+        serializeAmbientLight(
+            object["ambientLight"].to<JsonObject>(),
+            config.ambientLight
+        );
+
+        serializePresence(
+            object["presence"].to<JsonObject>(),
+            config.presence
+        );
+    }
+
+    // --------------------------------------------------
+    // Brightness configuration
+    // --------------------------------------------------
+
+    void serializeBrightness(
+        JsonObject object,
+        const BrightnessConfig& config)
+    {
+        object["mode"] =
+            serializeBrightnessMode(config.mode);
+
+        object["manualLevel"] =
+            config.manualLevel;
+
+        object["minimumLevel"] =
+            config.minimumLevel;
+
+        object["maximumLevel"] =
+            config.maximumLevel;
+
+        object["fallbackLevel"] =
+            config.fallbackLevel;
+
+        object["deadband"] =
+            config.deadband;
+
+        object["transitionMs"] =
+            config.transitionMs;
+
+        JsonArray curve =
+            object["curve"].to<JsonArray>();
+
+        for (size_t i = 0;
+             i < config.curvePointCount;
+             ++i)
+        {
+            const auto& point = config.curve[i];
+
+            JsonObject entry =
+                curve.add<JsonObject>();
+
+            entry["lux"] = point.lux;
+            entry["level"] = point.level;
+        }
+    }
+
+    // --------------------------------------------------
+    // Display presence configuration
+    // --------------------------------------------------
+
+    void serializeDisplayPresence(
+        JsonObject object,
+        const DisplayPresenceConfig& config)
+    {
+        object["enabled"] = config.enabled;
+
+        JsonObject dimming =
+            object["dimming"].to<JsonObject>();
+
+        dimming["enabled"] =
+            config.dimming.enabled;
+
+        dimming["timeoutMs"] =
+            config.dimming.timeoutMs;
+
+        dimming["brightnessPercent"] =
+            config.dimming.brightnessPercent;
+
+        JsonObject switchOff =
+            object["switchOff"].to<JsonObject>();
+
+        switchOff["enabled"] =
+            config.switchOff.enabled;
+
+        switchOff["timeoutMs"] =
+            config.switchOff.timeoutMs;
+    }
+
+    // --------------------------------------------------
+    // Display sequence configuration
+    // --------------------------------------------------
+
+    void serializeSequence(
+        JsonArray array,
+        const DisplaySequenceConfig& config)
+    {
+        for (size_t i = 0;
+             i < config.entryCount;
+             ++i)
+        {
+            const auto& entry = config.entries[i];
+
+            JsonObject object =
+                array.add<JsonObject>();
+
+            object["id"] = entry.id;
+            object["enabled"] = entry.enabled;
+            object["durationMs"] = entry.durationMs;
+        }
+    }
+
+    // --------------------------------------------------
+    // Individual view configurations
+    // --------------------------------------------------
+
+    void serializeTimeView(
+        JsonObject object,
+        const TimeViewConfig& config)
+    {
+        serializeColor(
+            object,
+            "color",
+            config.color
+        );
+
+        object["use24HourFormat"] =
+            config.use24HourFormat;
+
+        object["blinkColon"] =
+            config.blinkColon;
+    }
+
+    void serializeDateView(
+        JsonObject object,
+        const DateViewConfig& config)
+    {
+        serializeColor(
+            object,
+            "color",
+            config.color
+        );
+
+        object["format"] =
+            serializeDateFormat(config.format);
+    }
+
+    void serializeTemperatureView(
+        JsonObject object,
+        const TemperatureViewConfig& config)
+    {
+        serializeColor(
+            object,
+            "color",
+            config.color
+        );
+
+        object["unit"] =
+            serializeTemperatureUnit(config.unit);
+
+        object["showIcon"] =
+            config.showIcon;
+    }
+
+    void serializeScrollingTextView(
+        JsonObject object,
+        const ScrollingTextViewConfig& config)
+    {
+        object["text"] = config.text;
+
+        serializeColor(
+            object,
+            "color",
+            config.color
+        );
+
+        object["pixelsPerSecond"] =
+            config.pixelsPerSecond;
+    }
+
+    void serializeViews(
+        JsonObject object,
+        const ViewsConfig& config)
+    {
+        serializeTimeView(
+            object["time"].to<JsonObject>(),
+            config.time
+        );
+
+        serializeDateView(
+            object["date"].to<JsonObject>(),
+            config.date
+        );
+
+        serializeTemperatureView(
+            object["indoor"].to<JsonObject>(),
+            config.indoor
+        );
+
+        serializeTemperatureView(
+            object["outdoor"].to<JsonObject>(),
+            config.outdoor
+        );
+
+        serializeScrollingTextView(
+            object["scrolling"].to<JsonObject>(),
+            config.scrolling
+        );
+    }
+
+    // --------------------------------------------------
+    // Display configuration
+    // --------------------------------------------------
+
+    void serializeDisplay(
+        JsonObject object,
+        const DisplayConfig& config)
+    {
+        serializeBrightness(
+            object["brightness"].to<JsonObject>(),
+            config.brightness
+        );
+
+        serializeDisplayPresence(
+            object["presence"].to<JsonObject>(),
+            config.presence
+        );
+
+        serializeSequence(
+            object["sequence"].to<JsonArray>(),
+            config.sequence
+        );
+
+        serializeViews(
+            object["views"].to<JsonObject>(),
+            config.views
+        );
+    }
+
+    // --------------------------------------------------
+    // JSON deserialization helpers
+    // --------------------------------------------------
+
+    void makePropertyPath(
+        char* output,
+        size_t outputSize,
+        const char* parent,
+        const char* property)
+    {
+        if (parent == nullptr || parent[0] == '\0')
+        {
+            snprintf(
+                output,
+                outputSize,
+                "%s",
+                property
+            );
+        }
+        else
+        {
+            snprintf(
+                output,
+                outputSize,
+                "%s.%s",
+                parent,
+                property
+            );
+        }
+    }
+
+    void makeArrayPath(
+        char* output,
+        size_t outputSize,
+        const char* parent,
+        size_t index)
+    {
+        if (outputSize == 0)
+        {
+            return;
+        }
+
+        char suffix[24];
+
+        const int suffixLength = snprintf(
+            suffix,
+            sizeof(suffix),
+            "[%u]",
+            static_cast<unsigned>(index)
+        );
+
+        if (suffixLength < 0 ||
+            static_cast<size_t>(suffixLength) >= sizeof(suffix) ||
+            static_cast<size_t>(suffixLength) >= outputSize)
+        {
+            output[0] = '\0';
+            return;
+        }
+
+        const size_t suffixSize =
+            static_cast<size_t>(suffixLength);
+
+        const size_t maxParentLength =
+            outputSize - suffixSize - 1;
+
+        const size_t parentLength =
+            strnlen(parent, maxParentLength);
+
+        memcpy(output, parent, parentLength);
+
+        memcpy(
+            output + parentLength,
+            suffix,
+            suffixSize + 1
+        );
+    }
+
+    // --------------------------------------------------
+    // Object property validation
+    // --------------------------------------------------
+
+    template<size_t N>
+    bool validateProperties(
+        JsonObjectConst object,
+        const char* path,
+        const char* const (&properties)[N],
+        ValidationResult& result)
+    {
+        bool valid = true;
+
+        char propertyPath[
+            ConfigurationLimits::MaxValidationPathLength + 1
+        ];
+
+        // Check for missing required properties.
+
+        for (size_t i = 0; i < N; ++i)
+        {
+            if (!object[properties[i]].isUnbound())
+            {
+                continue;
+            }
+
+            makePropertyPath(
+                propertyPath,
+                sizeof(propertyPath),
+                path,
+                properties[i]
+            );
+
+            result.addError(
+                ValidationErrorCode::MissingProperty,
+                propertyPath,
+                "Required JSON property is missing"
+            );
+
+            valid = false;
+        }
+
+        // Check for unknown properties.
+
+        for (JsonPairConst pair : object)
+        {
+            const char* key = pair.key().c_str();
+
+            bool known = false;
+
+            for (size_t i = 0; i < N; ++i)
+            {
+                if (strcmp(key, properties[i]) == 0)
+                {
+                    known = true;
+                    break;
+                }
+            }
+
+            if (!known)
+            {
+                makePropertyPath(
+                    propertyPath,
+                    sizeof(propertyPath),
+                    path,
+                    key
+                );
+
+                result.addError(
+                    ValidationErrorCode::UnknownProperty,
+                    propertyPath,
+                    "Unknown JSON property"
+                );
+
+                valid = false;
+            }
+        }
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Object and array readers
+    // --------------------------------------------------
+
+    bool readObject(
+        JsonVariantConst value,
+        const char* path,
+        JsonObjectConst& output,
+        ValidationResult& result)
+    {
+        if (!value.is<JsonObjectConst>())
+        {
+            result.addError(
+                ValidationErrorCode::InvalidType,
+                path,
+                "Expected a JSON object"
+            );
+
+            return false;
+        }
+
+        output = value.as<JsonObjectConst>();
+
+        return true;
+    }
+
+    bool readArray(
+        JsonVariantConst value,
+        const char* path,
+        JsonArrayConst& output,
+        size_t minimumCount,
+        size_t maximumCount,
+        ValidationResult& result)
+    {
+        if (!value.is<JsonArrayConst>())
+        {
+            result.addError(
+                ValidationErrorCode::InvalidType,
+                path,
+                "Expected a JSON array"
+            );
+
+            return false;
+        }
+
+        JsonArrayConst array =
+            value.as<JsonArrayConst>();
+
+        if (array.size() < minimumCount ||
+            array.size() > maximumCount)
+        {
+            result.addError(
+                ValidationErrorCode::InvalidArrayCount,
+                path,
+                "JSON array length is outside allowed bounds"
+            );
+
+            return false;
+        }
+
+        output = array;
+
+        return true;
+    }
+
+    // --------------------------------------------------
+    // Boolean reader
+    // --------------------------------------------------
+
+    bool readBoolean(
+        JsonVariantConst value,
+        const char* path,
+        bool& output,
+        ValidationResult& result)
+    {
+        if (!value.is<bool>())
+        {
+            result.addError(
+                ValidationErrorCode::InvalidType,
+                path,
+                "Expected a JSON boolean"
+            );
+
+            return false;
+        }
+
+        output = value.as<bool>();
+
+        return true;
+    }
+
+    // --------------------------------------------------
+    // Unsigned integer reader
+    // --------------------------------------------------
+
+    template<typename T>
+    bool readUnsigned(
+        JsonVariantConst value,
+        const char* path,
+        T& output,
+        ValidationResult& result)
+    {
+        static_assert(
+            std::is_integral<T>::value &&
+            std::is_unsigned<T>::value &&
+            !std::is_same<T, bool>::value,
+            "Unsigned integer type required"
+        );
+
+        if (!value.is<uint64_t>())
+        {
+            if (value.is<int64_t>() &&
+                value.as<int64_t>() < 0)
+            {
+                result.addError(
+                    ValidationErrorCode::ValueOutOfRange,
+                    path,
+                    "Negative value is not allowed"
+                );
+            }
+            else
+            {
+                result.addError(
+                    ValidationErrorCode::InvalidType,
+                    path,
+                    "Expected an unsigned JSON integer"
+                );
+            }
+
+            return false;
+        }
+
+        const uint64_t number =
+            value.as<uint64_t>();
+
+        if (number >
+            static_cast<uint64_t>(
+                std::numeric_limits<T>::max()))
+        {
+            result.addError(
+                ValidationErrorCode::ValueOutOfRange,
+                path,
+                "Integer exceeds destination type range"
+            );
+
+            return false;
+        }
+
+        output = static_cast<T>(number);
+
+        return true;
+    }
+
+    // --------------------------------------------------
+    // Floating-point reader
+    // --------------------------------------------------
+
+    bool readFloat(
+        JsonVariantConst value,
+        const char* path,
+        float& output,
+        ValidationResult& result)
+    {
+        if (!value.is<double>() || value.is<bool>())
+        {
+            result.addError(
+                ValidationErrorCode::InvalidType,
+                path,
+                "Expected a JSON number"
+            );
+
+            return false;
+        }
+
+        const double number = value.as<double>();
+
+        if (!std::isfinite(number) ||
+            number > std::numeric_limits<float>::max() ||
+            number < -std::numeric_limits<float>::max())
+        {
+            result.addError(
+                ValidationErrorCode::ValueOutOfRange,
+                path,
+                "Number exceeds floating-point range"
+            );
+
+            return false;
+        }
+
+        output = static_cast<float>(number);
+
+        return true;
+    }
+
+    // --------------------------------------------------
+    // Bounded string reader
+    // --------------------------------------------------
+
+    template<size_t N>
+    bool readString(
+        JsonVariantConst value,
+        const char* path,
+        char (&output)[N],
+        ValidationResult& result)
+    {
+        if (!value.is<const char*>())
+        {
+            result.addError(
+                ValidationErrorCode::InvalidType,
+                path,
+                "Expected a JSON string"
+            );
+
+            return false;
+        }
+
+        const JsonString string =
+            value.as<JsonString>();
+
+        const char* text = string.c_str();
+
+        const size_t length = string.size();
+
+        if (text == nullptr || length >= N)
+        {
+            result.addError(
+                ValidationErrorCode::InvalidString,
+                path,
+                "String exceeds destination capacity"
+            );
+
+            return false;
+        }
+
+        // Reject embedded null characters.
+
+        if (memchr(text, '\0', length) != nullptr)
+        {
+            result.addError(
+                ValidationErrorCode::InvalidString,
+                path,
+                "Embedded null character is not allowed"
+            );
+
+            return false;
+        }
+
+        memset(output, 0, N);
+
+        memcpy(output, text, length);
+
+        return true;
+    }
+
+    // --------------------------------------------------
+    // RGBW color reader
+    // --------------------------------------------------
+
+    int decodeHexDigit(char value)
+    {
+        if (value >= '0' && value <= '9')
+        {
+            return value - '0';
+        }
+
+        if (value >= 'A' && value <= 'F')
+        {
+            return value - 'A' + 10;
+        }
+
+        if (value >= 'a' && value <= 'f')
+        {
+            return value - 'a' + 10;
+        }
+
+        return -1;
+    }
+
+    bool readColor(
+        JsonVariantConst value,
+        const char* path,
+        MatrixColor& output,
+        ValidationResult& result)
+    {
+        char text[10];
+
+        if (!readString(
+                value,
+                path,
+                text,
+                result))
+        {
+            return false;
+        }
+
+        if (strlen(text) != 9 || text[0] != '#')
+        {
+            result.addError(
+                ValidationErrorCode::InvalidValue,
+                path,
+                "Expected color format #RRGGBBWW"
+            );
+
+            return false;
+        }
+
+        uint8_t channels[4]{};
+
+        for (size_t i = 0; i < 4; ++i)
+        {
+            const int high =
+                decodeHexDigit(text[1 + i * 2]);
+
+            const int low =
+                decodeHexDigit(text[2 + i * 2]);
+
+            if (high < 0 || low < 0)
+            {
+                result.addError(
+                    ValidationErrorCode::InvalidValue,
+                    path,
+                    "Invalid hexadecimal color digit"
+                );
+
+                return false;
+            }
+
+            channels[i] = static_cast<uint8_t>(
+                (high << 4) | low
+            );
+        }
+
+        output = MatrixColor(
+            channels[0],
+            channels[1],
+            channels[2],
+            channels[3]
+        );
+
+        return true;
+    }
+
+    // --------------------------------------------------
+    // Enum readers
+    // --------------------------------------------------
+
+    bool readBrightnessMode(
+        JsonVariantConst value,
+        const char* path,
+        BrightnessMode& output,
+        ValidationResult& result)
+    {
+        char text[16];
+
+        if (!readString(value, path, text, result))
+        {
+            return false;
+        }
+
+        if (strcmp(text, "manual") == 0)
+        {
+            output = BrightnessMode::Manual;
+            return true;
+        }
+
+        if (strcmp(text, "automatic") == 0)
+        {
+            output = BrightnessMode::Automatic;
+            return true;
+        }
+
+        result.addError(
+            ValidationErrorCode::InvalidEnumValue,
+            path,
+            "Expected manual or automatic"
+        );
+
+        return false;
+    }
+
+    bool readDateFormat(
+        JsonVariantConst value,
+        const char* path,
+        DateFormat& output,
+        ValidationResult& result)
+    {
+        char text[16];
+
+        if (!readString(value, path, text, result))
+        {
+            return false;
+        }
+
+        if (strcmp(text, "dayMonth") == 0)
+        {
+            output = DateFormat::DayMonth;
+            return true;
+        }
+
+        if (strcmp(text, "monthDay") == 0)
+        {
+            output = DateFormat::MonthDay;
+            return true;
+        }
+
+        result.addError(
+            ValidationErrorCode::InvalidEnumValue,
+            path,
+            "Expected dayMonth or monthDay"
+        );
+
+        return false;
+    }
+
+    bool readTemperatureUnit(
+        JsonVariantConst value,
+        const char* path,
+        TemperatureUnit& output,
+        ValidationResult& result)
+    {
+        char text[16];
+
+        if (!readString(value, path, text, result))
+        {
+            return false;
+        }
+
+        if (strcmp(text, "celsius") == 0)
+        {
+            output = TemperatureUnit::Celsius;
+            return true;
+        }
+
+        if (strcmp(text, "fahrenheit") == 0)
+        {
+            output = TemperatureUnit::Fahrenheit;
+            return true;
+        }
+
+        result.addError(
+            ValidationErrorCode::InvalidEnumValue,
+            path,
+            "Expected celsius or fahrenheit"
+        );
+
+        return false;
+    }
+
+
+    // --------------------------------------------------
+    // JSON property reader
+    // --------------------------------------------------
+
+    template<typename T, typename Reader>
+    bool readProperty(
+        JsonObjectConst object,
+        const char* parentPath,
+        const char* property,
+        T& output,
+        ValidationResult& result,
+        Reader reader)
+    {
+        char path[
+            ConfigurationLimits::MaxValidationPathLength + 1
+        ];
+
+        makePropertyPath(
+            path,
+            sizeof(path),
+            parentPath,
+            property
+        );
+
+        return reader(
+            object[property],
+            path,
+            output,
+            result
+        );
+    }
+
+    // --------------------------------------------------
+    // Device configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeDevice(
+        JsonVariantConst value,
+        const char* path,
+        DeviceConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "name"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        return readProperty(
+            object,
+            path,
+            "name",
+            config.name,
+            result,
+            readString<sizeof(config.name)>
+        );
+    }
+
+    // --------------------------------------------------
+    // Wi-Fi configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeWiFi(
+        JsonVariantConst value,
+        const char* path,
+        WiFiConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "enabled",
+            "ssid",
+            "channel",
+            "connectionTimeoutMs",
+            "reconnectDelayMs",
+            "pollIntervalMs"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path,
+            "enabled",
+            config.enabled,
+            result,
+            readBoolean
+        );
+
+        valid &= readProperty(
+            object, path,
+            "ssid",
+            config.ssid,
+            result,
+            readString<sizeof(config.ssid)>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "channel",
+            config.channel,
+            result,
+            readUnsigned<uint8_t>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "connectionTimeoutMs",
+            config.connectionTimeoutMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "reconnectDelayMs",
+            config.reconnectDelayMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "pollIntervalMs",
+            config.pollIntervalMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // DateTime configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeDateTime(
+        JsonVariantConst value,
+        const char* path,
+        DateTimeConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "timezone",
+            "ntpServers",
+            "syncIntervalMs"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path,
+            "timezone",
+            config.timezone,
+            result,
+            readString<sizeof(config.timezone)>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "syncIntervalMs",
+            config.syncIntervalMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        // NTP server array.
+
+        char arrayPath[
+            ConfigurationLimits::MaxValidationPathLength + 1
+        ];
+
+        makePropertyPath(
+            arrayPath,
+            sizeof(arrayPath),
+            path,
+            "ntpServers"
+        );
+
+        JsonArrayConst servers;
+
+        if (!readArray(
+                object["ntpServers"],
+                arrayPath,
+                servers,
+                ConfigurationLimits::MaxNtpServers,
+                ConfigurationLimits::MaxNtpServers,
+                result))
+        {
+            return false;
+        }
+
+        char entryPath[
+            ConfigurationLimits::MaxValidationPathLength + 1
+        ];
+
+        for (size_t i = 0; i < servers.size(); ++i)
+        {
+            makeArrayPath(
+                entryPath,
+                sizeof(entryPath),
+                arrayPath,
+                i
+            );
+
+            valid &= readString(
+                servers[i],
+                entryPath,
+                config.ntpServers[i],
+                result
+            );
+        }
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Ambient light configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeAmbientLight(
+        JsonVariantConst value,
+        const char* path,
+        AmbientLightConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "enabled",
+            "pollIntervalMs",
+            "smoothingTimeMs",
+            "unavailableTimeoutMs"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path,
+            "enabled",
+            config.enabled,
+            result,
+            readBoolean
+        );
+
+        valid &= readProperty(
+            object, path,
+            "pollIntervalMs",
+            config.pollIntervalMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "smoothingTimeMs",
+            config.smoothingTimeMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "unavailableTimeoutMs",
+            config.unavailableTimeoutMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Presence service configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializePresence(
+        JsonVariantConst value,
+        const char* path,
+        PresenceConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "enabled",
+            "pollIntervalMs",
+            "sensorAbsenceTimeoutSeconds",
+            "unavailableTimeoutMs"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path,
+            "enabled",
+            config.enabled,
+            result,
+            readBoolean
+        );
+
+        valid &= readProperty(
+            object, path,
+            "pollIntervalMs",
+            config.pollIntervalMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "sensorAbsenceTimeoutSeconds",
+            config.sensorAbsenceTimeoutSeconds,
+            result,
+            readUnsigned<uint16_t>
+        );
+
+        valid &= readProperty(
+            object, path,
+            "unavailableTimeoutMs",
+            config.unavailableTimeoutMs,
+            result,
+            readUnsigned<uint32_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Services configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeServices(
+        JsonVariantConst value,
+        const char* path,
+        ServicesConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "wifi",
+            "dateTime",
+            "ambientLight",
+            "presence"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path,
+            "wifi",
+            config.wifi,
+            result,
+            deserializeWiFi
+        );
+
+        valid &= readProperty(
+            object, path,
+            "dateTime",
+            config.dateTime,
+            result,
+            deserializeDateTime
+        );
+
+        valid &= readProperty(
+            object, path,
+            "ambientLight",
+            config.ambientLight,
+            result,
+            deserializeAmbientLight
+        );
+
+        valid &= readProperty(
+            object, path,
+            "presence",
+            config.presence,
+            result,
+            deserializePresence
+        );
+
+        return valid;
+    }
+
+
+    // --------------------------------------------------
+    // Brightness curve point deserialization
+    // --------------------------------------------------
+
+    bool deserializeBrightnessCurvePoint(
+        JsonVariantConst value,
+        const char* path,
+        BrightnessCurvePoint& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "lux",
+            "level"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "lux",
+            config.lux, result, readFloat
+        );
+
+        valid &= readProperty(
+            object, path, "level",
+            config.level, result, readUnsigned<uint8_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Brightness configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeBrightness(
+        JsonVariantConst value,
+        const char* path,
+        BrightnessConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "mode",
+            "manualLevel",
+            "minimumLevel",
+            "maximumLevel",
+            "fallbackLevel",
+            "deadband",
+            "transitionMs",
+            "curve"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "mode",
+            config.mode, result, readBrightnessMode
+        );
+
+        valid &= readProperty(
+            object, path, "manualLevel",
+            config.manualLevel, result,
+            readUnsigned<uint8_t>
+        );
+
+        valid &= readProperty(
+            object, path, "minimumLevel",
+            config.minimumLevel, result,
+            readUnsigned<uint8_t>
+        );
+
+        valid &= readProperty(
+            object, path, "maximumLevel",
+            config.maximumLevel, result,
+            readUnsigned<uint8_t>
+        );
+
+        valid &= readProperty(
+            object, path, "fallbackLevel",
+            config.fallbackLevel, result,
+            readUnsigned<uint8_t>
+        );
+
+        valid &= readProperty(
+            object, path, "deadband",
+            config.deadband, result,
+            readUnsigned<uint8_t>
+        );
+
+        valid &= readProperty(
+            object, path, "transitionMs",
+            config.transitionMs, result,
+            readUnsigned<uint32_t>
+        );
+
+        char arrayPath[
+            ConfigurationLimits::MaxValidationPathLength + 1
+        ];
+
+        makePropertyPath(
+            arrayPath,
+            sizeof(arrayPath),
+            path,
+            "curve"
+        );
+
+        JsonArrayConst curve;
+
+        if (!readArray(
+                object["curve"],
+                arrayPath,
+                curve,
+                2,
+                ConfigurationLimits::MaxBrightnessCurvePoints,
+                result))
+        {
+            return false;
+        }
+
+        config.curvePointCount =
+            static_cast<uint8_t>(curve.size());
+
+        // Clear unused entries inherited from defaults.
+
+        for (auto& point : config.curve)
+        {
+            point = BrightnessCurvePoint{};
+        }
+
+        char entryPath[
+            ConfigurationLimits::MaxValidationPathLength + 1
+        ];
+
+        for (size_t i = 0; i < curve.size(); ++i)
+        {
+            makeArrayPath(
+                entryPath,
+                sizeof(entryPath),
+                arrayPath,
+                i
+            );
+
+            valid &= deserializeBrightnessCurvePoint(
+                curve[i],
+                entryPath,
+                config.curve[i],
+                result
+            );
+        }
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Presence dimming deserialization
+    // --------------------------------------------------
+
+    bool deserializePresenceDimming(
+        JsonVariantConst value,
+        const char* path,
+        PresenceDimmingConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "enabled",
+            "timeoutMs",
+            "brightnessPercent"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "enabled",
+            config.enabled, result, readBoolean
+        );
+
+        valid &= readProperty(
+            object, path, "timeoutMs",
+            config.timeoutMs, result,
+            readUnsigned<uint32_t>
+        );
+
+        valid &= readProperty(
+            object, path, "brightnessPercent",
+            config.brightnessPercent, result,
+            readUnsigned<uint8_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Presence switch-off deserialization
+    // --------------------------------------------------
+
+    bool deserializePresenceSwitchOff(
+        JsonVariantConst value,
+        const char* path,
+        PresenceSwitchOffConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "enabled",
+            "timeoutMs"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "enabled",
+            config.enabled, result, readBoolean
+        );
+
+        valid &= readProperty(
+            object, path, "timeoutMs",
+            config.timeoutMs, result,
+            readUnsigned<uint32_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Display presence configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeDisplayPresence(
+        JsonVariantConst value,
+        const char* path,
+        DisplayPresenceConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "enabled",
+            "dimming",
+            "switchOff"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "enabled",
+            config.enabled, result, readBoolean
+        );
+
+        valid &= readProperty(
+            object, path, "dimming",
+            config.dimming, result,
+            deserializePresenceDimming
+        );
+
+        valid &= readProperty(
+            object, path, "switchOff",
+            config.switchOff, result,
+            deserializePresenceSwitchOff
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Display sequence entry deserialization
+    // --------------------------------------------------
+
+    bool deserializeSequenceEntry(
+        JsonVariantConst value,
+        const char* path,
+        DisplaySequenceEntryConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "id",
+            "enabled",
+            "durationMs"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "id",
+            config.id, result,
+            readString<sizeof(config.id)>
+        );
+
+        valid &= readProperty(
+            object, path, "enabled",
+            config.enabled, result, readBoolean
+        );
+
+        valid &= readProperty(
+            object, path, "durationMs",
+            config.durationMs, result,
+            readUnsigned<uint32_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Display sequence deserialization
+    // --------------------------------------------------
+
+    bool deserializeSequence(
+        JsonVariantConst value,
+        const char* path,
+        DisplaySequenceConfig& config,
+        ValidationResult& result)
+    {
+        JsonArrayConst array;
+
+        if (!readArray(
+                value,
+                path,
+                array,
+                1,
+                ConfigurationLimits::MaxDisplaySequenceEntries,
+                result))
+        {
+            return false;
+        }
+
+        config.entryCount =
+            static_cast<uint8_t>(array.size());
+
+        // Clear unused entries inherited from defaults.
+
+        for (auto& entry : config.entries)
+        {
+            entry = DisplaySequenceEntryConfig{};
+        }
+
+        bool valid = true;
+
+        char entryPath[
+            ConfigurationLimits::MaxValidationPathLength + 1
+        ];
+
+        for (size_t i = 0; i < array.size(); ++i)
+        {
+            makeArrayPath(
+                entryPath,
+                sizeof(entryPath),
+                path,
+                i
+            );
+
+            valid &= deserializeSequenceEntry(
+                array[i],
+                entryPath,
+                config.entries[i],
+                result
+            );
+        }
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Time view deserialization
+    // --------------------------------------------------
+
+    bool deserializeTimeView(
+        JsonVariantConst value,
+        const char* path,
+        TimeViewConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "color",
+            "use24HourFormat",
+            "blinkColon"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "color",
+            config.color, result, readColor
+        );
+
+        valid &= readProperty(
+            object, path, "use24HourFormat",
+            config.use24HourFormat, result, readBoolean
+        );
+
+        valid &= readProperty(
+            object, path, "blinkColon",
+            config.blinkColon, result, readBoolean
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Date view deserialization
+    // --------------------------------------------------
+
+    bool deserializeDateView(
+        JsonVariantConst value,
+        const char* path,
+        DateViewConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "color",
+            "format"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "color",
+            config.color, result, readColor
+        );
+
+        valid &= readProperty(
+            object, path, "format",
+            config.format, result, readDateFormat
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Temperature view deserialization
+    // --------------------------------------------------
+
+    bool deserializeTemperatureView(
+        JsonVariantConst value,
+        const char* path,
+        TemperatureViewConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "color",
+            "unit",
+            "showIcon"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "color",
+            config.color, result, readColor
+        );
+
+        valid &= readProperty(
+            object, path, "unit",
+            config.unit, result, readTemperatureUnit
+        );
+
+        valid &= readProperty(
+            object, path, "showIcon",
+            config.showIcon, result, readBoolean
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Scrolling text view deserialization
+    // --------------------------------------------------
+
+    bool deserializeScrollingTextView(
+        JsonVariantConst value,
+        const char* path,
+        ScrollingTextViewConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "text",
+            "color",
+            "pixelsPerSecond"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "text",
+            config.text, result,
+            readString<sizeof(config.text)>
+        );
+
+        valid &= readProperty(
+            object, path, "color",
+            config.color, result, readColor
+        );
+
+        valid &= readProperty(
+            object, path, "pixelsPerSecond",
+            config.pixelsPerSecond, result,
+            readUnsigned<uint16_t>
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Views configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeViews(
+        JsonVariantConst value,
+        const char* path,
+        ViewsConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "time",
+            "date",
+            "indoor",
+            "outdoor",
+            "scrolling"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "time",
+            config.time, result, deserializeTimeView
+        );
+
+        valid &= readProperty(
+            object, path, "date",
+            config.date, result, deserializeDateView
+        );
+
+        valid &= readProperty(
+            object, path, "indoor",
+            config.indoor, result,
+            deserializeTemperatureView
+        );
+
+        valid &= readProperty(
+            object, path, "outdoor",
+            config.outdoor, result,
+            deserializeTemperatureView
+        );
+
+        valid &= readProperty(
+            object, path, "scrolling",
+            config.scrolling, result,
+            deserializeScrollingTextView
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Display configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeDisplay(
+        JsonVariantConst value,
+        const char* path,
+        DisplayConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, path, object, result))
+        {
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "brightness",
+            "presence",
+            "sequence",
+            "views"
+        };
+
+        if (!validateProperties(
+                object, path, properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, path, "brightness",
+            config.brightness, result,
+            deserializeBrightness
+        );
+
+        valid &= readProperty(
+            object, path, "presence",
+            config.presence, result,
+            deserializeDisplayPresence
+        );
+
+        valid &= readProperty(
+            object, path, "sequence",
+            config.sequence, result,
+            deserializeSequence
+        );
+
+        valid &= readProperty(
+            object, path, "views",
+            config.views, result,
+            deserializeViews
+        );
+
+        return valid;
+    }
+
+    // --------------------------------------------------
+    // Application configuration deserialization
+    // --------------------------------------------------
+
+    bool deserializeApplication(
+        JsonVariantConst value,
+        ApplicationConfig& config,
+        ValidationResult& result)
+    {
+        JsonObjectConst object;
+
+        if (!readObject(value, "", object, result))
+        {
+            return false;
+        }
+
+        // Check schema version before interpreting
+        // any version-specific properties.
+
+        if (object["schemaVersion"].isUnbound())
+        {
+            result.addError(
+                ValidationErrorCode::MissingProperty,
+                "schemaVersion",
+                "Required JSON property is missing"
+            );
+
+            return false;
+        }
+
+        if (!readUnsigned(
+                object["schemaVersion"],
+                "schemaVersion",
+                config.schemaVersion,
+                result))
+        {
+            return false;
+        }
+
+        if (config.schemaVersion !=
+            ConfigurationLimits::SchemaVersion)
+        {
+            result.addError(
+                ValidationErrorCode::UnsupportedSchemaVersion,
+                "schemaVersion",
+                "Unsupported configuration schema version"
+            );
+
+            return false;
+        }
+
+        static constexpr const char* properties[] =
+        {
+            "schemaVersion",
+            "device",
+            "services",
+            "display"
+        };
+
+        if (!validateProperties(
+                object, "", properties, result))
+        {
+            return false;
+        }
+
+        bool valid = true;
+
+        valid &= readProperty(
+            object, "", "device",
+            config.device, result, deserializeDevice
+        );
+
+        valid &= readProperty(
+            object, "", "services",
+            config.services, result, deserializeServices
+        );
+
+        valid &= readProperty(
+            object, "", "display",
+            config.display, result, deserializeDisplay
+        );
+
+        return valid;
+    }
+
+} // namespace
+
+// --------------------------------------------------
+// Public serialization interface
+// --------------------------------------------------
+
+bool ConfigurationSerializer::serialize(
+    const ApplicationConfig& config,
+    Print& output,
+    bool pretty)
+{
+    // Prevent access outside fixed-size arrays.
+
+    if (config.display.brightness.curvePointCount >
+            ConfigurationLimits::MaxBrightnessCurvePoints ||
+        config.display.sequence.entryCount >
+            ConfigurationLimits::MaxDisplaySequenceEntries)
+    {
+        return false;
+    }
+
+    JsonDocument document;
+
+    JsonObject root = document.to<JsonObject>();
+
+    root["schemaVersion"] = config.schemaVersion;
+
+    serializeDevice(
+        root["device"].to<JsonObject>(),
+        config.device
+    );
+
+    serializeServices(
+        root["services"].to<JsonObject>(),
+        config.services
+    );
+
+    serializeDisplay(
+        root["display"].to<JsonObject>(),
+        config.display
+    );
+
+    // Detect JSON document allocation failures.
+
+    if (document.overflowed())
+    {
+        return false;
+    }
+
+    // Verify that the complete document was written.
+
+    const size_t expectedBytes = pretty
+        ? measureJsonPretty(document)
+        : measureJson(document);
+
+    const size_t writtenBytes = pretty
+        ? serializeJsonPretty(document, output)
+        : serializeJson(document, output);
+
+    return writtenBytes == expectedBytes;
+}
+
+
+bool ConfigurationSerializer::deserialize(
+    Stream& input,
+    ApplicationConfig& config,
+    ValidationResult& result)
+{
+    result.clear();
+
+    JsonDocument document;
+
+    // Parse the JSON document with bounded nesting.
+
+    const DeserializationError error =
+        deserializeJson(
+            document,
+            input,
+            DeserializationOption::NestingLimit(10)
+        );
+
+    if (error)
+    {
+        const ValidationErrorCode code =
+            error == DeserializationError::NoMemory
+                ? ValidationErrorCode::OutOfMemory
+                : ValidationErrorCode::InvalidJson;
+
+        result.addError(
+            code,
+            "",
+            error.c_str()
+        );
+
+        return false;
+    }
+
+    if (document.overflowed())
+    {
+        result.addError(
+            ValidationErrorCode::OutOfMemory,
+            "",
+            "JSON document allocation failed"
+        );
+
+        return false;
+    }
+
+    // Reject unexpected trailing content.
+    // Only JSON whitespace is allowed.
+
+    while (input.available() > 0)
+    {
+        const int character = input.read();
+
+        if (character != ' '  &&
+            character != '\t' &&
+            character != '\r' &&
+            character != '\n')
+        {
+            result.addError(
+                ValidationErrorCode::InvalidJson,
+                "",
+                "Unexpected content after JSON document"
+            );
+
+            return false;
+        }
+    }
+
+    // Decode into a temporary configuration.
+    // The caller's configuration remains unchanged
+    // if any deserialization error occurs.
+
+    std::unique_ptr<ApplicationConfig> candidate(
+        new (std::nothrow) ApplicationConfig{}
+    );
+
+    if (!candidate)
+    {
+        result.addError(
+            ValidationErrorCode::OutOfMemory,
+            "",
+            "Unable to allocate configuration candidate"
+        );
+
+        return false;
+    }
+
+    if (!deserializeApplication(
+            document.as<JsonVariantConst>(),
+            *candidate,
+            result))
+    {
+        return false;
+    }
+
+    if (!result.isValid())
+    {
+        return false;
+    }
+
+    // Commit only after successful decoding.
+
+    config = *candidate;
+
+    return true;
+}

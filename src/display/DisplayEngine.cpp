@@ -1,4 +1,3 @@
-
 #include "DisplayEngine.h"
 
 #include <Arduino.h>
@@ -23,52 +22,23 @@ DisplayEngine::DisplayEngine(
     FrameBuffer& frameBuffer,
     Graphics& graphics,
     LedMatrixDriver& driver,
-    EventDispatcher& eventDispatcher
+    EventDispatcher& eventDispatcher,
+    const ViewRegistry& viewRegistry,
+    const DisplaySequence& displaySequence
 )
     : _frameBuffer(frameBuffer),
       _graphics(graphics),
       _driver(driver),
-      _views{},
-      _viewCount(0),
-      _activeViewIndex(0),
-      _viewStartMs(0),
-      _taskHandle(nullptr),
-      _previousFrame{},
-      _previousFrameValid(false),
-      _brightnessController(BoardConfig::LED_DEFAULT_BRIGHTNESS),
-      _targetBrightness(BoardConfig::LED_DEFAULT_BRIGHTNESS),
-      _previousBrightness(BoardConfig::LED_DEFAULT_BRIGHTNESS),
-      _eventDispatcher(eventDispatcher)
+      _eventDispatcher(eventDispatcher),
+      _viewRegistry(viewRegistry),
+      _displaySequence(displaySequence),
+      _brightnessController(
+          BoardConfig::LED_DEFAULT_BRIGHTNESS),
+      _targetBrightness(
+          BoardConfig::LED_DEFAULT_BRIGHTNESS),
+      _previousBrightness(
+          BoardConfig::LED_DEFAULT_BRIGHTNESS)
 {
-}
-
-// --------------------------------------------------
-// View registration
-// --------------------------------------------------
-
-bool DisplayEngine::addView(
-    View& view,
-    uint32_t durationMs
-)
-{
-    // Registration is only permitted before startup.
-    if (_taskHandle != nullptr)
-    {
-        return false;
-    }
-
-    if (_viewCount >= MaxViews ||
-        durationMs == 0)
-    {
-        return false;
-    }
-
-    _views[_viewCount].view = &view;
-    _views[_viewCount].durationMs = durationMs;
-
-    _viewCount++;
-
-    return true;
 }
 
 // --------------------------------------------------
@@ -77,13 +47,35 @@ bool DisplayEngine::addView(
 
 bool DisplayEngine::begin()
 {
-    if (_taskHandle != nullptr ||
-        _viewCount == 0)
+    if (_taskHandle != nullptr)
     {
         return false;
     }
 
+    if (!_displaySequence.isValid())
+    {
+        Serial.println(
+            "[DISPLAY] Invalid display sequence"
+        );
+
+        return false;
+    }
+
+    // Resolve the first enabled sequence entry.
+
+    if (!findNextEnabledEntry(
+            0,
+            _activeSequenceIndex))
+    {
+        Serial.println(
+            "[DISPLAY] No enabled sequence entries"
+        );
+
+        return false;
+    }
+
     _previousFrameValid = false;
+    _lastTransmissionMs = 0;
 
     const BaseType_t result =
         xTaskCreatePinnedToCore(
@@ -138,29 +130,250 @@ uint64_t DisplayEngine::monotonicMs()
 }
 
 // --------------------------------------------------
+// Sequence navigation
+// --------------------------------------------------
+
+bool DisplayEngine::findNextEnabledEntry(
+    size_t startIndex,
+    size_t& resultIndex
+) const
+{
+    const size_t count =
+        _displaySequence.count();
+
+    if (count == 0)
+    {
+        return false;
+    }
+
+    size_t index = startIndex % count;
+
+    // Examine each sequence entry at most once.
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const DisplaySequenceEntry* entry =
+            _displaySequence.getEntry(index);
+
+        if (entry != nullptr &&
+            entry->enabled &&
+            entry->view != nullptr)
+        {
+            resultIndex = index;
+
+            return true;
+        }
+
+        index = (index + 1) % count;
+    }
+
+    return false;
+}
+
+// --------------------------------------------------
 // View activation
 // --------------------------------------------------
 
 void DisplayEngine::activateView(
-    uint8_t index,
+    size_t index,
     uint64_t nowMs
 )
 {
-    _activeViewIndex = index;
+    const DisplaySequenceEntry* entry =
+        _displaySequence.getEntry(index);
+
+    if (entry == nullptr ||
+        !entry->enabled ||
+        entry->view == nullptr)
+    {
+        Serial.println(
+            "[DISPLAY] Invalid sequence entry"
+        );
+
+        return;
+    }
+
+    _activeSequenceIndex = index;
     _viewStartMs = nowMs;
 
-    View& view =
-        *_views[_activeViewIndex].view;
-
-    view.onEnter(nowMs);
+    entry->view->onEnter(nowMs);
 
     Serial.printf(
-        "[DISPLAY] View: %s, duration: %lu ms\r\n",
-        view.name(),
+        "[DISPLAY] Sequence: %u/%u, "
+        "view: %s, duration: %lu ms\r\n",
+
+        static_cast<unsigned>(
+            _activeSequenceIndex + 1
+        ),
+
+        static_cast<unsigned>(
+            _displaySequence.count()
+        ),
+
+        entry->view->name(),
+
         static_cast<unsigned long>(
-            _views[_activeViewIndex].durationMs
+            entry->durationMs
         )
     );
+}
+
+// --------------------------------------------------
+// Modal view management
+// --------------------------------------------------
+
+bool DisplayEngine::isDisplayTaskContext() const
+{
+    return _taskHandle != nullptr &&
+           xTaskGetCurrentTaskHandle() == _taskHandle;
+}
+
+bool DisplayEngine::isModalViewActive() const
+{
+    return _mode == DisplayMode::Modal;
+}
+
+View* DisplayEngine::getActiveView() const
+{
+    if (_mode == DisplayMode::Modal)
+    {
+        return _modalView;
+    }
+
+    const DisplaySequenceEntry* entry =
+        _displaySequence.getEntry(
+            _activeSequenceIndex
+        );
+
+    return entry != nullptr
+        ? entry->view
+        : nullptr;
+}
+
+bool DisplayEngine::activateModalView(
+    const char* viewId
+)
+{
+    if (!isDisplayTaskContext())
+    {
+        Serial.println(
+            "[DISPLAY] Modal activation rejected: "
+            "invalid task context"
+        );
+
+        return false;
+    }
+
+    View* view =
+        _viewRegistry.findView(viewId);
+
+    if (view == nullptr)
+    {
+        Serial.println(
+            "[DISPLAY] Modal activation rejected: "
+            "unknown view"
+        );
+
+        return false;
+    }
+
+    // Nested modal views are not supported.
+
+    if (_mode == DisplayMode::Modal)
+    {
+        if (_modalView == view)
+        {
+            // Already active. Nothing to do.
+
+            return true;
+        }
+
+        Serial.println(
+            "[DISPLAY] Modal activation rejected: "
+            "another modal view is active"
+        );
+
+        return false;
+    }
+
+    const uint64_t nowMs =
+        monotonicMs();
+
+    // Deactivate the current sequence view.
+
+    View* currentView = getActiveView();
+
+    if (currentView != nullptr)
+    {
+        currentView->onExit(nowMs);
+    }
+
+    // Switch to modal mode.
+
+    _modalView = view;
+    _mode = DisplayMode::Modal;
+
+    _modalView->onEnter(nowMs);
+
+    Serial.printf(
+        "[DISPLAY] Modal activated: %s\r\n",
+        _modalView->name()
+    );
+
+    return true;
+}
+
+bool DisplayEngine::dismissModalView()
+{
+    if (!isDisplayTaskContext())
+    {
+        Serial.println(
+            "[DISPLAY] Modal dismissal rejected: "
+            "invalid task context"
+        );
+
+        return false;
+    }
+
+    if (_mode != DisplayMode::Modal ||
+        _modalView == nullptr)
+    {
+        return false;
+    }
+
+    // Validate the sequence before dismissing
+    // the current modal view.
+
+    size_t firstIndex = 0;
+
+    if (!findNextEnabledEntry(0, firstIndex))
+    {
+        Serial.println(
+            "[DISPLAY] Modal dismissal rejected: "
+            "no enabled sequence entries"
+        );
+
+        return false;
+    }
+
+    const uint64_t nowMs =
+        monotonicMs();
+
+    _modalView->onExit(nowMs);
+
+    Serial.printf(
+        "[DISPLAY] Modal dismissed: %s\r\n",
+        _modalView->name()
+    );
+
+    _modalView = nullptr;
+    _mode = DisplayMode::Sequence;
+
+    // Restart the normal display sequence.
+
+    activateView(firstIndex, nowMs);
+
+    return true;
 }
 
 // --------------------------------------------------
@@ -171,21 +384,46 @@ void DisplayEngine::updateActiveView(
     uint64_t nowMs
 )
 {
-    const ViewEntry& current =
-        _views[_activeViewIndex];
+    // Suspend automatic cycling in modal mode.
 
-    const uint64_t elapsed =
-        nowMs - _viewStartMs;
-
-    if (elapsed < current.durationMs)
+    if (_mode == DisplayMode::Modal)
     {
         return;
     }
 
-    current.view->onExit(nowMs);
+    const DisplaySequenceEntry* current =
+        _displaySequence.getEntry(
+            _activeSequenceIndex
+        );
 
-    const uint8_t nextIndex =
-        (_activeViewIndex + 1) % _viewCount;
+    if (current == nullptr ||
+        current->view == nullptr)
+    {
+        return;
+    }
+
+    const uint64_t elapsed =
+        nowMs - _viewStartMs;
+
+    if (elapsed < current->durationMs)
+    {
+        return;
+    }
+
+    size_t nextIndex = 0;
+
+    if (!findNextEnabledEntry(
+            _activeSequenceIndex + 1,
+            nextIndex))
+    {
+        Serial.println(
+            "[DISPLAY] No enabled sequence entries"
+        );
+
+        return;
+    }
+
+    current->view->onExit(nowMs);
 
     activateView(nextIndex, nowMs);
 }
@@ -207,7 +445,7 @@ bool DisplayEngine::frameChanged() const
 
     for (uint16_t i = 0;
          i < FrameBuffer::PixelCount;
-         i++)
+         ++i)
     {
         if (pixels[i] != _previousFrame[i])
         {
@@ -225,14 +463,20 @@ void DisplayEngine::saveFrame()
 
     for (uint16_t i = 0;
          i < FrameBuffer::PixelCount;
-         i++)
+         ++i)
     {
         _previousFrame[i] = pixels[i];
     }
 
-    _previousBrightness = _driver.getBrightness();    
+    _previousBrightness =
+        _driver.getBrightness();
+
     _previousFrameValid = true;
 }
+
+// --------------------------------------------------
+// Brightness control
+// --------------------------------------------------
 
 void DisplayEngine::setTargetBrightness(
     uint8_t brightness
@@ -269,19 +513,46 @@ void DisplayEngine::run()
 
     Serial.printf(
         "[DISPLAY] Registered views: %u\r\n",
-        static_cast<unsigned>(_viewCount)
+        static_cast<unsigned>(
+            _viewRegistry.count()
+        )
+    );
+
+    Serial.printf(
+        "[DISPLAY] Sequence entries: %u\r\n",
+        static_cast<unsigned>(
+            _displaySequence.count()
+        )
+    );
+
+    Serial.printf(
+        "[DISPLAY] Enabled entries: %u\r\n",
+        static_cast<unsigned>(
+            _displaySequence.enabledCount()
+        )
+    );
+
+    Serial.printf(
+        "[DISPLAY] Sequence duration: %llu ms\r\n",
+        static_cast<unsigned long long>(
+            _displaySequence.totalDurationMs()
+        )
     );
 
     _brightnessController.setImmediate(
         _driver.getBrightness()
     );
-    
-    activateView(0, monotonicMs());
+
+    activateView(
+        _activeSequenceIndex,
+        monotonicMs()
+    );
 
     TickType_t lastWakeTime =
         xTaskGetTickCount();
 
     // Fractional tick accumulator.
+
     uint32_t tickRemainder = 0;
 
     uint32_t renderedFrames = 0;
@@ -292,8 +563,10 @@ void DisplayEngine::run()
 
     for (;;)
     {
+        // Deliver events to all subscribed listeners.
+
         _eventDispatcher.dispatchPending();
-        
+
         const uint64_t nowMs =
             monotonicMs();
 
@@ -315,23 +588,35 @@ void DisplayEngine::run()
         const uint8_t currentBrightness =
             _brightnessController.getCurrent();
 
-        _driver.setBrightness(currentBrightness);            
+        _driver.setBrightness(
+            currentBrightness
+        );
 
         // Change active view if required.
+
         updateActiveView(nowMs);
 
         // Start with an empty logical framebuffer.
+
         _graphics.clear();
 
-        // Render active view.
-        _views[_activeViewIndex].view->render(
-            _graphics,
-            nowMs
-        );
+        // Render the active sequence entry.
+
+        View* activeView = getActiveView();
+
+        if (activeView != nullptr)
+        {
+            activeView->render(
+                _graphics,
+                nowMs
+            );
+        }
 
         renderedFrames++;
 
-        // Transmit changed frames and periodically refresh static frames.
+        // Transmit changed frames and periodically
+        // refresh static frames.
+
         const bool refreshRequired =
             BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS > 0 &&
             (nowMs - _lastTransmissionMs >=
@@ -343,12 +628,14 @@ void DisplayEngine::run()
 
             saveFrame();
 
-            _lastTransmissionMs = monotonicMs();
+            _lastTransmissionMs =
+                monotonicMs();
 
             transmittedFrames++;
         }
 
         // Periodic diagnostic statistics.
+
         const uint64_t statsElapsed =
             nowMs - statsStartMs;
 
@@ -363,13 +650,17 @@ void DisplayEngine::run()
                 "rendered: %lu, "
                 "transmitted: %lu, "
                 "stack free: %lu bytes\r\n",
+
                 fps,
+
                 static_cast<unsigned long>(
                     renderedFrames
                 ),
+
                 static_cast<unsigned long>(
                     transmittedFrames
                 ),
+
                 static_cast<unsigned long>(
                     uxTaskGetStackHighWaterMark(nullptr)
                 )
@@ -414,7 +705,7 @@ void DisplayEngine::run()
                 Serial.println(
                     "[POWER] ERROR: Current limit below idle current"
                 );
-            }            
+            }
 
             renderedFrames = 0;
             transmittedFrames = 0;
@@ -423,6 +714,7 @@ void DisplayEngine::run()
 
         // Maintain an average of 30 FPS even when
         // the frame interval is a fractional tick.
+
         tickRemainder += configTICK_RATE_HZ;
 
         TickType_t frameTicks =
@@ -436,6 +728,7 @@ void DisplayEngine::run()
         }
 
         // Recover gracefully from a missed deadline.
+
         const TickType_t currentTick =
             xTaskGetTickCount();
 

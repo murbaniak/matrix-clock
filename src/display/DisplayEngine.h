@@ -1,6 +1,6 @@
-
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <atomic>
 
@@ -15,17 +15,25 @@
 
 #include "LedMatrixDriver.h"
 #include "BrightnessController.h"
+#include "ViewRegistry.h"
+#include "DisplaySequence.h"
+
+enum class DisplayMode : uint8_t
+{
+    Sequence,
+    Modal
+};
 
 class DisplayEngine
 {
 public:
-    static constexpr uint8_t MaxViews = 16;
-
     DisplayEngine(
         FrameBuffer& frameBuffer,
         Graphics& graphics,
         LedMatrixDriver& driver,
-        EventDispatcher& eventDispatcher
+        EventDispatcher& eventDispatcher,
+        const ViewRegistry& viewRegistry,
+        const DisplaySequence& displaySequence
     );
 
     DisplayEngine(const DisplayEngine&) = delete;
@@ -34,49 +42,63 @@ public:
         const DisplayEngine&
     ) = delete;
 
-    bool addView(
-        View& view,
-        uint32_t durationMs
-    );
-
     bool begin();
 
     void setTargetBrightness(uint8_t brightness);
 
-    uint8_t getTargetBrightness() const;    
+    uint8_t getTargetBrightness() const;
+
+    bool activateModalView(const char* viewId);
+
+    bool dismissModalView();
+
+    bool isModalViewActive() const;    
 
 private:
-    struct ViewEntry
-    {
-        View* view;
-        uint32_t durationMs;
-    };
-
     FrameBuffer& _frameBuffer;
     Graphics& _graphics;
     LedMatrixDriver& _driver;
 
-    ViewEntry _views[MaxViews];
+    EventDispatcher& _eventDispatcher;
 
-    uint8_t _viewCount;
-    uint8_t _activeViewIndex;
+    const ViewRegistry& _viewRegistry;
+    const DisplaySequence& _displaySequence;
 
-    uint64_t _viewStartMs;
+    DisplayMode _mode = DisplayMode::Sequence;
 
-    TaskHandle_t _taskHandle;
+    View* _modalView = nullptr;    
+
+    size_t _activeSequenceIndex = 0;
+
+    uint64_t _viewStartMs = 0;
+
+    TaskHandle_t _taskHandle = nullptr;
 
     MatrixColor _previousFrame[
         FrameBuffer::PixelCount
-    ];
+    ]{};
 
-    bool _previousFrameValid;
+    bool _previousFrameValid = false;
+
+    BrightnessController _brightnessController;
+
+    std::atomic<uint8_t> _targetBrightness;
+
+    uint8_t _previousBrightness;
+
+    uint64_t _lastTransmissionMs = 0;
 
     static void taskEntry(void* parameter);
 
     void run();
 
+    bool findNextEnabledEntry(
+        size_t startIndex,
+        size_t& resultIndex
+    ) const;
+
     void activateView(
-        uint8_t index,
+        size_t index,
         uint64_t nowMs
     );
 
@@ -88,15 +110,9 @@ private:
 
     void saveFrame();
 
+    View* getActiveView() const;
+
+    bool isDisplayTaskContext() const;    
+
     static uint64_t monotonicMs();
-
-    BrightnessController _brightnessController;
-
-    std::atomic<uint8_t> _targetBrightness;
-
-    uint8_t _previousBrightness;    
-
-    EventDispatcher& _eventDispatcher;
-
-    uint64_t _lastTransmissionMs = 0;    
 };

@@ -10,11 +10,16 @@
 
 #include "display/LedMatrixDriver.h"
 #include "display/DisplayEngine.h"
+#include "display/ViewRegistry.h"
+#include "display/DisplaySequence.h"
+#include "display/DisplayController.h"
 
 #include "diagnostics/PowerOnSelfTest.h"
 #include "diagnostics/PowerLimiterTest.h"
 #include "diagnostics/EventQueueTest.h"
 #include "diagnostics/EventDispatcherTest.h"
+#include "diagnostics/ViewRegistryTest.h"
+#include "diagnostics/DisplaySequenceTest.h"
 
 #include "events/EventQueue.h"
 #include "events/EventDispatcher.h"
@@ -93,12 +98,22 @@ PowerOnSelfTest post(
 // Display engine
 // --------------------------------------------------
 
+ViewRegistry viewRegistry;
+
+DisplaySequence displaySequence(
+    viewRegistry
+);
+
 DisplayEngine displayEngine(
     frameBuffer,
     graphics,
     display,
-    eventDispatcher
+    eventDispatcher,
+    viewRegistry,
+    displaySequence
 );
+
+DisplayController displayController(displayEngine);
 
 // --------------------------------------------------
 // Application views
@@ -188,6 +203,20 @@ bool initializeEventInfrastructure()
         return false;
     }
 
+    if (!eventDispatcher.subscribe(
+            AppEvents::ModalActivationRequested,
+            displayController) ||
+        !eventDispatcher.subscribe(
+            AppEvents::ModalDismissalRequested,
+            displayController))
+    {
+        Serial.println(
+            "[APP] DisplayController subscription failed"
+        );
+
+        return false;
+    }
+
     return true;
 }
 
@@ -248,31 +277,39 @@ bool initializeServices()
 bool registerViews()
 {
     return
-        displayEngine.addView(
-            timeView,
-            10000
-        )
-        &&
-        displayEngine.addView(
-            dateView,
-            4000
-        )
-        &&
-        displayEngine.addView(
-            indoorTemperatureView,
-            4000
-        )
-        &&
-        displayEngine.addView(
-            outdoorTemperatureView,
-            4000
-        )
-        &&
-        displayEngine.addView(
-            scrollingTextView,
-            7000
-        );
+        viewRegistry.registerView("time", timeView) &&
+        viewRegistry.registerView("date", dateView) &&
+        viewRegistry.registerView("indoor", indoorTemperatureView) &&
+        viewRegistry.registerView("outdoor", outdoorTemperatureView) &&
+        viewRegistry.registerView("scrolling", scrollingTextView);
 }
+ 
+bool initializeDisplaySequence()
+{
+    return
+        displaySequence.addEntry(
+            "time",
+            10000
+        ) &&
+        displaySequence.addEntry(
+            "date",
+            4000
+        ) &&
+        displaySequence.addEntry(
+            "indoor",
+            4000
+        ) &&
+        displaySequence.addEntry(
+            "outdoor",
+            4000
+        ) &&
+        displaySequence.addEntry(
+            "scrolling",
+            7000
+        ) &&
+        displaySequence.isValid();
+}
+
 
 // --------------------------------------------------
 // Application setup
@@ -324,6 +361,24 @@ void setup()
     {
         Serial.println(
             "[APP] ERROR: Event dispatcher test failed"
+        );
+
+        return;
+    }
+
+    if (!ViewRegistryTest::run())
+    {
+        Serial.println(
+            "[APP] ViewRegistry tests failed"
+        );
+
+        return;
+    }    
+
+    if (!DisplaySequenceTest::run())
+    {
+        Serial.println(
+            "[APP] DisplaySequence tests failed"
         );
 
         return;
@@ -388,6 +443,15 @@ void setup()
         return;
     }
 
+    if (!initializeDisplaySequence())
+    {
+        Serial.println(
+            "[APP] Display sequence initialization failed"
+        );
+
+        return;
+    }
+
     // Start application services.
 
     if (!initializeServices())
@@ -425,3 +489,5 @@ void loop()
 {
     vTaskDelay(pdMS_TO_TICKS(1000));
 }
+
+

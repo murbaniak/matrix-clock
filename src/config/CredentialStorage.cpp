@@ -1,6 +1,5 @@
 #include <Arduino.h>
 #include <Preferences.h>
-
 #include <string.h>
 
 #include "CredentialStorage.h"
@@ -8,6 +7,27 @@
 
 namespace
 {
+    bool isValidCredentials(
+        const WiFiCredentials& credentials)
+    {
+        const size_t ssidLength =
+            strnlen(
+                credentials.ssid,
+                sizeof(credentials.ssid)
+            );
+
+        const size_t passwordLength =
+            strnlen(
+                credentials.password,
+                sizeof(credentials.password)
+            );
+
+        return
+            ssidLength > 0 &&
+            ssidLength < sizeof(credentials.ssid) &&
+            passwordLength < sizeof(credentials.password);
+    }
+
     CredentialStorageResult readStoredCredentials(
         Preferences& preferences,
         const char* key,
@@ -21,50 +41,39 @@ namespace
             return CredentialStorageResult::CredentialsNotFound;
         }
 
-        if (type != PT_STR)
+        if (type != PT_BLOB)
         {
             return CredentialStorageResult::InvalidCredentials;
         }
 
-        WiFiCredentials candidate{};
-
         const size_t storedLength =
-            preferences.getStringLength(key);
+            preferences.getBytesLength(key);
 
         if (storedLength == 0)
         {
             return CredentialStorageResult::ReadFailed;
         }
 
-        if (storedLength > sizeof(candidate.password))
+        if (storedLength != sizeof(WiFiCredentials))
         {
             return CredentialStorageResult::InvalidCredentials;
         }
 
+        WiFiCredentials candidate{};
+
         const size_t bytesRead =
-            preferences.getString(
+            preferences.getBytes(
                 key,
-                candidate.password,
-                sizeof(candidate.password)
+                &candidate,
+                sizeof(candidate)
             );
 
-        if (bytesRead != storedLength)
+        if (bytesRead != sizeof(candidate))
         {
             return CredentialStorageResult::ReadFailed;
         }
 
-        if (candidate.password[storedLength - 1] != '\0')
-        {
-            return CredentialStorageResult::InvalidCredentials;
-        }
-
-        const size_t actualLength =
-            strnlen(
-                candidate.password,
-                sizeof(candidate.password)
-            );
-
-        if (actualLength + 1 != storedLength)
+        if (!isValidCredentials(candidate))
         {
             return CredentialStorageResult::InvalidCredentials;
         }
@@ -132,7 +141,7 @@ CredentialStorage::loadWiFiCredentials(
     const CredentialStorageResult result =
         readStoredCredentials(
             preferences,
-            WiFiPasswordKey,
+            WiFiCredentialsKey,
             credentials
         );
 
@@ -150,16 +159,18 @@ CredentialStorage::saveWiFiCredentials(
         return CredentialStorageResult::StorageUnavailable;
     }
 
-    const size_t passwordLength =
-        strnlen(
-            credentials.password,
-            sizeof(credentials.password)
-        );
-
-    if (passwordLength == sizeof(credentials.password))
+    if (!isValidCredentials(credentials))
     {
         return CredentialStorageResult::InvalidCredentials;
     }
+
+    // Normalize the record so that unused bytes
+    // do not contain residual credential data.
+
+    WiFiCredentials candidate{};
+
+    strcpy(candidate.ssid, credentials.ssid);
+    strcpy(candidate.password, credentials.password);
 
     Preferences preferences;
 
@@ -169,32 +180,29 @@ CredentialStorage::saveWiFiCredentials(
     }
 
     const size_t bytesWritten =
-        preferences.putString(
-            WiFiPasswordKey,
-            credentials.password
+        preferences.putBytes(
+            WiFiCredentialsKey,
+            &candidate,
+            sizeof(candidate)
         );
 
     preferences.end();
 
-    if (bytesWritten != passwordLength)
+    if (bytesWritten != sizeof(candidate))
     {
         return CredentialStorageResult::WriteFailed;
     }
 
-    WiFiCredentials verifiedCredentials{};
+    WiFiCredentials verified{};
 
-    const CredentialStorageResult verificationResult =
-        loadWiFiCredentials(verifiedCredentials);
-
-    if (verificationResult != CredentialStorageResult::Success)
+    if (loadWiFiCredentials(verified) !=
+        CredentialStorageResult::Success)
     {
         return CredentialStorageResult::WriteFailed;
     }
 
-    if (strcmp(
-            credentials.password,
-            verifiedCredentials.password
-        ) != 0)
+    if (strcmp(candidate.ssid, verified.ssid) != 0 ||
+        strcmp(candidate.password, verified.password) != 0)
     {
         return CredentialStorageResult::WriteFailed;
     }
@@ -217,7 +225,7 @@ CredentialStorage::clearWiFiCredentials()
         return CredentialStorageResult::RemoveFailed;
     }
 
-    if (!preferences.isKey(WiFiPasswordKey))
+    if (!preferences.isKey(WiFiCredentialsKey))
     {
         preferences.end();
 
@@ -225,14 +233,11 @@ CredentialStorage::clearWiFiCredentials()
     }
 
     const bool removed =
-        preferences.remove(WiFiPasswordKey);
+        preferences.remove(WiFiCredentialsKey);
 
     preferences.end();
 
-    if (!removed)
-    {
-        return CredentialStorageResult::RemoveFailed;
-    }
-
-    return CredentialStorageResult::Success;
+    return removed
+        ? CredentialStorageResult::Success
+        : CredentialStorageResult::RemoveFailed;
 }

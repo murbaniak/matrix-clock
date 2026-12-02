@@ -6,13 +6,23 @@
 #include "ConfigurationDefaults.h"
 #include "ConfigurationUpdateResult.h"
 #include "ValidationResult.h"
+#include "WiFiCredentials.h"
 
 class ViewRegistry;
+class ConfigurationStorage;
+class CredentialStorage;
 
 class ConfigurationManager
 {
 public:
+    ConfigurationManager(
+        ConfigurationStorage& configurationStorage,
+        CredentialStorage& credentialStorage
+    );
+
+#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
     ConfigurationManager() = default;
+#endif
 
     ConfigurationManager(
         const ConfigurationManager&
@@ -37,18 +47,38 @@ public:
         uint32_t& revision
     ) const;
 
+    bool getWiFiCredentials(
+        WiFiCredentials& credentials
+    ) const;
+
     ConfigurationUpdateResult replaceConfiguration(
         const ApplicationConfig& candidate,
         uint32_t expectedRevision,
         const ViewRegistry& viewRegistry,
         ValidationResult& result
-    );    
+    );
+
+    bool hasWiFiCredentials() const;
+
+    ConfigurationUpdateResult replaceWiFiCredentials(
+        const WiFiCredentials& candidate,
+        uint32_t expectedRevision
+    );
+
+    ConfigurationUpdateResult clearWiFiCredentials(
+        uint32_t expectedRevision
+    );
 
 private:
+    void loadCredentials();
+    ConfigurationUpdateResult checkUpdate(uint32_t expectedRevision) const;
+
+    ConfigurationStorage* _configurationStorage = nullptr;
+    CredentialStorage* _credentialStorage = nullptr;
+
     ApplicationConfig _config{};
+    WiFiCredentials _wifiCredentials{};
 
     uint32_t _revision = 0;
-
     bool _initialized = false;
 };
-

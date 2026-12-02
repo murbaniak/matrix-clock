@@ -8,5 +8,7 @@ enum class ConfigurationUpdateResult : uint8_t
     NotInitialized,
     RevisionConflict,
     ValidationFailed,
-    RevisionExhausted
+    RevisionExhausted,
+    PersistenceFailed,
+    InvalidCredentials
 };

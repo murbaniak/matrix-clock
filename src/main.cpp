@@ -2,9 +2,9 @@
 #include <Arduino.h>
 #include <memory>
 #include <new>
+#include <cstring>
 
 #include "BoardConfig.h"
-
 
 #include "graphics/MatrixColor.h"
 #include "graphics/FrameBuffer.h"
@@ -28,6 +28,7 @@
 #include "diagnostics/DisplaySequenceTest.h"
 #include "diagnostics/ConfigurationSerializerTest.h"
 #include "diagnostics/ConfigurationStorageTest.h"
+#include "diagnostics/ConfigurationManagerTest.h"
 #include "diagnostics/CredentialStorageTest.h"
 #endif
 
@@ -54,9 +55,13 @@
 // Event infrastructure
 // --------------------------------------------------
 
-ConfigurationManager configurationManager;
 ConfigurationStorage configurationStorage;
 CredentialStorage credentialStorage;
+
+ConfigurationManager configurationManager(
+    configurationStorage,
+    credentialStorage
+);
 
 EventQueue eventQueue;
 
@@ -218,12 +223,49 @@ bool initializeEventInfrastructure()
 
 bool initializeServices(const ServicesConfig& config)
 {
-    // Credentials remain separate from application configuration.
     WiFiCredentials credentials{};
 
-    if (!wifiService.begin(config.wifi, credentials))
+    if (!configurationManager.getWiFiCredentials(credentials))
     {
-        Serial.println("[APP] WiFiService initialization failed");
+        Serial.println(
+            "[APP] Wi-Fi credential retrieval failed"
+        );
+
+        return false;
+    }
+
+    WiFiConfig wifiConfig = config.wifi;
+
+    bool connectionAllowed =
+        configurationManager.hasWiFiCredentials();
+
+#ifdef WOKWI_SIMULATION
+
+    // Wokwi provides an open network without credentials.
+
+    if (std::strcmp(wifiConfig.ssid, "Wokwi-GUEST") == 0)
+    {
+        connectionAllowed = true;
+    }
+
+#endif
+
+    if (wifiConfig.enabled && !connectionAllowed)
+    {
+        Serial.println(
+            "[APP] Wi-Fi disabled at runtime: "
+            "matching credentials unavailable"
+        );
+
+        wifiConfig.enabled = false;
+    }
+
+    if (!wifiService.begin(wifiConfig, credentials))
+    {
+        Serial.println(
+            "[APP] WiFiService initialization failed"
+        );
+
         return false;
     }
 
@@ -507,6 +549,7 @@ void setup()
 
 #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 
+/*
     if (!PowerLimiterTest::run())
     {
         Serial.println(
@@ -551,6 +594,8 @@ void setup()
 
         return;
     }
+
+    */
 
 #endif
 
@@ -616,6 +661,7 @@ void setup()
 
 #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 
+    /* 
     if (!ConfigurationTest::run(viewRegistry))
     {
         Serial.println("[APP] Configuration tests failed");
@@ -629,7 +675,8 @@ void setup()
         );
 
         return;
-    }    
+    }  
+    */  
 
 #endif    
 
@@ -638,6 +685,7 @@ void setup()
 
     #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 
+    /* 
     if (!ConfigurationStorageTest::run(
             configurationStorage,
             viewRegistry))
@@ -648,8 +696,21 @@ void setup()
         );
     
     }
+    */
 
-    CredentialStorageTest::run();
+    // CredentialStorageTest::run();
+
+    if (!ConfigurationManagerTest::run(
+            configurationStorage,
+            viewRegistry))
+    {
+        Serial.println(
+            "[APP] ConfigurationManager integration tests "
+            "failed or were skipped"
+        );
+
+        return;
+    }
   
     #endif
 

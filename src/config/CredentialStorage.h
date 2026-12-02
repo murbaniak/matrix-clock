@@ -52,7 +52,7 @@ public:
 private:
 
     static constexpr char Namespace[] = "credentials";
-    static constexpr char WiFiPasswordKey[] = "wifiPassword";
+    static constexpr char WiFiCredentialsKey[] = "wifiCredentials";
 
 #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 

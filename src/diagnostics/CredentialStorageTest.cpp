@@ -16,7 +16,7 @@ namespace
     using Result = CredentialStorageResult;
 
     constexpr char TestNamespace[] = "credentialsTest";
-    constexpr char PasswordKey[] = "wifiPassword";
+    constexpr char PasswordKey[] = "wifiCredentials";
     constexpr char SentinelKey[] = "sentinel";
 
     constexpr uint32_t SentinelValue = 0x12345678;
@@ -46,11 +46,6 @@ namespace
         if (condition)
         {
             ++statistics.passed;
-
-            Serial.printf(
-                "[PASS] %s\r\n",
-                description
-            );
         }
         else
         {
@@ -134,10 +129,13 @@ namespace
     {
         WiFiCredentials credentials{};
 
-        const size_t length = strnlen(
-            password,
-            sizeof(credentials.password) - 1
-        );
+        strcpy(credentials.ssid, "DiagnosticNetwork");
+
+        const size_t length =
+            strnlen(
+                password,
+                sizeof(credentials.password) - 1
+            );
 
         memcpy(
             credentials.password,
@@ -155,6 +153,8 @@ namespace
         char character)
     {
         WiFiCredentials credentials{};
+
+        strcpy(credentials.ssid, "DiagnosticNetwork");
 
         const size_t maximumLength =
             sizeof(credentials.password) - 1;
@@ -179,11 +179,17 @@ namespace
         const WiFiCredentials& first,
         const WiFiCredentials& second)
     {
-        return memcmp(
-            first.password,
-            second.password,
-            sizeof(first.password)
-        ) == 0;
+        return
+            strncmp(
+                first.ssid,
+                second.ssid,
+                sizeof(first.ssid)
+            ) == 0 &&
+            strncmp(
+                first.password,
+                second.password,
+                sizeof(first.password)
+            ) == 0;
     }
 
     void checkLoadFailure(
@@ -325,7 +331,9 @@ namespace
         return exists;
     }
 
-    bool writeRawString(const char* value)
+    bool writeRawBlob(
+        const void* data,
+        size_t length)
     {
         Preferences preferences;
 
@@ -334,26 +342,22 @@ namespace
             return false;
         }
 
-        const size_t expectedLength =
-            strlen(value);
-
         const size_t written =
-            preferences.putString(
+            preferences.putBytes(
                 PasswordKey,
-                value
+                data,
+                length
             );
 
         const bool success =
-            written == expectedLength &&
-            preferences.getType(PasswordKey) == PT_STR &&
-            preferences.getStringLength(PasswordKey) ==
-                expectedLength + 1;
+            written == length &&
+            preferences.getType(PasswordKey) == PT_BLOB &&
+            preferences.getBytesLength(PasswordKey) == length;
 
         preferences.end();
 
         return success;
     }
-
     bool writeRawInteger()
     {
         Preferences preferences;
@@ -678,7 +682,8 @@ namespace
             statistics
         );
 
-        WiFiCredentials invalidCredentials{};
+        WiFiCredentials invalidCredentials =
+            makeCredentials("ValidPassword");
 
         memset(
             invalidCredentials.password,
@@ -740,31 +745,23 @@ namespace
             "Invalid Stored Credential Tests"
         );
 
-        // 65 password bytes plus terminating null.
-        char oversizedPassword[
-            sizeof(WiFiCredentials{}.password) + 1
-        ];
-
-        memset(
-            oversizedPassword,
-            'Z',
-            sizeof(oversizedPassword) - 1
-        );
-
-        oversizedPassword[
-            sizeof(oversizedPassword) - 1
-        ] = '\0';
+        uint8_t oversizedRecord[
+            sizeof(WiFiCredentials) + 1
+        ]{};
 
         check(
             statistics,
             removeTestKey(PasswordKey),
-            "Password key cleared before oversized test"
+            "Credential key cleared before oversized test"
         );
 
         check(
             statistics,
-            writeRawString(oversizedPassword),
-            "Oversized stored password prepared"
+            writeRawBlob(
+                oversizedRecord,
+                sizeof(oversizedRecord)
+            ),
+            "Oversized credential record prepared"
         );
 
         checkLoadFailure(
@@ -776,7 +773,7 @@ namespace
         check(
             statistics,
             testKeyExists(PasswordKey),
-            "Rejected load preserves stored password key"
+            "Rejected load preserves stored credential key"
         );
 
         checkRoundTrip(
@@ -788,7 +785,7 @@ namespace
         check(
             statistics,
             removeTestKey(PasswordKey),
-            "Password key cleared before wrong-type test"
+            "Credential key cleared before wrong-type test"
         );
 
         check(
@@ -828,7 +825,6 @@ namespace
             statistics
         );
     }
-
     // ------------------------------------------------------------
     // Persistence across independently initialized instances
     // ------------------------------------------------------------
@@ -1156,6 +1152,75 @@ namespace
 
         printHeapChange(before, after);
     }
+
+    void testSsidAssociation(
+        CredentialStorage& storage,
+        TestStatistics& statistics)
+    {
+        printSection("Credential SSID Association Tests");
+
+        WiFiCredentials first =
+            makeCredentials("PasswordA");
+
+        strcpy(first.ssid, "NetworkA");
+
+        checkRoundTrip(storage, first, statistics);
+
+        WiFiCredentials second =
+            makeCredentials("PasswordB");
+
+        strcpy(second.ssid, "NetworkB");
+
+        checkRoundTrip(storage, second, statistics);
+
+        WiFiCredentials invalid = second;
+        invalid.ssid[0] = '\0';
+
+        check(
+            statistics,
+            storage.saveWiFiCredentials(invalid) ==
+                Result::InvalidCredentials,
+            "Empty SSID rejected"
+        );
+
+        memset(
+            invalid.ssid,
+            'X',
+            sizeof(invalid.ssid)
+        );
+
+        check(
+            statistics,
+            storage.saveWiFiCredentials(invalid) ==
+                Result::InvalidCredentials,
+            "Non-terminated SSID rejected"
+        );
+
+        checkStoredCredentials(
+            storage,
+            second,
+            statistics
+        );
+
+        WiFiCredentials maximum = second;
+
+        memset(
+            maximum.ssid,
+            'S',
+            sizeof(maximum.ssid) - 1
+        );
+
+        maximum.ssid[
+            sizeof(maximum.ssid) - 1
+        ] = '\0';
+
+        checkRoundTrip(
+            storage,
+            maximum,
+            statistics
+        );
+    }
+
 }
 
 // ================================================================
@@ -1219,6 +1284,11 @@ bool CredentialStorageTest::run()
                 storage,
                 statistics
             );
+
+            testSsidAssociation(
+                storage,
+                statistics
+            );            
 
             testInvalidCredentials(
                 storage,

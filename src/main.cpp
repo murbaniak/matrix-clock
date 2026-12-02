@@ -28,6 +28,7 @@
 #include "diagnostics/DisplaySequenceTest.h"
 #include "diagnostics/ConfigurationSerializerTest.h"
 #include "diagnostics/ConfigurationStorageTest.h"
+#include "diagnostics/CredentialStorageTest.h"
 #endif
 
 #include "events/EventQueue.h"
@@ -36,6 +37,7 @@
 
 #include "config/ConfigurationManager.h"
 #include "config/ConfigurationStorage.h"
+#include "config/CredentialStorage.h"
 #include "config/WiFiCredentials.h"
 
 #include "services/DateTimeService.h"
@@ -54,6 +56,7 @@
 
 ConfigurationManager configurationManager;
 ConfigurationStorage configurationStorage;
+CredentialStorage credentialStorage;
 
 EventQueue eventQueue;
 
@@ -443,6 +446,39 @@ void initializeConfigurationStorage()
     );
 }
 
+void initializeCredentialStorage()
+{
+    const uint32_t heapBefore = ESP.getFreeHeap();
+
+    const bool initialized =
+        credentialStorage.begin();
+
+    const uint32_t heapAfter = ESP.getFreeHeap();
+
+    Serial.printf(
+        "[CREDENTIALS] Heap before initialization: %lu bytes\r\n",
+        static_cast<unsigned long>(heapBefore)
+    );
+
+    Serial.printf(
+        "[CREDENTIALS] Heap after initialization:  %lu bytes\r\n",
+        static_cast<unsigned long>(heapAfter)
+    );
+
+    Serial.printf(
+        "[CREDENTIALS] Initialization heap change: %ld bytes\r\n",
+        static_cast<long>(heapAfter) -
+        static_cast<long>(heapBefore)
+    );
+
+    if (!initialized)
+    {
+        Serial.println(
+            "[CREDENTIALS] Storage unavailable; "
+            "continuing without persistent credentials"
+        );
+    }
+}
 
 // --------------------------------------------------
 // Application setup
@@ -598,6 +634,7 @@ void setup()
 #endif    
 
     initializeConfigurationStorage();
+    initializeCredentialStorage();
 
     #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 
@@ -609,10 +646,14 @@ void setup()
             "[WARNING] Configuration storage tests "
             "failed or were skipped"
         );
+    
     }
 
+    CredentialStorageTest::run();
+  
     #endif
 
+ 
     if (!initializeApplicationConfiguration())
     {
         Serial.println("[APP] Configuration initialization failed");

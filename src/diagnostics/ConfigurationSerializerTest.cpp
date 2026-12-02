@@ -10,6 +10,7 @@
 #include <cstring>
 #include <limits>
 #include <esp_heap_caps.h>
+#include <string.h>
 
 #include "../config/ApplicationConfig.h"
 #include "../config/ConfigurationDefaults.h"
@@ -1055,7 +1056,7 @@ namespace
             statistics,
             "Excessive JSON nesting",
             "[[[[[[[[[[[[[0]]]]]]]]]]]]]",
-            ValidationErrorCode::InvalidJson
+            ValidationErrorCode::JsonNestingLimitExceeded
         );
     }
 
@@ -1113,7 +1114,31 @@ namespace
             {
                 doc["schemaVersion"] = 65536;
             },
-            Code::ValueOutOfRange,
+            Code::UnsupportedSchemaVersion,
+            "schemaVersion"
+        );
+
+        testModifiedJson(
+            fixture,
+            statistics,
+            "Schema version exceeds 32-bit range",
+            [](JsonDocument& doc)
+            {
+                doc["schemaVersion"] = 4294967296ULL;
+            },
+            Code::UnsupportedSchemaVersion,
+            "schemaVersion"
+        );
+
+        testModifiedJson(
+            fixture,
+            statistics,
+            "Maximum unsigned 64-bit schema version",
+            [](JsonDocument& doc)
+            {
+                doc["schemaVersion"] = 18446744073709551615ULL;
+            },
+            Code::UnsupportedSchemaVersion,
             "schemaVersion"
         );
 
@@ -2743,6 +2768,478 @@ namespace
         );
     }
 
+    void testMemoryBufferDeserialization(
+        TestFixture& fixture,
+        TestStatistics& statistics)
+    {
+        using Code = ValidationErrorCode;
+
+        Serial.printf(
+            "\r\n[TEST] Memory-buffer deserialization\r\n"
+        );
+
+        // ----------------------------------------
+        // Prepare a valid reference configuration.
+        // ----------------------------------------
+
+        ConfigurationDefaults::apply(
+            fixture.source,
+            ConfigurationProfile::Production
+        );
+
+        strcpy(
+            fixture.source.device.name,
+            "Memory Buffer Test"
+        );
+
+        fixture.source.display.brightness.manualLevel = 100;
+
+        fixture.originalJson.clear();
+
+        const bool serialized =
+            ConfigurationSerializer::serialize(
+                fixture.source,
+                fixture.originalJson,
+                false
+            );
+
+        check(
+            statistics,
+            serialized,
+            "Reference configuration serialized"
+        );
+
+        if (!serialized)
+        {
+            return;
+        }
+
+        const String& json =
+            fixture.originalJson.content();
+
+        const size_t jsonSize = json.length();
+
+        check(
+            statistics,
+            jsonSize > 0,
+            "Reference JSON is not empty"
+        );
+
+        if (jsonSize == 0)
+        {
+            return;
+        }
+
+        // Allocate extra space for trailing-content tests.
+
+        constexpr size_t ExtraCapacity = 32;
+
+        const size_t bufferCapacity =
+            jsonSize + ExtraCapacity;
+
+        std::unique_ptr<uint8_t[]> buffer(
+            new (std::nothrow) uint8_t[bufferCapacity]
+        );
+
+        check(
+            statistics,
+            buffer != nullptr,
+            "Memory test buffer allocated"
+        );
+
+        if (!buffer)
+        {
+            return;
+        }
+
+        // ----------------------------------------
+        // Local diagnostic helpers.
+        // ----------------------------------------
+
+        const auto prepareBuffer = [&]()
+        {
+            memset(
+                buffer.get(),
+                0xA5,
+                bufferCapacity
+            );
+
+            memcpy(
+                buffer.get(),
+                json.c_str(),
+                jsonSize
+            );
+        };
+
+        const auto containsError =
+            [&](Code expectedCode)
+        {
+            for (size_t i = 0;
+                i < fixture.validation.errorCount();
+                ++i)
+            {
+                const ValidationError* error =
+                    fixture.validation.getError(i);
+
+                if (error != nullptr &&
+                    error->code == expectedCode)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        const auto prepareDestination = [&]()
+        {
+            ConfigurationDefaults::apply(
+                fixture.restored,
+                ConfigurationProfile::Production
+            );
+
+            strcpy(
+                fixture.restored.device.name,
+                "MEMORY BUFFER SENTINEL"
+            );
+
+            fixture.restored.display.brightness.manualLevel = 42;
+        };
+
+        const auto testAccepted =
+            [&](const char* description,
+                const uint8_t* input,
+                size_t inputSize)
+        {
+            Serial.printf(
+                "\r\n[TEST] %s\r\n",
+                description
+            );
+
+            prepareDestination();
+
+            const bool accepted =
+                ConfigurationSerializer::deserialize(
+                    input,
+                    inputSize,
+                    fixture.restored,
+                    fixture.validation
+                );
+
+            check(
+                statistics,
+                accepted,
+                "Memory-buffer JSON accepted"
+            );
+
+            check(
+                statistics,
+                fixture.validation.isValid(),
+                "No deserialization errors"
+            );
+
+            fixture.restoredJson.clear();
+
+            const bool restoredSerialized =
+                ConfigurationSerializer::serialize(
+                    fixture.restored,
+                    fixture.restoredJson,
+                    false
+                );
+
+            check(
+                statistics,
+                restoredSerialized,
+                "Restored configuration serialized"
+            );
+
+            check(
+                statistics,
+                restoredSerialized &&
+                    fixture.restoredJson.content() == json,
+                "Restored configuration matches source"
+            );
+        };
+
+        const auto testRejected =
+            [&](const char* description,
+                const uint8_t* input,
+                size_t inputSize,
+                Code expectedCode)
+        {
+            Serial.printf(
+                "\r\n[TEST] %s\r\n",
+                description
+            );
+
+            prepareDestination();
+
+            // Capture the complete destination before
+            // attempting deserialization.
+
+            fixture.restoredJson.clear();
+
+            const bool snapshotCreated =
+                ConfigurationSerializer::serialize(
+                    fixture.restored,
+                    fixture.restoredJson,
+                    false
+                );
+
+            check(
+                statistics,
+                snapshotCreated,
+                "Destination snapshot created"
+            );
+
+            if (!snapshotCreated)
+            {
+                return;
+            }
+
+            const String snapshot =
+                fixture.restoredJson.content();
+
+            check(
+                statistics,
+                snapshot.length() > 0 &&
+                    snapshot == fixture.restoredJson.content(),
+                "Destination snapshot captured"
+            );
+
+            const bool accepted =
+                ConfigurationSerializer::deserialize(
+                    input,
+                    inputSize,
+                    fixture.restored,
+                    fixture.validation
+                );
+
+            check(
+                statistics,
+                !accepted,
+                "Invalid memory-buffer JSON rejected"
+            );
+
+            check(
+                statistics,
+                !fixture.validation.isValid(),
+                "Validation errors reported"
+            );
+
+            check(
+                statistics,
+                containsError(expectedCode),
+                "Expected validation error reported"
+            );
+
+            // Serialize the destination again and compare
+            // it with the complete pre-operation snapshot.
+
+            fixture.restoredJson.clear();
+
+            const bool destinationSerialized =
+                ConfigurationSerializer::serialize(
+                    fixture.restored,
+                    fixture.restoredJson,
+                    false
+                );
+
+            check(
+                statistics,
+                destinationSerialized &&
+                    fixture.restoredJson.content() == snapshot,
+                "Destination configuration unchanged"
+            );
+        };
+
+        // ----------------------------------------
+        // 1. Valid JSON without null terminator.
+        // ----------------------------------------
+
+        prepareBuffer();
+
+        check(
+            statistics,
+            buffer[jsonSize] == 0xA5,
+            "Reference JSON is not null-terminated"
+        );
+
+        testAccepted(
+            "Valid non-null-terminated JSON",
+            buffer.get(),
+            jsonSize
+        );
+
+        // ----------------------------------------
+        // 2. Null input pointer.
+        // ----------------------------------------
+
+        testRejected(
+            "Null memory-buffer input",
+            nullptr,
+            jsonSize,
+            Code::InvalidJson
+        );
+
+        // ----------------------------------------
+        // 3. Zero-length input.
+        // ----------------------------------------
+
+        testRejected(
+            "Zero-length memory-buffer input",
+            buffer.get(),
+            0,
+            Code::InvalidJson
+        );
+
+        // ----------------------------------------
+        // 4. Valid trailing whitespace.
+        // ----------------------------------------
+
+        prepareBuffer();
+
+        constexpr char Whitespace[] =
+            " \t\r\n";
+
+        memcpy(
+            buffer.get() + jsonSize,
+            Whitespace,
+            sizeof(Whitespace) - 1
+        );
+
+        testAccepted(
+            "Memory-buffer trailing whitespace",
+            buffer.get(),
+            jsonSize + sizeof(Whitespace) - 1
+        );
+
+        // ----------------------------------------
+        // 5. Unexpected trailing garbage.
+        // ----------------------------------------
+
+        prepareBuffer();
+
+        constexpr char Garbage[] =
+            "INVALID";
+
+        memcpy(
+            buffer.get() + jsonSize,
+            Garbage,
+            sizeof(Garbage) - 1
+        );
+
+        testRejected(
+            "Memory-buffer trailing garbage",
+            buffer.get(),
+            jsonSize + sizeof(Garbage) - 1,
+            Code::InvalidJson
+        );
+
+        // ----------------------------------------
+        // 6. Multiple JSON documents.
+        // ----------------------------------------
+
+        prepareBuffer();
+
+        constexpr char SecondDocument[] =
+            "{}";
+
+        memcpy(
+            buffer.get() + jsonSize,
+            SecondDocument,
+            sizeof(SecondDocument) - 1
+        );
+
+        testRejected(
+            "Memory-buffer multiple JSON documents",
+            buffer.get(),
+            jsonSize + sizeof(SecondDocument) - 1,
+            Code::InvalidJson
+        );
+
+        // ----------------------------------------
+        // 7. Truncated JSON document.
+        // ----------------------------------------
+
+        prepareBuffer();
+
+        testRejected(
+            "Memory-buffer truncated JSON",
+            buffer.get(),
+            jsonSize - 1,
+            Code::InvalidJson
+        );
+
+        // ----------------------------------------
+        // 8. Raw null byte after JSON.
+        // ----------------------------------------
+
+        prepareBuffer();
+
+        buffer[jsonSize] = 0;
+
+        testRejected(
+            "Memory-buffer trailing raw null",
+            buffer.get(),
+            jsonSize + 1,
+            Code::InvalidJson
+        );
+
+        // ----------------------------------------
+        // 9. Unsupported schema version.
+        // ----------------------------------------
+
+        constexpr char UnsupportedSchema[] =
+            "{\"schemaVersion\":65536}";
+
+        testRejected(
+            "Memory-buffer unsupported schema",
+            reinterpret_cast<const uint8_t*>(
+                UnsupportedSchema
+            ),
+            sizeof(UnsupportedSchema) - 1,
+            Code::UnsupportedSchemaVersion
+        );
+
+        // ----------------------------------------
+        // 10. Excessive JSON nesting.
+        // ----------------------------------------
+
+        constexpr char ExcessiveNesting[] =
+            "{\"schemaVersion\":1,"
+            "\"nested\":"
+            "[[[[[[[[[[[[0]]]]]]]]]]]]}";
+
+        testRejected(
+            "Memory-buffer excessive nesting",
+            reinterpret_cast<const uint8_t*>(
+                ExcessiveNesting
+            ),
+            sizeof(ExcessiveNesting) - 1,
+            Code::JsonNestingLimitExceeded
+        );
+
+        // ----------------------------------------
+        // 11. Validation reset after failure.
+        // ----------------------------------------
+
+        check(
+            statistics,
+            !fixture.validation.isValid(),
+            "Previous validation errors are present"
+        );
+
+        prepareBuffer();
+
+        testAccepted(
+            "Memory-buffer validation reset",
+            buffer.get(),
+            jsonSize
+        );
+    }    
+
+    #if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
     // --------------------------------------------------
     // Single round-trip without verbose diagnostics
     // --------------------------------------------------
@@ -2797,7 +3294,6 @@ namespace
     // Repeated round-trip and heap stability test
     // --------------------------------------------------
 
-    #if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
     void testRepeatedRoundTrips(
         TestFixture& fixture,
         const ViewRegistry& registry,
@@ -2952,6 +3448,7 @@ namespace
         // rather than subjected to arbitrary thresholds.
         // System allocations may affect these values.
     }
+
 
     #endif
 
@@ -3194,11 +3691,16 @@ bool ConfigurationSerializerTest::run(
         statistics
     );
 
+    testMemoryBufferDeserialization(
+        *fixture,
+        statistics
+    );    
+    
+#if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
+
     // --------------------------------------------------
     // Repeated round-trip and memory stability
     // --------------------------------------------------
-
-#if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
 
     testRepeatedRoundTrips(
         *fixture,

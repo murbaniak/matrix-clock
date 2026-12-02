@@ -20,7 +20,8 @@ enum class ValidationErrorCode : uint8_t
     MissingProperty,
     UnknownProperty,
     InvalidType,
-    OutOfMemory    
+    OutOfMemory,
+    JsonNestingLimitExceeded        
 };
 
 struct ValidationError

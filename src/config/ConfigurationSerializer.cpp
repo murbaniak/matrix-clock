@@ -2277,16 +2277,21 @@ namespace
             return false;
         }
 
+        // Read the version into a wider integer so that
+        // unsupported versions are detected before narrowing.
+
+        uint64_t schemaVersion = 0;
+
         if (!readUnsigned(
                 object["schemaVersion"],
                 "schemaVersion",
-                config.schemaVersion,
+                schemaVersion,
                 result))
         {
             return false;
         }
 
-        if (config.schemaVersion !=
+        if (schemaVersion !=
             ConfigurationLimits::SchemaVersion)
         {
             result.addError(
@@ -2297,6 +2302,9 @@ namespace
 
             return false;
         }
+
+        config.schemaVersion =
+            static_cast<uint16_t>(schemaVersion);
 
         static constexpr const char* properties[] =
         {
@@ -2331,6 +2339,180 @@ namespace
 
         return valid;
     }
+
+    class MemoryReader final
+    {
+    public:
+        MemoryReader(
+            const uint8_t* data,
+            size_t size)
+            : _data(data),
+            _size(size)
+        {
+        }
+
+        int read()
+        {
+            if (_position >= _size)
+            {
+                return -1;
+            }
+
+            return _data[_position++];
+        }
+
+        size_t readBytes(
+            char* buffer,
+            size_t length)
+        {
+            const size_t remaining =
+                _size - _position;
+
+            const size_t count =
+                length < remaining
+                    ? length
+                    : remaining;
+
+            if (count > 0)
+            {
+                memcpy(
+                    buffer,
+                    _data + _position,
+                    count
+                );
+
+                _position += count;
+            }
+
+            return count;
+        }
+
+        size_t available() const
+        {
+            return _size - _position;
+        }
+
+    private:
+        const uint8_t* _data;
+        size_t _size;
+        size_t _position = 0;
+    };
+
+    template<typename TInput>
+    bool deserializeConfiguration(
+        TInput& input,
+        ApplicationConfig& config,
+        ValidationResult& result)
+    {
+        result.clear();
+
+        JsonDocument document;
+
+        // Parse the JSON document with bounded nesting.
+
+        const DeserializationError error =
+            deserializeJson(
+                document,
+                input,
+                DeserializationOption::NestingLimit(10)
+            );
+
+        if (error)
+        {
+            ValidationErrorCode code =
+                ValidationErrorCode::InvalidJson;
+
+            if (error == DeserializationError::NoMemory)
+            {
+                code =
+                    ValidationErrorCode::OutOfMemory;
+            }
+            else if (error == DeserializationError::TooDeep)
+            {
+                code =
+                    ValidationErrorCode::JsonNestingLimitExceeded;
+            }
+
+            result.addError(
+                code,
+                "",
+                error.c_str()
+            );
+
+            return false;
+        }
+
+        if (document.overflowed())
+        {
+            result.addError(
+                ValidationErrorCode::OutOfMemory,
+                "",
+                "JSON document allocation failed"
+            );
+
+            return false;
+        }
+
+        // Reject unexpected trailing content.
+        // Only JSON whitespace is allowed.
+
+        while (input.available() > 0)
+        {
+            const int character = input.read();
+
+            if (character != ' '  &&
+                character != '\t' &&
+                character != '\r' &&
+                character != '\n')
+            {
+                result.addError(
+                    ValidationErrorCode::InvalidJson,
+                    "",
+                    "Unexpected content after JSON document"
+                );
+
+                return false;
+            }
+        }
+
+        // Decode into a temporary configuration.
+        // The caller's configuration remains unchanged
+        // if any deserialization error occurs.
+
+        std::unique_ptr<ApplicationConfig> candidate(
+            new (std::nothrow) ApplicationConfig{}
+        );
+
+        if (!candidate)
+        {
+            result.addError(
+                ValidationErrorCode::OutOfMemory,
+                "",
+                "Unable to allocate configuration candidate"
+            );
+
+            return false;
+        }
+
+        if (!deserializeApplication(
+                document.as<JsonVariantConst>(),
+                *candidate,
+                result))
+        {
+            return false;
+        }
+
+        if (!result.isValid())
+        {
+            return false;
+        }
+
+        // Commit only after successful decoding.
+
+        config = *candidate;
+
+        return true;
+    }    
 
 } // namespace
 
@@ -2400,103 +2582,41 @@ bool ConfigurationSerializer::deserialize(
     ApplicationConfig& config,
     ValidationResult& result)
 {
+    return deserializeConfiguration(
+        input,
+        config,
+        result
+    );
+}
+
+
+bool ConfigurationSerializer::deserialize(
+    const uint8_t* input,
+    size_t inputSize,
+    ApplicationConfig& config,
+    ValidationResult& result)
+{
     result.clear();
 
-    JsonDocument document;
-
-    // Parse the JSON document with bounded nesting.
-
-    const DeserializationError error =
-        deserializeJson(
-            document,
-            input,
-            DeserializationOption::NestingLimit(10)
-        );
-
-    if (error)
+    if (input == nullptr || inputSize == 0)
     {
-        const ValidationErrorCode code =
-            error == DeserializationError::NoMemory
-                ? ValidationErrorCode::OutOfMemory
-                : ValidationErrorCode::InvalidJson;
-
         result.addError(
-            code,
+            ValidationErrorCode::InvalidJson,
             "",
-            error.c_str()
+            "Empty or invalid JSON input buffer"
         );
 
         return false;
     }
 
-    if (document.overflowed())
-    {
-        result.addError(
-            ValidationErrorCode::OutOfMemory,
-            "",
-            "JSON document allocation failed"
-        );
-
-        return false;
-    }
-
-    // Reject unexpected trailing content.
-    // Only JSON whitespace is allowed.
-
-    while (input.available() > 0)
-    {
-        const int character = input.read();
-
-        if (character != ' '  &&
-            character != '\t' &&
-            character != '\r' &&
-            character != '\n')
-        {
-            result.addError(
-                ValidationErrorCode::InvalidJson,
-                "",
-                "Unexpected content after JSON document"
-            );
-
-            return false;
-        }
-    }
-
-    // Decode into a temporary configuration.
-    // The caller's configuration remains unchanged
-    // if any deserialization error occurs.
-
-    std::unique_ptr<ApplicationConfig> candidate(
-        new (std::nothrow) ApplicationConfig{}
+    MemoryReader reader(
+        input,
+        inputSize
     );
 
-    if (!candidate)
-    {
-        result.addError(
-            ValidationErrorCode::OutOfMemory,
-            "",
-            "Unable to allocate configuration candidate"
-        );
-
-        return false;
-    }
-
-    if (!deserializeApplication(
-            document.as<JsonVariantConst>(),
-            *candidate,
-            result))
-    {
-        return false;
-    }
-
-    if (!result.isValid())
-    {
-        return false;
-    }
-
-    // Commit only after successful decoding.
-
-    config = *candidate;
-
-    return true;
+    return deserializeConfiguration(
+        reader,
+        config,
+        result
+    );
 }

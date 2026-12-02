@@ -3057,15 +3057,26 @@ namespace
     constexpr uint32_t StorageStressIterations = 100;
     constexpr uint32_t StorageStressReportInterval = 10;
 
+    constexpr char SafeStressPrimaryPath[] =
+        "/config-stress-test.json";
+
+    constexpr char SafeStressBackupPath[] =
+        "/config-stress-test.backup.json";
+
+    constexpr char SafeStressTemporaryPath[] =
+        "/config-stress-test.tmp.json";    
+
     struct StorageStressStatistics
     {
         uint32_t completedIterations = 0;
 
         uint64_t totalSaveTimeMs = 0;
         uint64_t totalLoadTimeMs = 0;
+        uint64_t totalTransactionTimeMs = 0;
 
         uint32_t maximumSaveTimeMs = 0;
         uint32_t maximumLoadTimeMs = 0;
+        uint32_t maximumTransactionTimeMs = 0;
 
         uint32_t minimumObservedFreeHeap = UINT32_MAX;
         uint32_t minimumObservedLargestBlock = UINT32_MAX;
@@ -3597,6 +3608,684 @@ namespace
         );
     }
 
+    void prepareSafeStressConfiguration(
+        ApplicationConfig& configuration,
+        uint32_t transactionId)
+    {
+        const bool maximumConfiguration =
+            (transactionId % 2) != 0;
+
+        if (maximumConfiguration)
+        {
+            applyMaximumStorageConfiguration(
+                configuration
+            );
+        }
+        else
+        {
+            ConfigurationDefaults::apply(
+                configuration,
+                ConfigurationProfile::Production
+            );
+        }
+
+        char identifier[24];
+
+        snprintf(
+            identifier,
+            sizeof(identifier),
+            "Stress-%06lu",
+            static_cast<unsigned long>(
+                transactionId
+            )
+        );
+
+        if (maximumConfiguration)
+        {
+            // Preserve the maximum-length device name.
+            // Replace only its initial characters.
+
+            memcpy(
+                configuration.device.name,
+                identifier,
+                strlen(identifier)
+            );
+        }
+        else
+        {
+            snprintf(
+                configuration.device.name,
+                sizeof(configuration.device.name),
+                "%s",
+                identifier
+            );
+        }
+    }
+
+    bool storageConfigurationsMatch(
+        const ApplicationConfig& expected,
+        const ApplicationConfig& actual)
+    {
+        String expectedJson;
+        String actualJson;
+
+        StringPrint expectedOutput(expectedJson);
+        StringPrint actualOutput(actualJson);
+
+        return
+            ConfigurationSerializer::serialize(
+                expected,
+                expectedOutput,
+                false
+            ) &&
+            ConfigurationSerializer::serialize(
+                actual,
+                actualOutput,
+                false
+            ) &&
+            expectedJson == actualJson;
+    }
+
+    bool executeSafeStorageTransaction(
+        ConfigurationStorage& storage,
+        const ViewRegistry& registry,
+        StorageTestFixture& fixture,
+        StorageStressStatistics& statistics,
+        uint32_t transactionId)
+    {
+        using Result = ConfigurationStorageResult;
+
+        const uint32_t transactionStarted =
+            millis();
+
+        updateStorageStressHeapStatistics(
+            statistics
+        );
+
+        // ----------------------------------------
+        // Prepare the next candidate
+        // ----------------------------------------
+
+        prepareSafeStressConfiguration(
+            fixture.source,
+            transactionId
+        );
+
+        // ----------------------------------------
+        // Safe save
+        // ----------------------------------------
+
+        const uint32_t saveStarted = millis();
+
+        const Result saveResult =
+            storage.saveConfigurationForTest(
+                SafeStressPrimaryPath,
+                SafeStressBackupPath,
+                SafeStressTemporaryPath,
+                fixture.source,
+                registry,
+                fixture.validation
+            );
+
+        const uint32_t saveElapsed =
+            millis() - saveStarted;
+
+        if (
+            saveResult != Result::Success ||
+            !fixture.validation.isValid()
+        )
+        {
+            Serial.printf(
+                "[SAFE STRESS] Save failed: %u\r\n",
+                static_cast<unsigned>(saveResult)
+            );
+
+            return false;
+        }
+
+        updateStorageStressHeapStatistics(
+            statistics
+        );
+
+        // ----------------------------------------
+        // Recover the committed configuration
+        // ----------------------------------------
+
+        prepareLoadingDestination(fixture);
+
+        const uint32_t loadStarted = millis();
+
+        const Result loadResult =
+            storage.loadConfigurationForTest(
+                SafeStressPrimaryPath,
+                SafeStressBackupPath,
+                fixture.destination,
+                registry,
+                fixture.validation
+            );
+
+        const uint32_t loadElapsed =
+            millis() - loadStarted;
+
+        if (
+            loadResult != Result::Success ||
+            !fixture.validation.isValid()
+        )
+        {
+            Serial.printf(
+                "[SAFE STRESS] Recovery failed: %u\r\n",
+                static_cast<unsigned>(loadResult)
+            );
+
+            return false;
+        }
+
+        updateStorageStressHeapStatistics(
+            statistics
+        );
+
+        if (!storageConfigurationsMatch(
+                fixture.source,
+                fixture.destination))
+        {
+            Serial.println(
+                "[SAFE STRESS] Recovered configuration mismatch"
+            );
+
+            return false;
+        }
+
+        // ----------------------------------------
+        // Verify the actual primary file
+        // ----------------------------------------
+
+        prepareLoadingDestination(fixture);
+
+        const Result primaryResult =
+            storage.load(
+                SafeStressPrimaryPath,
+                fixture.destination,
+                registry,
+                fixture.validation
+            );
+
+        if (
+            primaryResult != Result::Success ||
+            !fixture.validation.isValid() ||
+            !storageConfigurationsMatch(
+                fixture.source,
+                fixture.destination
+            )
+        )
+        {
+            Serial.println(
+                "[SAFE STRESS] Primary configuration mismatch"
+            );
+
+            return false;
+        }
+
+        // ----------------------------------------
+        // Verify the previous committed version
+        // ----------------------------------------
+
+        if (transactionId == 0)
+        {
+            // The first successful save must not
+            // create a backup.
+
+            if (LittleFS.exists(SafeStressBackupPath))
+            {
+                Serial.println(
+                    "[SAFE STRESS] Unexpected first backup"
+                );
+
+                return false;
+            }
+        }
+        else
+        {
+            // Reconstruct the previous candidate.
+            // No third ApplicationConfig is needed.
+
+            prepareSafeStressConfiguration(
+                fixture.source,
+                transactionId - 1
+            );
+
+            prepareLoadingDestination(fixture);
+
+            const Result backupResult =
+                storage.load(
+                    SafeStressBackupPath,
+                    fixture.destination,
+                    registry,
+                    fixture.validation
+                );
+
+            if (
+                backupResult != Result::Success ||
+                !fixture.validation.isValid() ||
+                !storageConfigurationsMatch(
+                    fixture.source,
+                    fixture.destination
+                )
+            )
+            {
+                Serial.println(
+                    "[SAFE STRESS] Backup configuration mismatch"
+                );
+
+                return false;
+            }
+        }
+
+        // ----------------------------------------
+        // Verify transaction completion
+        // ----------------------------------------
+
+        if (LittleFS.exists(SafeStressTemporaryPath))
+        {
+            Serial.println(
+                "[SAFE STRESS] Temporary file remains"
+            );
+
+            return false;
+        }
+
+        updateStorageStressHeapStatistics(
+            statistics
+        );
+
+        const uint32_t transactionElapsed =
+            millis() - transactionStarted;
+
+        // Record timings only for fully successful
+        // transactions.
+
+        statistics.totalSaveTimeMs += saveElapsed;
+        statistics.totalLoadTimeMs += loadElapsed;
+
+        statistics.totalTransactionTimeMs +=
+            transactionElapsed;
+
+        if (
+            saveElapsed >
+            statistics.maximumSaveTimeMs
+        )
+        {
+            statistics.maximumSaveTimeMs =
+                saveElapsed;
+        }
+
+        if (
+            loadElapsed >
+            statistics.maximumLoadTimeMs
+        )
+        {
+            statistics.maximumLoadTimeMs =
+                loadElapsed;
+        }
+
+        if (
+            transactionElapsed >
+            statistics.maximumTransactionTimeMs
+        )
+        {
+            statistics.maximumTransactionTimeMs =
+                transactionElapsed;
+        }
+
+        ++statistics.completedIterations;
+
+        return true;
+    }
+
+    void testRepeatedSafeStorageOperations(
+        ConfigurationStorage& storage,
+        const ViewRegistry& registry,
+        TestStatistics& statistics)
+    {
+        Serial.println();
+
+        Serial.println(
+            "----------------------------------------"
+        );
+
+        Serial.println(
+            "Safe Configuration Storage Stress Tests"
+        );
+
+        Serial.println(
+            "----------------------------------------"
+        );
+
+        // ----------------------------------------
+        // Verify isolated diagnostic paths
+        // ----------------------------------------
+
+        const bool pathsAvailable =
+            !LittleFS.exists(SafeStressPrimaryPath) &&
+            !LittleFS.exists(SafeStressBackupPath) &&
+            !LittleFS.exists(SafeStressTemporaryPath);
+
+        check(
+            statistics,
+            pathsAvailable,
+            "Safe stress test paths available"
+        );
+
+        if (!pathsAvailable)
+        {
+            return;
+        }
+
+        const HeapSnapshot heapBeforeFixture =
+            captureHeapSnapshot();
+
+        const size_t filesystemBefore =
+            storage.getUsedBytes();
+
+        printHeapSnapshot(
+            "Before safe stress fixture",
+            heapBeforeFixture
+        );
+
+        // ----------------------------------------
+        // Allocate existing fixture type
+        // ----------------------------------------
+
+        std::unique_ptr<StorageTestFixture> fixture(
+            new (std::nothrow) StorageTestFixture{}
+        );
+
+        check(
+            statistics,
+            static_cast<bool>(fixture),
+            "Safe stress test fixture allocated"
+        );
+
+        if (!fixture)
+        {
+            return;
+        }
+
+        // ----------------------------------------
+        // Warm-up transactions
+        // ----------------------------------------
+
+        StorageStressStatistics warmupStatistics;
+
+        const bool defaultWarmup =
+            executeSafeStorageTransaction(
+                storage,
+                registry,
+                *fixture,
+                warmupStatistics,
+                0
+            );
+
+        check(
+            statistics,
+            defaultWarmup,
+            "Default safe-save warm-up succeeds"
+        );
+
+        const bool maximumWarmup =
+            defaultWarmup &&
+            executeSafeStorageTransaction(
+                storage,
+                registry,
+                *fixture,
+                warmupStatistics,
+                1
+            );
+
+        check(
+            statistics,
+            maximumWarmup,
+            "Maximum safe-save warm-up succeeds"
+        );
+
+        const HeapSnapshot heapBeforeIterations =
+            captureHeapSnapshot();
+
+        printHeapSnapshot(
+            "Before safe stress iterations",
+            heapBeforeIterations
+        );
+
+        // ----------------------------------------
+        // Execute measured transactions
+        // ----------------------------------------
+
+        StorageStressStatistics stressStatistics;
+
+        bool allSucceeded =
+            defaultWarmup && maximumWarmup;
+
+        const uint32_t stressStarted = millis();
+
+        if (allSucceeded)
+        {
+            for (
+                uint32_t i = 0;
+                i < StorageStressIterations;
+                ++i
+            )
+            {
+                const uint32_t transactionId =
+                    i + 2;
+
+                if (!executeSafeStorageTransaction(
+                        storage,
+                        registry,
+                        *fixture,
+                        stressStatistics,
+                        transactionId))
+                {
+                    Serial.printf(
+                        "[SAFE STRESS] Failed at iteration %u\r\n",
+                        static_cast<unsigned>(i + 1)
+                    );
+
+                    allSucceeded = false;
+
+                    break;
+                }
+
+                if (
+                    ((i + 1) %
+                        StorageStressReportInterval) == 0 ||
+                    (i + 1) == StorageStressIterations
+                )
+                {
+                    char description[48];
+
+                    snprintf(
+                        description,
+                        sizeof(description),
+                        "After safe iteration %u",
+                        static_cast<unsigned>(i + 1)
+                    );
+
+                    printHeapSnapshot(
+                        description,
+                        captureHeapSnapshot()
+                    );
+                }
+
+                vTaskDelay(1);
+            }
+        }
+
+        const uint32_t stressElapsed =
+            millis() - stressStarted;
+
+        check(
+            statistics,
+            allSucceeded &&
+            stressStatistics.completedIterations ==
+                StorageStressIterations,
+            "All repeated safe-save transactions succeeded"
+        );
+
+        const HeapSnapshot heapAfterIterations =
+            captureHeapSnapshot();
+
+        printHeapSnapshot(
+            "After safe stress iterations",
+            heapAfterIterations
+        );
+
+        printHeapDifference(
+            heapBeforeIterations,
+            heapAfterIterations
+        );
+
+        // ----------------------------------------
+        // Performance statistics
+        // ----------------------------------------
+
+        Serial.printf(
+            "[SAFE STRESS] Completed iterations: %u/%u\r\n",
+            static_cast<unsigned>(
+                stressStatistics.completedIterations
+            ),
+            static_cast<unsigned>(
+                StorageStressIterations
+            )
+        );
+
+        Serial.printf(
+            "[SAFE STRESS] Total elapsed: %u ms\r\n",
+            static_cast<unsigned>(stressElapsed)
+        );
+
+        if (stressStatistics.completedIterations > 0)
+        {
+            const double count =
+                static_cast<double>(
+                    stressStatistics.completedIterations
+                );
+
+            Serial.printf(
+                "[SAFE STRESS] Average safe-save time: %.2f ms\r\n",
+                stressStatistics.totalSaveTimeMs / count
+            );
+
+            Serial.printf(
+                "[SAFE STRESS] Maximum safe-save time: %u ms\r\n",
+                static_cast<unsigned>(
+                    stressStatistics.maximumSaveTimeMs
+                )
+            );
+
+            Serial.printf(
+                "[SAFE STRESS] Average recovery time: %.2f ms\r\n",
+                stressStatistics.totalLoadTimeMs / count
+            );
+
+            Serial.printf(
+                "[SAFE STRESS] Maximum recovery time: %u ms\r\n",
+                static_cast<unsigned>(
+                    stressStatistics.maximumLoadTimeMs
+                )
+            );
+
+            Serial.printf(
+                "[SAFE STRESS] Average transaction time: %.2f ms\r\n",
+                stressStatistics.totalTransactionTimeMs /
+                    count
+            );
+
+            Serial.printf(
+                "[SAFE STRESS] Maximum transaction time: %u ms\r\n",
+                static_cast<unsigned>(
+                    stressStatistics.maximumTransactionTimeMs
+                )
+            );
+
+            Serial.printf(
+                "[SAFE STRESS] Minimum sampled free heap: %u bytes\r\n",
+                static_cast<unsigned>(
+                    stressStatistics.minimumObservedFreeHeap
+                )
+            );
+
+            Serial.printf(
+                "[SAFE STRESS] Minimum sampled largest block: %u bytes\r\n",
+                static_cast<unsigned>(
+                    stressStatistics.minimumObservedLargestBlock
+                )
+            );
+        }
+
+        // ----------------------------------------
+        // Cleanup
+        // ----------------------------------------
+
+        fixture.reset();
+
+        const bool primaryRemoved =
+            removeIfExists(SafeStressPrimaryPath);
+
+        const bool backupRemoved =
+            removeIfExists(SafeStressBackupPath);
+
+        const bool temporaryRemoved =
+            removeIfExists(SafeStressTemporaryPath);
+
+        check(
+            statistics,
+            primaryRemoved &&
+            backupRemoved &&
+            temporaryRemoved,
+            "Safe stress test files removed"
+        );
+
+        check(
+            statistics,
+            !LittleFS.exists(SafeStressPrimaryPath) &&
+            !LittleFS.exists(SafeStressBackupPath) &&
+            !LittleFS.exists(SafeStressTemporaryPath),
+            "No residual safe stress test files"
+        );
+
+        const size_t filesystemAfter =
+            storage.getUsedBytes();
+
+        check(
+            statistics,
+            filesystemAfter == filesystemBefore,
+            "Filesystem allocation restored after safe stress test"
+        );
+
+        const HeapSnapshot heapAfterFixture =
+            captureHeapSnapshot();
+
+        printHeapSnapshot(
+            "After safe stress fixture",
+            heapAfterFixture
+        );
+
+        printHeapDifference(
+            heapBeforeFixture,
+            heapAfterFixture
+        );
+
+        Serial.printf(
+            "[SAFE STRESS] Filesystem before: %u bytes\r\n",
+            static_cast<unsigned>(filesystemBefore)
+        );
+
+        Serial.printf(
+            "[SAFE STRESS] Filesystem after:  %u bytes\r\n",
+            static_cast<unsigned>(filesystemAfter)
+        );
+    }
+
+
 #endif
 
 }
@@ -3675,6 +4364,36 @@ bool ConfigurationStorageTest::run(
         "Bounded serialization buffer tests passed"
     );    
 
+    check(
+        statistics,
+        storage.testTemporaryConfiguration(registry),
+        "Temporary configuration tests passed"
+    );    
+
+    check(
+        statistics,
+        storage.testSafeConfigurationSave(registry),
+        "Safe configuration save tests passed"
+    );    
+
+    check(
+        statistics,
+        storage.testConfigurationRecovery(registry),
+        "Configuration recovery tests passed"
+    );    
+
+    check(
+        statistics,
+        storage.testUnsupportedSchemaProtection(registry),
+        "Unsupported schema protection tests passed"
+    );    
+
+    check(
+        statistics,
+        storage.testConfigurationFailureScenarios(registry),
+        "Configuration failure and interruption tests passed"
+    );
+
 #if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
 
     testRepeatedStorageOperations(
@@ -3682,6 +4401,12 @@ bool ConfigurationStorageTest::run(
         registry,
         statistics
     );
+
+    testRepeatedSafeStorageOperations(
+        storage,
+        registry,
+        statistics
+    );    
 
 #else
 

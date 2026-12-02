@@ -2,6 +2,8 @@
 #pragma once
 
 #include <Arduino.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "ApplicationConfig.h"
 #include "ValidationResult.h"
@@ -17,6 +19,13 @@ public:
 
     static bool deserialize(
         Stream& input,
+        ApplicationConfig& config,
+        ValidationResult& result
+    );
+
+    static bool deserialize(
+        const uint8_t* input,
+        size_t inputSize,
         ApplicationConfig& config,
         ValidationResult& result
     );

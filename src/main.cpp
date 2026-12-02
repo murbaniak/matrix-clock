@@ -602,7 +602,8 @@ void setup()
     #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
 
     if (!ConfigurationStorageTest::run(
-            configurationStorage))
+            configurationStorage,
+            viewRegistry))
     {
         Serial.println(
             "[WARNING] Configuration storage tests "

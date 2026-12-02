@@ -31,9 +31,11 @@ namespace ConfigurationLimits
     constexpr size_t MaxViewIdLength = 31;
     constexpr size_t MaxDisplaySequenceEntries = 32;    
 
-// Configuration validation
+    // Configuration validation
     constexpr size_t MaxValidationErrors = 16;
     constexpr size_t MaxValidationPathLength = 95;
     constexpr size_t MaxValidationMessageLength = 127;
+
+    constexpr size_t MaxConfigurationFileSize = 16 * 1024;
 
 }

@@ -18,19 +18,7 @@
 #include "display/DisplayController.h"
 
 #include "diagnostics/PowerOnSelfTest.h"
-
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
-#include "diagnostics/ConfigurationTest.h"
-#include "diagnostics/PowerLimiterTest.h"
-#include "diagnostics/EventQueueTest.h"
-#include "diagnostics/EventDispatcherTest.h"
-#include "diagnostics/ViewRegistryTest.h"
-#include "diagnostics/DisplaySequenceTest.h"
-#include "diagnostics/ConfigurationSerializerTest.h"
-#include "diagnostics/ConfigurationStorageTest.h"
-#include "diagnostics/ConfigurationManagerTest.h"
-#include "diagnostics/CredentialStorageTest.h"
-#endif
+#include "diagnostics/Diagnostics.h"
 
 #include "events/EventQueue.h"
 #include "events/EventDispatcher.h"
@@ -456,64 +444,15 @@ bool initializeApplicationConfiguration()
 
 void initializeConfigurationStorage()
 {
-    const uint32_t heapBefore =
-        ESP.getFreeHeap();
-
     if (!configurationStorage.begin())
     {
-        Serial.println(
-            "[APP] Continuing without persistent storage"
-        );
-
-        return;
+        Serial.println("[APP] Continuing without persistent storage");
     }
-
-    const uint32_t heapAfter =
-        ESP.getFreeHeap();
-
-    Serial.printf(
-        "[STORAGE] Heap before mount: %u bytes\r\n",
-        static_cast<unsigned>(heapBefore)
-    );
-
-    Serial.printf(
-        "[STORAGE] Heap after mount:  %u bytes\r\n",
-        static_cast<unsigned>(heapAfter)
-    );
-
-    Serial.printf(
-        "[STORAGE] Mount heap change: %+ld bytes\r\n",
-        static_cast<long>(heapAfter) -
-        static_cast<long>(heapBefore)
-    );
 }
 
 void initializeCredentialStorage()
 {
-    const uint32_t heapBefore = ESP.getFreeHeap();
-
-    const bool initialized =
-        credentialStorage.begin();
-
-    const uint32_t heapAfter = ESP.getFreeHeap();
-
-    Serial.printf(
-        "[CREDENTIALS] Heap before initialization: %lu bytes\r\n",
-        static_cast<unsigned long>(heapBefore)
-    );
-
-    Serial.printf(
-        "[CREDENTIALS] Heap after initialization:  %lu bytes\r\n",
-        static_cast<unsigned long>(heapAfter)
-    );
-
-    Serial.printf(
-        "[CREDENTIALS] Initialization heap change: %ld bytes\r\n",
-        static_cast<long>(heapAfter) -
-        static_cast<long>(heapBefore)
-    );
-
-    if (!initialized)
+    if (!credentialStorage.begin())
     {
         Serial.println(
             "[CREDENTIALS] Storage unavailable; "
@@ -545,97 +484,11 @@ void setup()
 
     post.run();
 
-    // Run functional diagnostics when enabled.
-
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
-
-/*
-    if (!PowerLimiterTest::run())
-    {
-        Serial.println(
-            "[APP] ERROR: Power limiter test failed"
-        );
-
-        return;
-    }
-
-    if (!EventQueueTest::run())
-    {
-        Serial.println(
-            "[APP] ERROR: Event queue test failed"
-        );
-
-        return;
-    }
-
-    if (!EventDispatcherTest::run())
-    {
-        Serial.println(
-            "[APP] ERROR: Event dispatcher test failed"
-        );
-
-        return;
-    }
-
-    if (!ViewRegistryTest::run())
-    {
-        Serial.println(
-            "[APP] ViewRegistry tests failed"
-        );
-
-        return;
-    }    
-
-    if (!DisplaySequenceTest::run())
-    {
-        Serial.println(
-            "[APP] DisplaySequence tests failed"
-        );
-
-        return;
-    }
-
-    */
-
-#endif
-
     // Initialize graphics.
 
     graphics.setFont(font5x7);
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
-    // Application diagnostics.
-
-    Serial.printf(
-        "[APP] Framebuffer size: %u bytes\r\n",
-        static_cast<unsigned>(
-            sizeof(FrameBuffer)
-        )
-    );
-
-    Serial.printf(
-        "[APP] EventQueue size: %u bytes\r\n",
-        static_cast<unsigned>(
-            sizeof(EventQueue)
-        )
-    );
-
-    Serial.printf(
-        "[APP] EventDispatcher size: %u bytes\r\n",
-        static_cast<unsigned>(
-            sizeof(EventDispatcher)
-        )
-    );
-
-    Serial.printf(
-        "[APP] Free heap: %lu bytes\r\n",
-        static_cast<unsigned long>(
-            ESP.getFreeHeap()
-        )
-    );
-
-#endif
-
+#if DIAGNOSTICS_LEVEL == 0
     // Initialize the event queue and register
     // event subscriptions before starting tasks.
 
@@ -648,6 +501,8 @@ void setup()
         return;
     }
 
+#endif
+
     // Register application views.
 
     if (!registerViews())
@@ -659,62 +514,13 @@ void setup()
         return;
     }
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
-
-    /* 
-    if (!ConfigurationTest::run(viewRegistry))
-    {
-        Serial.println("[APP] Configuration tests failed");
-        return;
-    }
-
-    if (!ConfigurationSerializerTest::run(viewRegistry))
-    {
-        Serial.println(
-            "[ERROR] Configuration serializer tests failed"
-        );
-
-        return;
-    }  
-    */  
-
-#endif    
-
+#if DIAGNOSTICS_LEVEL >= 1
+    Diagnostics::runRegression(viewRegistry);
+    return;
+#else
     initializeConfigurationStorage();
     initializeCredentialStorage();
 
-    #if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
-
-    /* 
-    if (!ConfigurationStorageTest::run(
-            configurationStorage,
-            viewRegistry))
-    {
-        Serial.println(
-            "[WARNING] Configuration storage tests "
-            "failed or were skipped"
-        );
-    
-    }
-    */
-
-    // CredentialStorageTest::run();
-
-    if (!ConfigurationManagerTest::run(
-            configurationStorage,
-            viewRegistry))
-    {
-        Serial.println(
-            "[APP] ConfigurationManager integration tests "
-            "failed or were skipped"
-        );
-
-        return;
-    }
-  
-    #endif
-
- 
     if (!initializeApplicationConfiguration())
     {
         Serial.println("[APP] Configuration initialization failed");
@@ -737,6 +543,8 @@ void setup()
     Serial.println(
         "[APP] Initialization complete"
     );
+    Diagnostics::reportBasic(configurationStorage, credentialStorage, dateTimeService);
+#endif
 }
 
 // --------------------------------------------------

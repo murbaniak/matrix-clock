@@ -1,5 +1,7 @@
+#include "DiagnosticsConfig.h"
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+
+#if DIAGNOSTICS_LEVEL >= 1
 
 #include "ConfigurationSerializerTest.h"
 
@@ -142,25 +144,25 @@ namespace
     void check(
         TestStatistics& statistics,
         bool condition,
-        const char* description)
+        const char* description,
+        const char* caseName = nullptr)
     {
         if (condition)
         {
             ++statistics.passed;
-
-            Serial.printf(
-                "[PASS] %s\r\n",
-                description
-            );
         }
         else
         {
             ++statistics.failed;
 
-            Serial.printf(
-                "[FAIL] %s\r\n",
-                description
-            );
+            if (caseName != nullptr)
+            {
+                Serial.printf("[FAIL] %s: %s\r\n", caseName, description);
+            }
+            else
+            {
+                Serial.printf("[FAIL] %s\r\n", description);
+            }
         }
     }
 
@@ -230,12 +232,6 @@ namespace
         const char* name,
         bool pretty)
     {
-        Serial.printf(
-            "\r\n[TEST] %s (%s JSON)\r\n",
-            name,
-            pretty ? "pretty" : "compact"
-        );
-
         fixture.originalJson.clear();
         fixture.restoredJson.clear();
 
@@ -251,7 +247,8 @@ namespace
         check(
             statistics,
             sourceValid,
-            "Source configuration is valid"
+            "Source configuration is valid",
+            name
         );
 
         if (!sourceValid)
@@ -275,7 +272,8 @@ namespace
         check(
             statistics,
             serialized,
-            "Source serialization succeeds"
+            "Source serialization succeeds",
+            name
         );
 
         if (!serialized)
@@ -286,15 +284,18 @@ namespace
         check(
             statistics,
             fixture.originalJson.length() > 0,
-            "Serialized JSON is not empty"
+            "Serialized JSON is not empty",
+            name
         );
 
+#if DIAGNOSTICS_LEVEL >= 2
         Serial.printf(
             "       JSON size: %u bytes\r\n",
             static_cast<unsigned>(
                 fixture.originalJson.length()
             )
         );
+#endif
 
         // Deliberately modify the destination so that
         // the test cannot succeed without restoring it.
@@ -322,7 +323,8 @@ namespace
         check(
             statistics,
             deserialized,
-            "Deserialization succeeds"
+            "Deserialization succeeds",
+            name
         );
 
         if (!deserialized)
@@ -337,7 +339,8 @@ namespace
         check(
             statistics,
             fixture.validation.isValid(),
-            "No deserialization errors"
+            "No deserialization errors",
+            name
         );
 
         // Independently validate the restored configuration.
@@ -352,7 +355,8 @@ namespace
         check(
             statistics,
             restoredValid,
-            "Restored configuration is valid"
+            "Restored configuration is valid",
+            name
         );
 
         if (!restoredValid)
@@ -376,7 +380,8 @@ namespace
         check(
             statistics,
             reserialized,
-            "Restored serialization succeeds"
+            "Restored serialization succeeds",
+            name
         );
 
         if (!reserialized)
@@ -388,7 +393,8 @@ namespace
             statistics,
             fixture.originalJson.content() ==
                 fixture.restoredJson.content(),
-            "Round-trip JSON representations match"
+            "Round-trip JSON representations match",
+            name
         );
     }
 
@@ -743,11 +749,6 @@ namespace
         ValidationErrorCode expectedCode,
         const char* expectedPath = nullptr)
     {
-        Serial.printf(
-            "\r\n[TEST] %s\r\n",
-            name
-        );
-
         prepareDestination(fixture);
 
         // Capture the destination's original representation.
@@ -766,7 +767,8 @@ namespace
             check(
                 statistics,
                 false,
-                "Destination snapshot creation succeeds"
+                "Destination snapshot creation succeeds",
+                name
             );
 
             return;
@@ -781,7 +783,8 @@ namespace
             check(
                 statistics,
                 false,
-                "Destination snapshot allocation succeeds"
+                "Destination snapshot allocation succeeds",
+                name
             );
 
             return;
@@ -801,13 +804,15 @@ namespace
         check(
             statistics,
             !accepted,
-            "Invalid JSON rejected"
+            "Invalid JSON rejected",
+            name
         );
 
         check(
             statistics,
             !fixture.validation.isValid(),
-            "Validation errors reported"
+            "Validation errors reported",
+            name
         );
 
         const bool expectedErrorFound =
@@ -820,7 +825,8 @@ namespace
         check(
             statistics,
             expectedErrorFound,
-            "Expected validation error reported"
+            "Expected validation error reported",
+            name
         );
 
         if (!expectedErrorFound)
@@ -845,7 +851,8 @@ namespace
             statistics,
             snapshotRestored &&
             before == fixture.restoredJson.content(),
-            "Destination configuration unchanged"
+            "Destination configuration unchanged",
+            name
         );
     }
 
@@ -3239,7 +3246,7 @@ namespace
         );
     }    
 
-    #if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
+    #if DIAGNOSTICS_LEVEL >= 2
     // --------------------------------------------------
     // Single round-trip without verbose diagnostics
     // --------------------------------------------------
@@ -3458,22 +3465,12 @@ namespace
 // Public diagnostic interface
 // --------------------------------------------------
 
-bool ConfigurationSerializerTest::run(
+Diagnostics::Result ConfigurationSerializerTest::run(
     const ViewRegistry& registry)
 {
-    Serial.println();
-    Serial.println(
-        "========================================"
-    );
-    Serial.println(
-        "Configuration Serializer Tests"
-    );
-    Serial.println(
-        "========================================"
-    );
-
     TestStatistics statistics;
 
+#if DIAGNOSTICS_LEVEL >= 2
     const HeapSnapshot heapBefore =
         captureHeapSnapshot();
 
@@ -3481,6 +3478,8 @@ bool ConfigurationSerializerTest::run(
         "Before test suite",
         heapBefore
     );
+
+#endif
 
     // Allocate the fixture temporarily on the heap.
 
@@ -3494,7 +3493,7 @@ bool ConfigurationSerializerTest::run(
             "[FAIL] Unable to allocate serializer test fixture"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     // --------------------------------------------------
@@ -3578,6 +3577,7 @@ bool ConfigurationSerializerTest::run(
 
 
     // --------------------------------------------------
+#if DIAGNOSTICS_LEVEL >= 2
     // Maximum-capacity round-trip tests
     // --------------------------------------------------
 
@@ -3602,6 +3602,8 @@ bool ConfigurationSerializerTest::run(
     );
 
     // --------------------------------------------------
+#endif
+
     // Negative and transactional tests
     // --------------------------------------------------
 
@@ -3615,6 +3617,7 @@ bool ConfigurationSerializerTest::run(
         statistics
     );
 
+#if DIAGNOSTICS_LEVEL >= 2
     testTypesAndNumbers(
         *fixture,
         statistics
@@ -3635,6 +3638,8 @@ bool ConfigurationSerializerTest::run(
         statistics
     );
 
+#endif
+
     // --------------------------------------------------
     // Semantic separation
     // --------------------------------------------------
@@ -3649,6 +3654,7 @@ bool ConfigurationSerializerTest::run(
     // Independent field verification
     // --------------------------------------------------
 
+#if DIAGNOSTICS_LEVEL >= 2
     testIndependentFields(
         *fixture,
         statistics
@@ -3696,7 +3702,9 @@ bool ConfigurationSerializerTest::run(
         statistics
     );    
     
-#if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
+#endif
+
+#if DIAGNOSTICS_LEVEL >= 2
 
     // --------------------------------------------------
     // Repeated round-trip and memory stability
@@ -3708,52 +3716,14 @@ bool ConfigurationSerializerTest::run(
         statistics
     );
 
-#else
-
-    Serial.println(
-        "[TEST] Extended stress tests skipped"
-    );
-
+    printHeapSnapshot("Before fixture release", captureHeapSnapshot());
+    fixture.reset();
+    const HeapSnapshot heapAfter = captureHeapSnapshot();
+    printHeapSnapshot("After fixture release", heapAfter);
+    printHeapDifference(heapBefore, heapAfter);
 #endif
 
-    printHeapSnapshot(
-        "Before fixture release",
-        captureHeapSnapshot()
-    );
-
-    // Release all temporary test resources.
-
-    fixture.reset();
-
-    const HeapSnapshot heapAfter =
-        captureHeapSnapshot();
-
-    printHeapSnapshot(
-        "After fixture release",
-        heapAfter
-    );
-
-    printHeapDifference(
-        heapBefore,
-        heapAfter
-    );    
-
-    Serial.println();
-    Serial.println(
-        "========================================"
-    );
-
-    Serial.printf(
-        "Serializer tests: %u passed, %u failed\r\n",
-        static_cast<unsigned>(statistics.passed),
-        static_cast<unsigned>(statistics.failed)
-    );
-
-    Serial.println(
-        "========================================"
-    );
-
-    return statistics.failed == 0;
+    return statistics.failed == 0 ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 }
 
 #endif

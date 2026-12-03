@@ -1,17 +1,27 @@
 # Project status
 
-Baseline reviewed on 2026-12-03. The local checkout was clean on `main` at `acde5d9` (Unify production and Wokwi filesystem build automation), tracking the local `origin/main` reference. Start with the [roadmap](ROADMAP.md) for the next engineering task.
+Step 23.12 is implemented in the working tree. Build and simulator validation ran on 2026-12-03 against `main` at `b60108d8591813ed0fb50c3f830d08d8977e55ae` plus those changes. See the [roadmap](ROADMAP.md) and [build and simulator commands](DEVELOPMENT.md#diagnostics).
 
-| Area | Evidence |
-| --- | --- |
-| Firmware | Source inspection confirms POST, matrix rendering, event-driven views, Wi-Fi/NTP and configuration integration. |
-| Storage | Source inspection confirms validated JSON, backup recovery and separate NVS credentials. |
-| Build automation | Prior chat contains successful production config-only and Wokwi incremental build logs. Its Step 23.11 summary also records initial builds for both, production incremental, Wokwi config-only before the shared-hook refactor, profile isolation and callback ordering. |
-| Runtime | This documentation pass checked tracked source and prior build evidence. Fresh compilation, simulator runtime and physical-device operation remain unverified by this pass. |
-| Diagnostics | The current flags are `ENABLE_DIAGNOSTICS` and `ENABLE_STRESS_TESTS`. The proposed levels remain unimplemented. Several test entry points are disabled at startup, and the active gated integration test conflicts with a bundled config. |
+POST and the existing display performance reporting remain active. Production and ordinary Wokwi use Basic diagnostics. Explicit Extended and Full Wokwi builds run regressions before the application tasks. The separate filesystem inputs, shared deployment hook and OTA partitions from Step 23.11 remain in use.
 
-The recorded production build used 61,416 / 327,680 bytes of RAM (18.7%) and 1,016,191 / 1,310,720 bytes of application Flash (77.5%), leaving 294,529 bytes in the app slot. The recorded Wokwi incremental build reported 1,016,307 bytes of application Flash and the same RAM figure. Both logs report a 1,441,792-byte LittleFS image. These are historical measurements from the Step 23.11 build session.
+The next implementation task is **Step 24 — WeatherService**.
 
-Physical LED color order and current, real Wi-Fi/NTP behavior after deployment, sensor and button behavior, and on-device persistence/recovery still need commissioning evidence. Sensor libraries, configuration fields and GPIO declarations alone establish intended integration.
+## Build evidence
 
-Resume by reading [AGENTS.md](../AGENTS.md) and the docs here, then checking Git status and the current commit. The next proposed implementation is Step 23.12. The build logs and handoff came from [Create WLED Clock](chatgpt-conversation://6afff9e1-550c-83ed-916f-a4e5b880c9bd).
+PlatformIO resolved Espressif32 8.0.0 and Arduino ESP32 3.3.12. Sizes are reported static RAM and application Flash.
+
+| Build | Static RAM | Application Flash |
+| --- | ---: | ---: |
+| Production Basic | 61,416 bytes | 1,016,435 bytes |
+| Wokwi Basic | 61,416 bytes | 1,016,563 bytes |
+| Wokwi Extended | 46,216 bytes | 504,890 bytes |
+| Wokwi Full | 46,216 bytes | 596,366 bytes |
+
+The app slot remains 1,310,720 bytes. Production uses 244 more Flash bytes than the Step 23.11 baseline of 1,016,191 bytes, with the same static RAM and 294,285 bytes free in the app slot. The diagnostic images link only their diagnostic startup path. Level 3 failed compilation with the intended error. The production map and ELF showed the Basic reporter and no regression entry points or sampled fixture strings.
+
+## Runtime evidence
+
+- Wokwi Basic completed POST, loaded the bundled primary configuration, emitted the health summary and ran the display sequence. The simulator also reported Wi-Fi connection and NTP synchronization.
+- Wokwi Extended and Full each passed all 10 suites and waited for reset. Full completed 100 serializer round trips, both 100-iteration storage stress groups, and the credential repetition checks. LittleFS reported 12,288 bytes used before and after the storage suite.
+- The regression runs used disposable Wokwi flash images. Each bundled image contained the exact source JSON. The [test paths and NVS namespace](CONFIGURATION.md#regression-fixtures) were verified by source inspection. A byte-for-byte comparison of live simulator flash and application NVS before and after regression execution remains outstanding.
+- Physical LED color order, hardware Wi-Fi/NTP, peripherals, and on-device persistence and recovery still need commissioning evidence.

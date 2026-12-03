@@ -23,6 +23,9 @@ public:
         const DateTimeRuntimeConfig& runtimeConfig = {}
     );
 
+    DateTimeMode getMode() const;
+    bool hasSynchronized() const;
+
 private:
     static constexpr uint32_t TaskStackBytes = 4096;
     static constexpr UBaseType_t TaskPriority = 1;
@@ -40,7 +43,7 @@ private:
     uint64_t _startMs = 0;
 
     bool _ntpStarted = false;
-    bool _hasSynchronized = false;
+    std::atomic<bool> _hasSynchronized{false};
 
     static std::atomic<bool> _syncReceived;
 

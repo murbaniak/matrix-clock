@@ -19,3 +19,12 @@ Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config
 ## Credentials
 
 [CredentialStorage](../src/config/CredentialStorage.cpp) uses ESP32 Preferences/NVS for Wi-Fi credentials. The configured SSID is separate from the stored credential record. The manager uses stored credentials only when the SSID matches. The Wokwi guest-network path is simulation-specific. Keep passwords and private settings out of JSON images, Git and diagnostic output. Tests must use isolated files and credential storage.
+
+## Regression fixtures
+
+The ConfigurationManager integration suite binds its own storage instance to the reserved paths
+`/config.test.json`, `/config.test.backup.json` and `/config.test.tmp.json`. It reuses the normal
+staged save, backup rotation and recovery routines. Fixture setup and cleanup remove only those
+three paths, including leftovers from an interrupted run. The storage suite also uses reserved
+test paths. Both credential suites use `credentialsTest` with synthetic values. The deployed
+JSON and the application `credentials` namespace stay in place.

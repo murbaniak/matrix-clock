@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DiagnosticsConfig.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -68,7 +70,21 @@ public:
         ValidationResult& validation
     );
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
+
+    enum class DiagnosticPaths : uint8_t
+    {
+        Test
+    };
+
+    explicit ConfigurationStorage(DiagnosticPaths)
+        : _useTestPaths(true)
+    {
+    }
+
+    static constexpr char TestPrimaryPath[] = "/config.test.json";
+    static constexpr char TestBackupPath[] = "/config.test.backup.json";
+    static constexpr char TestTemporaryPath[] = "/config.test.tmp.json";
 
     static bool testBoundedPrintBuffer();
 
@@ -76,6 +92,7 @@ public:
         const ViewRegistry& registry
     );
 
+#if DIAGNOSTICS_LEVEL >= 2
     bool testConfigurationRecovery(
         const ViewRegistry& registry
     );
@@ -92,7 +109,6 @@ public:
         const ViewRegistry& registry
     );    
 
-    #if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS    
     ConfigurationStorageResult saveConfigurationForTest(
         const char* primaryPath,
         const char* backupPath,
@@ -109,9 +125,12 @@ public:
         const ViewRegistry& registry,
         ValidationResult& validation
     );
-    #endif    
-#endif    
+#endif
+#endif
 
 private:
+#if DIAGNOSTICS_LEVEL >= 1
+    bool _useTestPaths = false;
+#endif
     bool _available = false;
 };

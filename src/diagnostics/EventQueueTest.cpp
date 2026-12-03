@@ -1,3 +1,7 @@
+#include "DiagnosticsConfig.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
+
 #include "EventQueueTest.h"
 
 #include <Arduino.h>
@@ -311,10 +315,8 @@ namespace
     };
 }
 
-bool EventQueueTest::run()
+Diagnostics::Result EventQueueTest::run()
 {
-    Serial.println("[EVENT TEST] Starting...");
-
     static EventQueue queue;
 
     if (!queue.begin())
@@ -323,42 +325,24 @@ bool EventQueueTest::run()
             "[EVENT TEST] Queue initialization failed"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     drain(queue);
 
-    Serial.printf(
-        "[EVENT TEST] Event size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(Event))
-    );
-
-    Serial.printf(
-        "[EVENT TEST] Queue size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(EventQueue))
-    );
-
     bool allPassed = true;
-
     for (const TestCase& test : Tests)
     {
-        const bool passed = test.execute(queue);
-
-        Serial.printf(
-            "[EVENT TEST] %-22s %s\r\n",
-            test.name,
-            passed ? "PASS" : "FAIL"
-        );
-
-        allPassed = allPassed && passed;
+        if (!test.execute(queue))
+        {
+            Serial.printf("[EVENT TEST] FAIL: %s\r\n", test.name);
+            allPassed = false;
+        }
 
         drain(queue);
     }
 
-    Serial.printf(
-        "[EVENT TEST] Result: %s\r\n",
-        allPassed ? "PASS" : "FAIL"
-    );
-
-    return allPassed;
+    return allPassed ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 }
+
+#endif

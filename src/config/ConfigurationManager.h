@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DiagnosticsConfig.h"
+
 #include <cstdint>
 
 #include "ApplicationConfig.h"
@@ -20,7 +22,7 @@ public:
         CredentialStorage& credentialStorage
     );
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
     ConfigurationManager() = default;
 #endif
 

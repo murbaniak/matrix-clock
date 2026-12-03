@@ -1,0 +1,117 @@
+#include "Diagnostics.h"
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_timer.h>
+
+#include "../config/ConfigurationStorage.h"
+#include "../config/CredentialStorage.h"
+#include "../services/DateTimeService.h"
+
+void Diagnostics::reportBasic(
+    const ConfigurationStorage& storage,
+    const CredentialStorage& credentials,
+    const DateTimeService& dateTime)
+{
+    Serial.printf(
+        "[HEALTH] Uptime: %llu s, heap: %u bytes free (%u minimum), "
+        "calling task stack: %u bytes minimum free\r\n",
+        static_cast<unsigned long long>(esp_timer_get_time() / 1000000),
+        static_cast<unsigned>(ESP.getFreeHeap()),
+        static_cast<unsigned>(ESP.getMinFreeHeap()),
+        static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr))
+    );
+
+    Serial.printf(
+        "[HEALTH] LittleFS: %s, %u/%u bytes free, credential storage: %s\r\n",
+        storage.isAvailable() ? "available" : "unavailable",
+        static_cast<unsigned>(storage.getFreeBytes()),
+        static_cast<unsigned>(storage.getTotalBytes()),
+        credentials.isAvailable() ? "available" : "unavailable"
+    );
+
+    Serial.printf(
+        "[HEALTH] Wi-Fi: %s, time: %s\r\n",
+        WiFi.status() == WL_CONNECTED ? "connected" : "disconnected",
+        dateTime.getMode() == DateTimeMode::Simulated ? "simulated" :
+        dateTime.hasSynchronized() ? "NTP synchronized" : "NTP awaiting sync"
+    );
+}
+
+#if DIAGNOSTICS_LEVEL >= 1
+
+#ifndef WOKWI_SIMULATION
+#error "Regression diagnostics require the Wokwi profile"
+#endif
+
+#include "ConfigurationManagerTest.h"
+#include "ConfigurationSerializerTest.h"
+#include "ConfigurationStorageTest.h"
+#include "ConfigurationTest.h"
+#include "CredentialStorageTest.h"
+#include "DisplaySequenceTest.h"
+#include "EventDispatcherTest.h"
+#include "EventQueueTest.h"
+#include "PowerLimiterTest.h"
+#include "ViewRegistryTest.h"
+
+namespace
+{
+    using Diagnostics::Result;
+
+    Result assertionResult(bool passed)
+    {
+        return passed ? Result::Passed : Result::Failed;
+    }
+
+    void reportResult(unsigned* totals, const char* name, Result result)
+    {
+        constexpr const char* labels[] =
+        {
+            "PASS", "FAIL", "SKIPPED", "INCOMPLETE"
+        };
+        const auto index = static_cast<unsigned>(result);
+        ++totals[index];
+        Serial.printf("[DIAGNOSTICS] %s: %s\r\n", name, labels[index]);
+    }
+}
+
+void Diagnostics::runRegression(const ViewRegistry& registry)
+{
+    Serial.printf("[DIAGNOSTICS] Running level %d\r\n", DIAGNOSTICS_LEVEL);
+    unsigned totals[static_cast<unsigned>(Result::Count)]{};
+
+    reportResult(totals, "Power limiter", assertionResult(PowerLimiterTest::run()));
+    reportResult(totals, "Event queue", EventQueueTest::run());
+    reportResult(totals, "Event dispatcher", EventDispatcherTest::run());
+    reportResult(totals, "View registry", assertionResult(ViewRegistryTest::run()));
+    reportResult(totals, "Display sequence", assertionResult(DisplaySequenceTest::run()));
+    reportResult(totals, "Configuration validation and transactions", ConfigurationTest::run(registry));
+    reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
+
+    ConfigurationStorage storage(ConfigurationStorage::DiagnosticPaths::Test);
+    const bool storageAvailable = storage.begin();
+    reportResult(
+        totals,
+        "Configuration storage",
+        storageAvailable ? ConfigurationStorageTest::run(storage, registry) : Result::Incomplete
+    );
+    reportResult(totals, "Credential storage", CredentialStorageTest::run());
+    reportResult(
+        totals,
+        "Configuration manager",
+        storageAvailable ? ConfigurationManagerTest::run(registry) : Result::Skipped
+    );
+
+    Serial.printf(
+        "[DIAGNOSTICS] Level %d complete: %u passed, %u failed, %u skipped, %u incomplete\r\n",
+        DIAGNOSTICS_LEVEL,
+        totals[static_cast<unsigned>(Result::Passed)],
+        totals[static_cast<unsigned>(Result::Failed)],
+        totals[static_cast<unsigned>(Result::Skipped)],
+        totals[static_cast<unsigned>(Result::Incomplete)]
+    );
+    Serial.println("[DIAGNOSTICS] Waiting for reset");
+}
+
+#endif

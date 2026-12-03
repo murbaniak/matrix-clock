@@ -1,6 +1,8 @@
+#include "DiagnosticsConfig.h"
+
 #include "CredentialStorageTest.h"
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
 
 #include "../config/CredentialStorage.h"
 #include "../config/WiFiCredentials.h"
@@ -60,6 +62,7 @@ namespace
 
     void printSection(const char* title)
     {
+#if DIAGNOSTICS_LEVEL >= 2
         Serial.println();
         Serial.println(
             "----------------------------------------"
@@ -70,6 +73,9 @@ namespace
         Serial.println(
             "----------------------------------------"
         );
+#else
+        (void)title;
+#endif
     }
 
     HeapSnapshot captureHeap()
@@ -476,6 +482,7 @@ namespace
             "Credential storage reports availability"
         );
 
+#if DIAGNOSTICS_LEVEL >= 2
         const HeapSnapshot before =
             captureHeap();
 
@@ -515,6 +522,7 @@ namespace
         );
 
         printHeapChange(before, after);
+#endif
     }
 
     // ------------------------------------------------------------
@@ -568,18 +576,10 @@ namespace
             "Credential Round-Trip Tests"
         );
 
-        Serial.println(
-            "[TEST] Standard password"
-        );
-
         checkRoundTrip(
             storage,
             makeCredentials("DiagnosticPassword123"),
             statistics
-        );
-
-        Serial.println(
-            "[TEST] Empty password"
         );
 
         checkRoundTrip(
@@ -594,18 +594,10 @@ namespace
             "Empty password is stored as an existing key"
         );
 
-        Serial.println(
-            "[TEST] One-byte password"
-        );
-
         checkRoundTrip(
             storage,
             makeCredentials(1, 'A'),
             statistics
-        );
-
-        Serial.println(
-            "[TEST] 63-byte password"
         );
 
         checkRoundTrip(
@@ -614,38 +606,22 @@ namespace
             statistics
         );
 
-        Serial.println(
-            "[TEST] 64-byte password"
-        );
-
         checkRoundTrip(
             storage,
             makeCredentials(64, 'C'),
             statistics
         );
 
-        Serial.println(
-            "[TEST] Shorter replacement password"
-        );
-
         checkRoundTrip(
             storage,
             makeCredentials("Short"),
             statistics
         );
 
-        Serial.println(
-            "[TEST] Identical password replacement"
-        );
-
         checkRoundTrip(
             storage,
             makeCredentials("Short"),
             statistics
-        );
-
-        Serial.println(
-            "[TEST] Replacement with empty password"
         );
 
         checkRoundTrip(
@@ -1227,24 +1203,11 @@ namespace
 // Public diagnostic entry point
 // ================================================================
 
-bool CredentialStorageTest::run()
+Diagnostics::Result CredentialStorageTest::run()
 {
-    Serial.println();
-
-    Serial.println(
-        "========================================"
-    );
-
-    Serial.println(
-        "Credential Storage Tests"
-    );
-
-    Serial.println(
-        "========================================"
-    );
-
     TestStatistics statistics{};
 
+#if DIAGNOSTICS_LEVEL >= 2
     const HeapSnapshot before =
         captureHeap();
 
@@ -1252,6 +1215,8 @@ bool CredentialStorageTest::run()
         "Before credential suite",
         before
     );
+
+#endif
 
     CredentialStorage storage(
         CredentialStorage::DiagnosticNamespace::Test
@@ -1262,7 +1227,11 @@ bool CredentialStorageTest::run()
         statistics
     );
 
-    if (storage.isAvailable())
+    if (!storage.isAvailable())
+    {
+        return Diagnostics::Result::Incomplete;
+    }
+
     {
         const bool initialCleanupSucceeded =
             cleanupTestKeys();
@@ -1285,16 +1254,20 @@ bool CredentialStorageTest::run()
                 statistics
             );
 
+#if DIAGNOSTICS_LEVEL >= 2
             testSsidAssociation(
                 storage,
                 statistics
             );            
+
+#endif
 
             testInvalidCredentials(
                 storage,
                 statistics
             );
 
+#if DIAGNOSTICS_LEVEL >= 2
             testInvalidStoredCredentials(
                 storage,
                 statistics
@@ -1305,15 +1278,20 @@ bool CredentialStorageTest::run()
                 statistics
             );
 
+#endif
+
             testCredentialRemoval(
                 storage,
                 statistics
             );
 
+#if DIAGNOSTICS_LEVEL >= 2
             testRepeatedOperations(
                 storage,
                 statistics
             );
+#endif
+
         }
 
         printSection(
@@ -1338,43 +1316,13 @@ bool CredentialStorageTest::run()
             "No residual diagnostic sentinel key"
         );
     }
-    else
-    {
-        Serial.println(
-            "[CREDENTIAL TEST] Remaining tests skipped: "
-            "storage unavailable"
-        );
-    }
-
-    const HeapSnapshot after =
-        captureHeap();
-
-    printHeap(
-        "After credential suite",
-        after
-    );
-
+#if DIAGNOSTICS_LEVEL >= 2
+    const HeapSnapshot after = captureHeap();
+    printHeap("After credential suite", after);
     printHeapChange(before, after);
+#endif
 
-    Serial.println(
-        "========================================"
-    );
-
-    Serial.printf(
-        "Credential tests: %lu passed, %lu failed\r\n",
-        static_cast<unsigned long>(
-            statistics.passed
-        ),
-        static_cast<unsigned long>(
-            statistics.failed
-        )
-    );
-
-    Serial.println(
-        "========================================"
-    );
-
-    return statistics.failed == 0;
+    return statistics.failed == 0 ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 }
 
 #endif

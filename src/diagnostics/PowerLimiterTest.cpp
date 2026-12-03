@@ -1,3 +1,7 @@
+#include "DiagnosticsConfig.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
+
 
 #include "PowerLimiterTest.h"
 
@@ -31,8 +35,6 @@ namespace
 bool PowerLimiterTest::run()
 {
     Serial.println();
-    Serial.println("[POWER TEST] Starting");
-
     FrameBuffer frameBuffer;
     PowerLimiter limiter;
 
@@ -87,29 +89,32 @@ bool PowerLimiterTest::run()
             }
         }
 
-        Serial.printf(
-            "[POWER TEST] %-10s "
-            "requested: %5lu mA, "
-            "effective: %5lu mA, "
-            "brightness: %3u, "
-            "%s\r\n",
+        if (!passed)
+        {
+            Serial.printf(
+                "[POWER TEST] %-10s "
+                "requested: %5lu mA, "
+                "effective: %5lu mA, "
+                "brightness: %3u, "
+                "%s\r\n",
 
-            test.name,
+                test.name,
 
-            static_cast<unsigned long>(
-                status.requestedCurrentMa
-            ),
+                static_cast<unsigned long>(
+                    status.requestedCurrentMa
+                ),
 
-            static_cast<unsigned long>(
-                status.effectiveCurrentMa
-            ),
+                static_cast<unsigned long>(
+                    status.effectiveCurrentMa
+                ),
 
-            static_cast<unsigned>(
-                status.effectiveBrightness
-            ),
+                static_cast<unsigned>(
+                    status.effectiveBrightness
+                ),
 
-            passed ? "PASS" : "FAIL"
-        );
+                passed ? "PASS" : "FAIL"
+            );
+        }
 
         allPassed = allPassed && passed;
     }
@@ -130,10 +135,13 @@ bool PowerLimiterTest::run()
         zero.effectiveBrightness == 0 &&
         zero.effectiveCurrentMa == expectedIdle;
 
-    Serial.printf(
-        "[POWER TEST] Zero brightness: %s\r\n",
-        zeroPassed ? "PASS" : "FAIL"
-    );
+    if (!zeroPassed)
+    {
+        Serial.printf(
+            "[POWER TEST] Zero brightness: %s\r\n",
+            zeroPassed ? "PASS" : "FAIL"
+        );
+    }
 
     allPassed = allPassed && zeroPassed;
 
@@ -153,19 +161,17 @@ bool PowerLimiterTest::run()
         invalid.effectiveBrightness == 0 &&
         invalid.effectiveCurrentMa == expectedIdle;
 
-    Serial.printf(
-        "[POWER TEST] Impossible limit: %s\r\n",
-        invalidPassed ? "PASS" : "FAIL"
-    );
+    if (!invalidPassed)
+    {
+        Serial.printf(
+            "[POWER TEST] Impossible limit: %s\r\n",
+            invalidPassed ? "PASS" : "FAIL"
+        );
+    }
 
     allPassed = allPassed && invalidPassed;
 
-    Serial.printf(
-        "[POWER TEST] Result: %s\r\n",
-        allPassed ? "PASS" : "FAIL"
-    );
-
-    Serial.println();
-
     return allPassed;
 }
+
+#endif

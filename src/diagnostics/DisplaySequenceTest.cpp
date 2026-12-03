@@ -1,3 +1,7 @@
+#include "DiagnosticsConfig.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
+
 #include "DisplaySequenceTest.h"
 
 #include <Arduino.h>
@@ -23,11 +27,14 @@ namespace
 
     bool report(const char* name, bool passed)
     {
-        Serial.printf(
-            "[SEQUENCE TEST] %-30s %s\r\n",
-            name,
-            passed ? "PASS" : "FAIL"
-        );
+        if (!passed)
+        {
+            Serial.printf(
+                "[SEQUENCE TEST] %-30s %s\r\n",
+                name,
+                passed ? "PASS" : "FAIL"
+            );
+        }
 
         return passed;
     }
@@ -281,13 +288,6 @@ namespace
 bool DisplaySequenceTest::run()
 {
     Serial.println();
-    Serial.println("[SEQUENCE TEST] Starting...");
-
-    Serial.printf(
-        "[SEQUENCE TEST] Sequence size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(DisplaySequence))
-    );
-
     bool passed = true;
 
     passed &= report(
@@ -338,10 +338,7 @@ bool DisplaySequenceTest::run()
         "Clear and reuse",
         testClear());
 
-    Serial.printf(
-        "[SEQUENCE TEST] Result: %s\r\n",
-        passed ? "PASS" : "FAIL"
-    );
-
     return passed;
 }
+
+#endif

@@ -1,14 +1,16 @@
 
 #pragma once
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#include "Diagnostics.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
 
 class ViewRegistry;
 
 class ConfigurationSerializerTest
 {
 public:
-    static bool run(const ViewRegistry& registry);
+    static Diagnostics::Result run(const ViewRegistry& registry);
 
 private:
     ConfigurationSerializerTest() = delete;

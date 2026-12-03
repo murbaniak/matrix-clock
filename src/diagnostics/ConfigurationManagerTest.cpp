@@ -1,6 +1,8 @@
+#include "DiagnosticsConfig.h"
+
 #include "ConfigurationManagerTest.h"
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
 
 #include "../config/ConfigurationManager.h"
 #include "../config/ConfigurationStorage.h"
@@ -54,18 +56,18 @@ namespace
     bool configurationFilesExist()
     {
         return
-            LittleFS.exists("/config.json") ||
-            LittleFS.exists("/config.backup.json") ||
-            LittleFS.exists("/config.tmp.json");
+            LittleFS.exists(ConfigurationStorage::TestPrimaryPath) ||
+            LittleFS.exists(ConfigurationStorage::TestBackupPath) ||
+            LittleFS.exists(ConfigurationStorage::TestTemporaryPath);
     }
 
     bool removeConfigurationFiles()
     {
         const char* paths[] =
         {
-            "/config.json",
-            "/config.backup.json",
-            "/config.tmp.json"
+            ConfigurationStorage::TestPrimaryPath,
+            ConfigurationStorage::TestBackupPath,
+            ConfigurationStorage::TestTemporaryPath
         };
 
         bool success = true;
@@ -178,7 +180,7 @@ namespace
 
         check(
             statistics,
-            LittleFS.exists("/config.json"),
+            LittleFS.exists(ConfigurationStorage::TestPrimaryPath),
             "Default configuration persisted"
         );
 
@@ -329,7 +331,7 @@ namespace
 
         check(
             statistics,
-            LittleFS.exists("/config.backup.json"),
+            LittleFS.exists(ConfigurationStorage::TestBackupPath),
             "Previous configuration backed up"
         );
 
@@ -418,6 +420,7 @@ namespace
             "Credentials persisted in NVS"
         );
 
+#if DIAGNOSTICS_LEVEL >= 2
         // ------------------------------------------------
         // 6. Reject credentials for a different SSID
         // ------------------------------------------------
@@ -675,6 +678,8 @@ namespace
             "Open-network credentials persisted"
         );
 
+#endif
+
         // ------------------------------------------------
         // 11. Clear credentials
         // ------------------------------------------------
@@ -720,8 +725,7 @@ namespace
     }
 }
 
-bool ConfigurationManagerTest::run(
-    ConfigurationStorage& storage,
+Diagnostics::Result ConfigurationManagerTest::run(
     const ViewRegistry& registry)
 {
 #ifndef WOKWI_SIMULATION
@@ -730,39 +734,24 @@ bool ConfigurationManagerTest::run(
         "[CONFIG TEST] Skipped: Wokwi only"
     );
 
-    return true;
+    return Diagnostics::Result::Skipped;
 
 #else
 
-    Serial.println();
-    Serial.println(
-        "========================================"
-    );
-    Serial.println(
-        "ConfigurationManager Integration Tests"
-    );
-    Serial.println(
-        "========================================"
-    );
-
-    if (!storage.isAvailable())
+    ConfigurationStorage storage(ConfigurationStorage::DiagnosticPaths::Test);
+    if (!storage.begin())
     {
-        Serial.println(
-            "[CONFIG TEST] Storage unavailable"
-        );
-
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
-    // Never overwrite an existing configuration.
-
-    if (configurationFilesExist())
+    // Remove only reserved diagnostic fixtures left by an interrupted run.
+    if (!removeConfigurationFiles())
     {
         Serial.println(
-            "[CONFIG TEST] Skipped: existing configuration files"
+            "[CONFIG TEST] Diagnostic fixture cleanup failed"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     CredentialStorage credentialStorage(
@@ -775,7 +764,7 @@ bool ConfigurationManagerTest::run(
             "[CONFIG TEST] Credential storage unavailable"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     if (credentialStorage.clearWiFiCredentials() !=
@@ -785,7 +774,7 @@ bool ConfigurationManagerTest::run(
             "[CONFIG TEST] Initial credential cleanup failed"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     std::unique_ptr<TestFixture> fixture(
@@ -798,12 +787,14 @@ bool ConfigurationManagerTest::run(
             "[CONFIG TEST] Fixture allocation failed"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     TestStatistics statistics{};
 
+#if DIAGNOSTICS_LEVEL >= 2
     const uint32_t startTime = millis();
+#endif
 
     runIntegrationTests(
         storage,
@@ -830,26 +821,12 @@ bool ConfigurationManagerTest::run(
         "Final configuration file cleanup"
     );
 
-    Serial.println(
-        "========================================"
-    );
+#if DIAGNOSTICS_LEVEL >= 2
+    Serial.printf("[CONFIG TEST] Integration elapsed: %lu ms\r\n",
+                  static_cast<unsigned long>(millis() - startTime));
+#endif
 
-    Serial.printf(
-        "ConfigurationManager tests: %lu passed, %lu failed\r\n",
-        static_cast<unsigned long>(statistics.passed),
-        static_cast<unsigned long>(statistics.failed)
-    );
-
-    Serial.printf(
-        "Elapsed: %lu ms\r\n",
-        static_cast<unsigned long>(millis() - startTime)
-    );
-
-    Serial.println(
-        "========================================"
-    );
-
-    return statistics.failed == 0;
+    return statistics.failed == 0 ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 
 #endif
 }

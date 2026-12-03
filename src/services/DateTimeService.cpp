@@ -67,6 +67,16 @@ bool DateTimeService::begin(
     ) == pdPASS;
 }
 
+DateTimeMode DateTimeService::getMode() const
+{
+    return _runtimeConfig.mode;
+}
+
+bool DateTimeService::hasSynchronized() const
+{
+    return _hasSynchronized.load(std::memory_order_relaxed);
+}
+
 void DateTimeService::taskEntry(void* parameter)
 {
     auto* service =
@@ -126,7 +136,7 @@ void DateTimeService::updateNtp()
             false,
             std::memory_order_relaxed))
     {
-        _hasSynchronized = true;
+        _hasSynchronized.store(true, std::memory_order_relaxed);
 
         const time_t now = time(nullptr);
 
@@ -179,8 +189,8 @@ void DateTimeService::publishDateTime()
             time(nullptr)
         );
 
-        payload.valid = _hasSynchronized;
-        payload.synchronized = _hasSynchronized;
+        payload.valid = hasSynchronized();
+        payload.synchronized = payload.valid;
     }
 
     payload.utcTimestamp = utcTimestamp;

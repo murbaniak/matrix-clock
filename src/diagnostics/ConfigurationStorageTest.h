@@ -1,6 +1,8 @@
 #pragma once
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#include "Diagnostics.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
 
 class ConfigurationStorage;
 class ViewRegistry;
@@ -8,7 +10,7 @@ class ViewRegistry;
 class ConfigurationStorageTest
 {
 public:
-    static bool run(
+    static Diagnostics::Result run(
         ConfigurationStorage& storage,
         const ViewRegistry& registry
     );

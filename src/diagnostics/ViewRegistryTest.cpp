@@ -1,3 +1,7 @@
+#include "DiagnosticsConfig.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
+
 #include "ViewRegistryTest.h"
 
 #include <Arduino.h>
@@ -24,11 +28,14 @@ namespace
 
     bool report(const char* name, bool passed)
     {
-        Serial.printf(
-            "[REGISTRY TEST] %-30s %s\r\n",
-            name,
-            passed ? "PASS" : "FAIL"
-        );
+        if (!passed)
+        {
+            Serial.printf(
+                "[REGISTRY TEST] %-30s %s\r\n",
+                name,
+                passed ? "PASS" : "FAIL"
+            );
+        }
 
         return passed;
     }
@@ -204,13 +211,6 @@ namespace
 bool ViewRegistryTest::run()
 {
     Serial.println();
-    Serial.println("[REGISTRY TEST] Starting...");
-
-    Serial.printf(
-        "[REGISTRY TEST] Registry size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(ViewRegistry))
-    );
-
     bool passed = true;
 
     passed &= report(
@@ -257,10 +257,7 @@ bool ViewRegistryTest::run()
         "Registry capacity",
         testCapacity());
 
-    Serial.printf(
-        "[REGISTRY TEST] Result: %s\r\n",
-        passed ? "PASS" : "FAIL"
-    );
-
     return passed;
 }
+
+#endif

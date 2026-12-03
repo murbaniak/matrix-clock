@@ -1,4 +1,6 @@
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#include "DiagnosticsConfig.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
 
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -82,11 +84,10 @@ namespace
             ++statistics.failed;
         }
 
-        Serial.printf(
-            "[%s] %s\r\n",
-            condition ? "PASS" : "FAIL",
-            description
-        );
+        if (!condition)
+        {
+            Serial.printf("[FAIL] %s\r\n", description);
+        }
     }
 
     bool removeIfExists(const char* path)
@@ -110,7 +111,7 @@ namespace
     void testUnavailableStorage(
         TestStatistics& statistics)
     {
-        ConfigurationStorage storage;
+        ConfigurationStorage storage(ConfigurationStorage::DiagnosticPaths::Test);
 
         check(
             statistics,
@@ -3052,7 +3053,7 @@ namespace
         );
     }    
 
-#if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
+#if DIAGNOSTICS_LEVEL >= 2
 
     constexpr uint32_t StorageStressIterations = 100;
     constexpr uint32_t StorageStressReportInterval = 10;
@@ -4290,23 +4291,13 @@ namespace
 
 }
 
-bool ConfigurationStorageTest::run(
+Diagnostics::Result ConfigurationStorageTest::run(
     ConfigurationStorage& storage,
     const ViewRegistry& registry)
 {
-    Serial.println();
-    Serial.println(
-        "========================================"
-    );
-    Serial.println(
-        "Configuration Storage Tests"
-    );
-    Serial.println(
-        "========================================"
-    );
-
     TestStatistics statistics;
 
+#if DIAGNOSTICS_LEVEL >= 2
     const HeapSnapshot heapBefore =
         captureHeapSnapshot();
 
@@ -4317,6 +4308,8 @@ bool ConfigurationStorageTest::run(
 
     const size_t filesystemUsedBefore =
         storage.getUsedBytes();
+
+#endif
 
     testUnavailableStorage(statistics);
 
@@ -4330,7 +4323,7 @@ bool ConfigurationStorageTest::run(
             "[STORAGE TEST] File operations skipped"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     testStorageCapacity(
@@ -4338,6 +4331,7 @@ bool ConfigurationStorageTest::run(
         statistics
     );
 
+#if DIAGNOSTICS_LEVEL >= 2
     testFileOperations(statistics);
 
     testConfigurationLoading(
@@ -4358,6 +4352,8 @@ bool ConfigurationStorageTest::run(
         statistics
     );    
 
+#endif
+
     check(
         statistics,
         ConfigurationStorage::testBoundedPrintBuffer(),
@@ -4370,6 +4366,7 @@ bool ConfigurationStorageTest::run(
         "Temporary configuration tests passed"
     );    
 
+#if DIAGNOSTICS_LEVEL >= 2
     check(
         statistics,
         storage.testSafeConfigurationSave(registry),
@@ -4394,7 +4391,6 @@ bool ConfigurationStorageTest::run(
         "Configuration failure and interruption tests passed"
     );
 
-#if defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
 
     testRepeatedStorageOperations(
         storage,
@@ -4408,77 +4404,16 @@ bool ConfigurationStorageTest::run(
         statistics
     );    
 
-#else
-
-    Serial.println(
-        "[STORAGE TEST] Extended stress tests skipped"
-    );
-
-#endif    
-
-// Always attempt cleanup, even if a test
-    // returned early after encountering an error.
-
-    check(
-        statistics,
-        cleanTestFiles(),
-        "Final test file cleanup succeeds"
-    );
-
-    const HeapSnapshot heapAfter =
-        captureHeapSnapshot();
-
-    printHeapSnapshot(
-        "After storage suite",
-        heapAfter
-    );
-
-    printHeapDifference(
-        heapBefore,
-        heapAfter
-    );
-
-    const size_t filesystemUsedAfter =
-        storage.getUsedBytes();
-
+    check(statistics, cleanTestFiles(), "Final test file cleanup succeeds");
+    printHeapSnapshot("After storage suite", captureHeapSnapshot());
     Serial.printf(
-        "[STORAGE TEST] Filesystem before: %u bytes\r\n",
-        static_cast<unsigned>(filesystemUsedBefore)
+        "[STORAGE TEST] Filesystem used before: %u bytes, after: %u bytes\r\n",
+        static_cast<unsigned>(filesystemUsedBefore),
+        static_cast<unsigned>(storage.getUsedBytes())
     );
+#endif
 
-    Serial.printf(
-        "[STORAGE TEST] Filesystem after:  %u bytes\r\n",
-        static_cast<unsigned>(filesystemUsedAfter)
-    );
-
-    Serial.printf(
-        "[STORAGE TEST] Filesystem change: %+ld bytes\r\n",
-        static_cast<long>(filesystemUsedAfter) -
-        static_cast<long>(filesystemUsedBefore)
-    );
-
-    Serial.printf(
-        "[STORAGE TEST] Filesystem used: %u bytes\r\n",
-        static_cast<unsigned>(
-            storage.getUsedBytes()
-        )
-    );
-
-    Serial.println(
-        "========================================"
-    );
-
-    Serial.printf(
-        "Storage tests: %u passed, %u failed\r\n",
-        statistics.passed,
-        statistics.failed
-    );
-
-    Serial.println(
-        "========================================"
-    );
-
-    return statistics.failed == 0;
+    return statistics.failed == 0 ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 }
 
 #endif

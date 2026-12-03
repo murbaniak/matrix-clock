@@ -1,12 +1,14 @@
 #pragma once
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#include "Diagnostics.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
 
 class CredentialStorageTest
 {
 public:
 
-    static bool run();
+    static Diagnostics::Result run();
 };
 
 #endif

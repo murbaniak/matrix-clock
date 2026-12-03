@@ -1178,8 +1178,16 @@ ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
 {
     return loadConfigurationWithRecovery(
         *this,
+#if DIAGNOSTICS_LEVEL >= 1
+        _useTestPaths ? TestPrimaryPath : PrimaryConfigurationPath,
+#else
         PrimaryConfigurationPath,
+#endif
+#if DIAGNOSTICS_LEVEL >= 1
+        _useTestPaths ? TestBackupPath : BackupConfigurationPath,
+#else
         BackupConfigurationPath,
+#endif
         configuration,
         registry,
         validation
@@ -1193,16 +1201,28 @@ ConfigurationStorageResult ConfigurationStorage::saveConfiguration(
 {
     return saveConfigurationSafely(
         *this,
+#if DIAGNOSTICS_LEVEL >= 1
+        _useTestPaths ? TestPrimaryPath : PrimaryConfigurationPath,
+#else
         PrimaryConfigurationPath,
+#endif
+#if DIAGNOSTICS_LEVEL >= 1
+        _useTestPaths ? TestBackupPath : BackupConfigurationPath,
+#else
         BackupConfigurationPath,
+#endif
+#if DIAGNOSTICS_LEVEL >= 1
+        _useTestPaths ? TestTemporaryPath : TemporaryConfigurationPath,
+#else
         TemporaryConfigurationPath,
+#endif
         configuration,
         registry,
         validation
     );
 }
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
 
 bool ConfigurationStorage::testBoundedPrintBuffer()
 {
@@ -1216,11 +1236,6 @@ bool ConfigurationStorage::testBoundedPrintBuffer()
         if (condition)
         {
             ++passed;
-
-            Serial.printf(
-                "[PASS] %s\r\n",
-                description
-            );
         }
         else
         {
@@ -1234,18 +1249,6 @@ bool ConfigurationStorage::testBoundedPrintBuffer()
     };
 
     Serial.println();
-
-    Serial.println(
-        "----------------------------------------"
-    );
-
-    Serial.println(
-        "Bounded Serialization Buffer Tests"
-    );
-
-    Serial.println(
-        "----------------------------------------"
-    );
 
     constexpr size_t capacity =
         ConfigurationLimits::
@@ -1437,12 +1440,6 @@ bool ConfigurationStorage::testBoundedPrintBuffer()
         );
     }
 
-    Serial.printf(
-        "[BUFFER TEST] %u passed, %u failed\r\n",
-        passed,
-        failed
-    );
-
     return failed == 0;
 }
 
@@ -1468,17 +1465,13 @@ bool ConfigurationStorage::testTemporaryConfiguration(
             ++failed;
         }
 
-        Serial.printf(
-            "[%s] %s\r\n",
-            condition ? "PASS" : "FAIL",
-            description
-        );
+        if (!condition)
+        {
+            Serial.printf("[FAIL] %s\r\n", description);
+        }
     };
 
     Serial.println();
-    Serial.println("----------------------------------------");
-    Serial.println("Temporary Configuration Tests");
-    Serial.println("----------------------------------------");
 
     const bool pathAvailable =
         !LittleFS.exists(TestPath);
@@ -1714,14 +1707,10 @@ bool ConfigurationStorage::testTemporaryConfiguration(
         "No residual temporary configuration test file"
     );
 
-    Serial.printf(
-        "[TEMPORARY TEST] %u passed, %u failed\r\n",
-        passed,
-        failed
-    );
-
     return failed == 0;
 }
+
+#if DIAGNOSTICS_LEVEL >= 2
 
 bool ConfigurationStorage::testSafeConfigurationSave(
     const ViewRegistry& registry)
@@ -1750,11 +1739,10 @@ bool ConfigurationStorage::testSafeConfigurationSave(
             ++failed;
         }
 
-        Serial.printf(
-            "[%s] %s\r\n",
-            condition ? "PASS" : "FAIL",
-            description
-        );
+        if (!condition)
+        {
+            Serial.printf("[FAIL] %s\r\n", description);
+        }
     };
 
     Serial.println();
@@ -2161,11 +2149,10 @@ bool ConfigurationStorage::testConfigurationRecovery(
             ++failed;
         }
 
-        Serial.printf(
-            "[%s] %s\r\n",
-            condition ? "PASS" : "FAIL",
-            description
-        );
+        if (!condition)
+        {
+            Serial.printf("[FAIL] %s\r\n", description);
+        }
     };
 
     Serial.println();
@@ -2700,11 +2687,10 @@ bool ConfigurationStorage::testUnsupportedSchemaProtection(
             ++failed;
         }
 
-        Serial.printf(
-            "[%s] %s\r\n",
-            condition ? "PASS" : "FAIL",
-            description
-        );
+        if (!condition)
+        {
+            Serial.printf("[FAIL] %s\r\n", description);
+        }
     };
 
     Serial.println();
@@ -3622,11 +3608,6 @@ bool ConfigurationStorage::testConfigurationFailureScenarios(
         if (condition)
         {
             ++passed;
-
-            Serial.printf(
-                "[PASS] %s\r\n",
-                description
-            );
         }
         else
         {
@@ -4731,8 +4712,9 @@ bool ConfigurationStorage::testConfigurationFailureScenarios(
 
 #endif
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS && \
-    defined(ENABLE_STRESS_TESTS) && ENABLE_STRESS_TESTS
+#endif
+
+#if DIAGNOSTICS_LEVEL >= 2
 
 ConfigurationStorageResult
 ConfigurationStorage::saveConfigurationForTest(

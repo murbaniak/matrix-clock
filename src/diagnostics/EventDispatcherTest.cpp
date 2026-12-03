@@ -1,3 +1,7 @@
+#include "DiagnosticsConfig.h"
+
+#if DIAGNOSTICS_LEVEL >= 1
+
 #include "EventDispatcherTest.h"
 
 #include <Arduino.h>
@@ -554,10 +558,8 @@ namespace
 // Run all tests
 // --------------------------------------------------
 
-bool EventDispatcherTest::run()
+Diagnostics::Result EventDispatcherTest::run()
 {
-    Serial.println("[DISPATCH TEST] Starting...");
-
     static EventQueue queue;
 
     if (!queue.begin())
@@ -566,37 +568,24 @@ bool EventDispatcherTest::run()
             "[DISPATCH TEST] Queue initialization failed"
         );
 
-        return false;
+        return Diagnostics::Result::Incomplete;
     }
 
     drain(queue);
 
-    Serial.printf(
-        "[DISPATCH TEST] Dispatcher size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(EventDispatcher))
-    );
-
     bool allPassed = true;
-
     for (const TestCase& test : Tests)
     {
-        const bool passed = test.execute(queue);
-
-        Serial.printf(
-            "[DISPATCH TEST] %-28s %s\r\n",
-            test.name,
-            passed ? "PASS" : "FAIL"
-        );
-
-        allPassed = allPassed && passed;
+        if (!test.execute(queue))
+        {
+            Serial.printf("[DISPATCH TEST] FAIL: %s\r\n", test.name);
+            allPassed = false;
+        }
 
         drain(queue);
     }
 
-    Serial.printf(
-        "[DISPATCH TEST] Result: %s\r\n",
-        allPassed ? "PASS" : "FAIL"
-    );
-
-    return allPassed;
+    return allPassed ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 }
+
+#endif

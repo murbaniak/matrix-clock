@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DiagnosticsConfig.h"
+
 #include <stdint.h>
 
 struct WiFiCredentials;
@@ -21,7 +23,7 @@ public:
 
     CredentialStorage() = default;
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
 
     enum class DiagnosticNamespace : uint8_t
     {
@@ -54,7 +56,7 @@ private:
     static constexpr char Namespace[] = "credentials";
     static constexpr char WiFiCredentialsKey[] = "wifiCredentials";
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
 
     static constexpr char TestNamespace[] = "credentialsTest";
 

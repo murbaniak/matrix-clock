@@ -1,6 +1,8 @@
+#include "DiagnosticsConfig.h"
+
 #include "ConfigurationTest.h"
 
-#if defined(ENABLE_DIAGNOSTICS) && ENABLE_DIAGNOSTICS
+#if DIAGNOSTICS_LEVEL >= 1
 #include <Arduino.h>
 #include <cstring>
 #include <limits>
@@ -37,11 +39,10 @@ void testConfigurationValidation(
         result
     );
 
-    Serial.printf(
-        "[CONFIG TEST] Valid schema: %s\r\n",
-        record(valid && result.errorCount() == 0)
-            ? "PASS" : "FAIL"
-    );
+    if (!record(valid && result.errorCount() == 0))
+    {
+        Serial.println("[CONFIG TEST] Valid schema: FAIL");
+    }
 
     // Test 2: Invalid schema version.
 
@@ -55,11 +56,10 @@ void testConfigurationValidation(
         result
     );
 
-    Serial.printf(
-        "[CONFIG TEST] Invalid schema: %s\r\n",
-        record(!valid && result.errorCount() == 1)
-            ? "PASS" : "FAIL"
-    );
+    if (!record(!valid && result.errorCount() == 1))
+    {
+        Serial.println("[CONFIG TEST] Invalid schema: FAIL");
+    }
 
     const auto* error = result.getError(0);
 
@@ -81,11 +81,10 @@ void testConfigurationValidation(
         result
     );
 
-    Serial.printf(
-        "[CONFIG TEST] Restored schema: %s\r\n",
-        record(valid && result.errorCount() == 0)
-            ? "PASS" : "FAIL"
-    );
+    if (!record(valid && result.errorCount() == 0))
+    {
+        Serial.println("[CONFIG TEST] Restored schema: FAIL");
+    }
 
     // Test 4: Error storage capacity.
 
@@ -102,36 +101,33 @@ void testConfigurationValidation(
         );
     }
 
-    Serial.printf(
-        "[CONFIG TEST] Error capacity: %s\r\n",
-        record(result.errorCount() == 16 &&
+    if (!record(result.errorCount() == 16 &&
         result.totalErrorCount() == 20 &&
         result.isTruncated() &&
-        !result.isValid())
-            ? "PASS" : "FAIL"
-    );
+        !result.isValid()))
+    {
+        Serial.println("[CONFIG TEST] Error capacity: FAIL");
+    }
 
     // Test 5: Out-of-range access.
 
-    Serial.printf(
-        "[CONFIG TEST] Out-of-range access: %s\r\n",
-        record(result.getError(result.errorCount()) == nullptr)
-            ? "PASS" : "FAIL"
-    );
+    if (!record(result.getError(result.errorCount()) == nullptr))
+    {
+        Serial.println("[CONFIG TEST] Out-of-range access: FAIL");
+    }
 
     // Test 6: Clear validation result.
 
     result.clear();
 
-    Serial.printf(
-        "[CONFIG TEST] Clear result: %s\r\n",
-        record(result.isValid() &&
+    if (!record(result.isValid() &&
         result.errorCount() == 0 &&
         result.totalErrorCount() == 0 &&
         !result.isTruncated() &&
-        result.getError(0) == nullptr)
-            ? "PASS" : "FAIL"
-    );
+        result.getError(0) == nullptr))
+    {
+        Serial.println("[CONFIG TEST] Clear result: FAIL");
+    }
 
     Serial.printf(
         "[CONFIG TEST] ValidationError size: %u bytes\r\n",
@@ -146,6 +142,7 @@ void testConfigurationValidation(
     );
 }
 
+#if DIAGNOSTICS_LEVEL >= 2
 void testServiceConfigurationValidation(ApplicationConfig& config, ValidationResult& result)
 {
 
@@ -155,11 +152,10 @@ void testServiceConfigurationValidation(ApplicationConfig& config, ValidationRes
 
     auto expect = [](const char* name, bool passed)
     {
-        Serial.printf(
-            "[CONFIG TEST] %s: %s\r\n",
-            name,
-            record(passed) ? "PASS" : "FAIL"
-        );
+        if (!record(passed))
+        {
+            Serial.printf("[CONFIG TEST] FAIL: %s\r\n", name);
+        }
     };
 
     auto reset = [&]()
@@ -426,11 +422,10 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
 
     auto expect = [](const char* name, bool passed)
     {
-        Serial.printf(
-            "[CONFIG TEST] %s: %s\r\n",
-            name,
-            record(passed) ? "PASS" : "FAIL"
-        );
+        if (!record(passed))
+        {
+            Serial.printf("[CONFIG TEST] FAIL: %s\r\n", name);
+        }
     };
 
     auto reset = [&]()
@@ -795,11 +790,10 @@ void testDisplaySequenceValidation(ApplicationConfig& config, ValidationResult& 
 
     auto expect = [](const char* name, bool passed)
     {
-        Serial.printf(
-            "[CONFIG TEST] %s: %s\r\n",
-            name,
-            record(passed) ? "PASS" : "FAIL"
-        );
+        if (!record(passed))
+        {
+            Serial.printf("[CONFIG TEST] FAIL: %s\r\n", name);
+        }
     };
 
     auto reset = [&]()
@@ -1096,11 +1090,10 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     auto expect = [](const char* name, bool passed)
     {
-        Serial.printf(
-            "[CONFIG TEST] %s: %s\r\n",
-            name,
-            record(passed) ? "PASS" : "FAIL"
-        );
+        if (!record(passed))
+        {
+            Serial.printf("[CONFIG TEST] FAIL: %s\r\n", name);
+        }
     };
 
     auto reset = [&]()
@@ -1468,6 +1461,8 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     );
 }
 
+#endif
+
 void testCrossConfigurationValidation(
     const ViewRegistry& registry, ApplicationConfig& config, ValidationResult& result
 )
@@ -1479,11 +1474,10 @@ void testCrossConfigurationValidation(
 
     auto expect = [](const char* name, bool passed)
     {
-        Serial.printf(
-            "[CONFIG TEST] %s: %s\r\n",
-            name,
-            record(passed) ? "PASS" : "FAIL"
-        );
+        if (!record(passed))
+        {
+            Serial.printf("[CONFIG TEST] FAIL: %s\r\n", name);
+        }
     };
 
     auto reset = [&]()
@@ -1821,11 +1815,10 @@ void testConfigurationManager(
 
     auto expect = [](const char* name, bool passed)
     {
-        Serial.printf(
-            "[CONFIG MANAGER TEST] %s: %s\r\n",
-            name,
-            record(passed) ? "PASS" : "FAIL"
-        );
+        if (!record(passed))
+        {
+            Serial.printf("[CONFIG MANAGER TEST] FAIL: %s\r\n", name);
+        }
     };
 
     // Test 1: Initial state.
@@ -2029,11 +2022,10 @@ void testConfigurationTransactions(
 
     auto expect = [](const char* name, bool passed)
     {
-        Serial.printf(
-            "[CONFIG MANAGER TEST] %s: %s\r\n",
-            name,
-            record(passed) ? "PASS" : "FAIL"
-        );
+        if (!record(passed))
+        {
+            Serial.printf("[CONFIG MANAGER TEST] FAIL: %s\r\n", name);
+        }
     };
 
     auto submit = [&](uint32_t expectedRevision)
@@ -2406,291 +2398,15 @@ void testDefaults(ApplicationConfig& applicationConfig)
         applicationConfig,
         profile
     );
-
-
-    Serial.printf(
-        "[CONFIG] Profile: %s\r\n",
-        profile == ConfigurationProfile::Wokwi
-            ? "Wokwi"
-            : "Production"
-    );
-
-    Serial.printf(
-        "[CONFIG] Wi-Fi enabled: %u\r\n",
-        static_cast<unsigned>(
-            applicationConfig.services.wifi.enabled)
-    );
-
-    Serial.printf(
-        "[CONFIG] Wi-Fi SSID: %s\r\n",
-        applicationConfig.services.wifi.ssid
-    );
-
-    Serial.printf(
-        "[CONFIG] Wi-Fi channel: %u\r\n",
-        static_cast<unsigned>(
-            applicationConfig.services.wifi.channel)
-    );
-
-    Serial.printf(
-        "[CONFIG] Manual brightness: %u\r\n",
-        static_cast<unsigned>(
-            applicationConfig.display.brightness.manualLevel)
-    );
-
-    Serial.printf(
-        "[CONFIG] Fallback brightness: %u\r\n",
-        static_cast<unsigned>(
-            applicationConfig.display.brightness.fallbackLevel)
-    );    
-
-    const auto& deviceConfig = applicationConfig.device;
-    const auto& servicesConfig = applicationConfig.services;
-    const auto& displayConfig = applicationConfig.display;
-
-    Serial.printf(
-        "[CONFIG] Schema version: %u\r\n",
-        static_cast<unsigned>(
-            applicationConfig.schemaVersion)
-    );
-
-    Serial.printf(
-        "[CONFIG] Device name: %s\r\n",
-        deviceConfig.name
-    );
-
-    Serial.printf(
-        "[CONFIG] DeviceConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(DeviceConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] Ambient light enabled: %u\r\n",
-        static_cast<unsigned>(
-            servicesConfig.ambientLight.enabled)
-    );
-
-    Serial.printf(
-        "[CONFIG] Ambient light polling: %lu ms\r\n",
-        static_cast<unsigned long>(
-            servicesConfig.ambientLight.pollIntervalMs)
-    );
-
-    Serial.printf(
-        "[CONFIG] Ambient light smoothing: %lu ms\r\n",
-        static_cast<unsigned long>(
-            servicesConfig.ambientLight.smoothingTimeMs)
-    );
-
-    Serial.printf(
-        "[CONFIG] Presence enabled: %u\r\n",
-        static_cast<unsigned>(
-            servicesConfig.presence.enabled)
-    );
-
-    Serial.printf(
-        "[CONFIG] Sensor absence timeout: %u s\r\n",
-        static_cast<unsigned>(
-            servicesConfig.presence.sensorAbsenceTimeoutSeconds)
-    );
-
-    Serial.printf(
-        "[CONFIG] ServicesConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(ServicesConfig))
-    );
-
-    const auto& brightness = displayConfig.brightness;
-    const auto& presence = displayConfig.presence;
-
-    Serial.printf(
-        "[CONFIG] Brightness mode: %s\r\n",
-        brightness.mode == BrightnessMode::Automatic
-            ? "Automatic"
-            : "Manual"
-    );
-
-    Serial.printf(
-        "[CONFIG] Brightness limits: %u - %u\r\n",
-        static_cast<unsigned>(brightness.minimumLevel),
-        static_cast<unsigned>(brightness.maximumLevel)
-    );
-
-    Serial.printf(
-        "[CONFIG] Brightness curve points: %u\r\n",
-        static_cast<unsigned>(brightness.curvePointCount)
-    );
-
-    for (uint8_t i = 0; i < brightness.curvePointCount; ++i)
-    {
-        const auto& point = brightness.curve[i];
-
-        Serial.printf(
-            "[CONFIG] Curve[%u]: %.1f lux -> %u\r\n",
-            static_cast<unsigned>(i),
-            static_cast<double>(point.lux),
-            static_cast<unsigned>(point.level)
-        );
-    }
-
-    Serial.printf(
-        "[CONFIG] Presence dimming: %lu ms, %u%%\r\n",
-        static_cast<unsigned long>(
-            presence.dimming.timeoutMs),
-        static_cast<unsigned>(
-            presence.dimming.brightnessPercent)
-    );
-
-    Serial.printf(
-        "[CONFIG] Presence switch-off: %lu ms\r\n",
-        static_cast<unsigned long>(
-            presence.switchOff.timeoutMs)
-    );
-
-    Serial.printf(
-        "[CONFIG] BrightnessConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(BrightnessConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] DisplayPresenceConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(DisplayPresenceConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] DisplayConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(DisplayConfig))
-    );
-
-    const auto& sequence = displayConfig.sequence;
-
-    Serial.printf(
-        "[CONFIG] Display sequence entries: %u\r\n",
-        static_cast<unsigned>(sequence.entryCount)
-    );
-
-    uint64_t totalDurationMs = 0;
-
-    for (uint8_t i = 0; i < sequence.entryCount; ++i)
-    {
-        const auto& entry = sequence.entries[i];
-
-        Serial.printf(
-            "[CONFIG] Sequence[%u]: %s, enabled=%u, "
-            "duration=%lu ms\r\n",
-            static_cast<unsigned>(i),
-            entry.id,
-            static_cast<unsigned>(entry.enabled),
-            static_cast<unsigned long>(entry.durationMs)
-        );
-
-        if (entry.enabled)
-        {
-            totalDurationMs += entry.durationMs;
-        }
-    }
-
-    Serial.printf(
-        "[CONFIG] Sequence total duration: %llu ms\r\n",
-        static_cast<unsigned long long>(totalDurationMs)
-    );
-
-    Serial.printf(
-        "[CONFIG] DisplaySequenceEntryConfig size: %u bytes\r\n",
-        static_cast<unsigned>(
-            sizeof(DisplaySequenceEntryConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] DisplaySequenceConfig size: %u bytes\r\n",
-        static_cast<unsigned>(
-            sizeof(DisplaySequenceConfig))
-    );
-
-    const auto& views = displayConfig.views;
-
-    Serial.printf(
-        "[CONFIG] Time format: %s\r\n",
-        views.time.use24HourFormat ? "24h" : "12h"
-    );
-
-    Serial.printf(
-        "[CONFIG] Blink colon: %u\r\n",
-        static_cast<unsigned>(views.time.blinkColon)
-    );
-
-    Serial.printf(
-        "[CONFIG] Date format: %s\r\n",
-        views.date.format == DateFormat::DayMonth
-            ? "DayMonth"
-            : "MonthDay"
-    );
-
-    Serial.printf(
-        "[CONFIG] Indoor temperature color: #%02X%02X%02X%02X\r\n",
-        static_cast<unsigned>(views.indoor.color.r),
-        static_cast<unsigned>(views.indoor.color.g),
-        static_cast<unsigned>(views.indoor.color.b),
-        static_cast<unsigned>(views.indoor.color.w)
-    );
-
-    Serial.printf(
-        "[CONFIG] Outdoor temperature color: #%02X%02X%02X%02X\r\n",
-        static_cast<unsigned>(views.outdoor.color.r),
-        static_cast<unsigned>(views.outdoor.color.g),
-        static_cast<unsigned>(views.outdoor.color.b),
-        static_cast<unsigned>(views.outdoor.color.w)
-    );
-
-    Serial.printf(
-        "[CONFIG] Scrolling text: %s\r\n",
-        views.scrolling.text
-    );
-
-    Serial.printf(
-        "[CONFIG] Scrolling speed: %u pixels/s\r\n",
-        static_cast<unsigned>(
-            views.scrolling.pixelsPerSecond)
-    );
-
-    Serial.printf(
-        "[CONFIG] ViewsConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(ViewsConfig))
-    );
-
-    Serial.println("[CONFIG] Application configuration summary");
-
-    Serial.printf(
-        "[CONFIG] DeviceConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(DeviceConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] ServicesConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(ServicesConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] DisplayConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(DisplayConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] ApplicationConfig size: %u bytes\r\n",
-        static_cast<unsigned>(sizeof(ApplicationConfig))
-    );
-
-    Serial.printf(
-        "[CONFIG] Free heap: %u bytes\r\n",
-        static_cast<unsigned>(ESP.getFreeHeap())
-    );    
-
 }
 }
 
-bool ConfigurationTest::run(const ViewRegistry& registry)
+Diagnostics::Result ConfigurationTest::run(const ViewRegistry& registry)
 {
     passedCount = failedCount = 0;
+#if DIAGNOSTICS_LEVEL >= 2
     const auto heapBefore = ESP.getFreeHeap();
+#endif
     {
         struct Fixture
         {
@@ -2702,17 +2418,20 @@ bool ConfigurationTest::run(const ViewRegistry& registry)
         if (!fixture)
         {
             Serial.println("[CONFIG TEST] Fixture allocation failed");
-            return false;
+            return Diagnostics::Result::Incomplete;
         }
         auto& config = fixture->config;
         auto& result = fixture->result;
         auto& snapshot = fixture->snapshot;
         testDefaults(config);
         testConfigurationValidation(config, result);
+#if DIAGNOSTICS_LEVEL >= 2
         testServiceConfigurationValidation(config, result);
         testDisplayBrightnessValidation(config, result);
         testDisplaySequenceValidation(config, result);
         testViewsConfigurationValidation(config, result);
+#endif
+
         testCrossConfigurationValidation(registry, config, result);
         {
             std::unique_ptr<ConfigurationManager> manager(new (std::nothrow) ConfigurationManager);
@@ -2720,7 +2439,7 @@ bool ConfigurationTest::run(const ViewRegistry& registry)
             if (!manager || !wokwiManager)
             {
                 Serial.println("[CONFIG TEST] Manager allocation failed");
-                return false;
+                return Diagnostics::Result::Incomplete;
             }
             testConfigurationManager(registry, snapshot, result, *manager, *wokwiManager);
         }
@@ -2729,14 +2448,20 @@ bool ConfigurationTest::run(const ViewRegistry& registry)
             if (!manager)
             {
                 Serial.println("[CONFIG TEST] Transaction manager allocation failed");
-                return false;
+                return Diagnostics::Result::Incomplete;
             }
             ConfigurationDefaults::apply(config, ConfigurationProfile::Production);
             testConfigurationTransactions(registry, config, snapshot, result, *manager);
         }
     }
-    Serial.printf("[CONFIG TEST] Passed: %u, failed: %u, expected: 145\r\n", passedCount, failedCount);
+#if DIAGNOSTICS_LEVEL >= 2
     Serial.printf("[CONFIG TEST] Heap before: %u, after: %u bytes\r\n", static_cast<unsigned>(heapBefore), static_cast<unsigned>(ESP.getFreeHeap()));
-    return passedCount == 145 && failedCount == 0;
+    if (passedCount + failedCount != 145)
+    {
+        Serial.printf("[CONFIG TEST] Expected 145 assertions, ran %u\r\n", passedCount + failedCount);
+        return Diagnostics::Result::Incomplete;
+    }
+#endif
+    return failedCount == 0 ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 }
 #endif

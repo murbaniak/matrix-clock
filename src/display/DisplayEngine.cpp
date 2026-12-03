@@ -63,7 +63,7 @@ bool DisplayEngine::begin()
 
     // Resolve the first enabled sequence entry.
 
-    if (!findNextEnabledEntry(
+    if (!_displaySequence.findNextEnabledEntry(
             0,
             _activeSequenceIndex))
     {
@@ -130,47 +130,6 @@ uint64_t DisplayEngine::monotonicMs()
 }
 
 // --------------------------------------------------
-// Sequence navigation
-// --------------------------------------------------
-
-bool DisplayEngine::findNextEnabledEntry(
-    size_t startIndex,
-    size_t& resultIndex
-) const
-{
-    const size_t count =
-        _displaySequence.count();
-
-    if (count == 0)
-    {
-        return false;
-    }
-
-    size_t index = startIndex % count;
-
-    // Examine each sequence entry at most once.
-
-    for (size_t i = 0; i < count; ++i)
-    {
-        const DisplaySequenceEntry* entry =
-            _displaySequence.getEntry(index);
-
-        if (entry != nullptr &&
-            entry->enabled &&
-            entry->view != nullptr)
-        {
-            resultIndex = index;
-
-            return true;
-        }
-
-        index = (index + 1) % count;
-    }
-
-    return false;
-}
-
-// --------------------------------------------------
 // View activation
 // --------------------------------------------------
 
@@ -233,6 +192,11 @@ bool DisplayEngine::isModalViewActive() const
     return _mode == DisplayMode::Modal;
 }
 
+bool DisplayEngine::isModalViewActive(const View& view) const
+{
+    return isModalViewActive() && _modalView == &view;
+}
+
 View* DisplayEngine::getActiveView() const
 {
     if (_mode == DisplayMode::Modal)
@@ -277,11 +241,19 @@ bool DisplayEngine::activateModalView(
         return false;
     }
 
+    return activateModalView(*view);
+}
+
+bool DisplayEngine::activateModalView(View& view)
+{
+    if (!isDisplayTaskContext())
+        return false;
+
     // Nested modal views are not supported.
 
     if (_mode == DisplayMode::Modal)
     {
-        if (_modalView == view)
+        if (_modalView == &view)
         {
             // Already active. Nothing to do.
 
@@ -310,7 +282,7 @@ bool DisplayEngine::activateModalView(
 
     // Switch to modal mode.
 
-    _modalView = view;
+    _modalView = &view;
     _mode = DisplayMode::Modal;
 
     _modalView->onEnter(nowMs);
@@ -346,7 +318,7 @@ bool DisplayEngine::dismissModalView()
 
     size_t firstIndex = 0;
 
-    if (!findNextEnabledEntry(0, firstIndex))
+    if (!_displaySequence.findNextEnabledEntry(0, firstIndex))
     {
         Serial.println(
             "[DISPLAY] Modal dismissal rejected: "
@@ -410,9 +382,23 @@ void DisplayEngine::updateActiveView(
         return;
     }
 
+    advanceToNextView(nowMs);
+}
+
+void DisplayEngine::advanceToNextView()
+{
+    if (isDisplayTaskContext())
+        advanceToNextView(monotonicMs());
+}
+
+void DisplayEngine::advanceToNextView(uint64_t nowMs)
+{
+    if (isModalViewActive())
+        return;
+
     size_t nextIndex = 0;
 
-    if (!findNextEnabledEntry(
+    if (!_displaySequence.findNextEnabledEntry(
             _activeSequenceIndex + 1,
             nextIndex))
     {
@@ -423,7 +409,8 @@ void DisplayEngine::updateActiveView(
         return;
     }
 
-    current->view->onExit(nowMs);
+    if (View* current = getActiveView())
+        current->onExit(nowMs);
 
     activateView(nextIndex, nowMs);
 }

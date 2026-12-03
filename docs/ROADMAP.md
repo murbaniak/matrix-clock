@@ -9,10 +9,11 @@
 - Step 24 added device location, schema 2 migration, Open-Meteo weather and an event-driven outdoor temperature display. See [project status](PROJECT_STATUS.md) for validation.
 - Step 24.1 increased both OTA app slots to 1,920 KiB and sized LittleFS for configuration storage. See the [flash layout](HARDWARE.md#flash-layout) and [deployment procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
 - Step 25 added GPIO polling, independent debouncing and typed button events. See the [manual button checks](HARDWARE.md#manual-button-validation).
+- Step 26 added SELECT navigation and a temporary settings modal.
 
 ## Next work
 
-1. **Step 26 — InputController.**
+1. **Brightness and presence controls.** Implement the [agreed input behavior](DECISIONS.md#step-26-input-decisions) in the relevant future increments. Actual settings controls remain deferred.
 2. **Weather and location follow-ups.** Add an OpenWeather adapter, location and candidate selection in SettingsView, runtime location and provider changes, and evaluate a local web configuration interface.
 3. **Later features.** Environmental sensing and automatic brightness, presence-driven behavior, physical controls and settings UI, and Google Calendar integration remain candidate work. Confirm order and requirements separately. Physical commissioning remains open.
 

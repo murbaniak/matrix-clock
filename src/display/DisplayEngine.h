@@ -52,10 +52,14 @@ public:
     uint8_t getTargetBrightness() const;
 
     bool activateModalView(const char* viewId);
+    bool activateModalView(View& view);
 
     bool dismissModalView();
 
-    bool isModalViewActive() const;    
+    bool isModalViewActive() const;
+    bool isModalViewActive(const View& view) const;
+
+    void advanceToNextView();
 
     bool configureBrightness(
         const BrightnessConfig& config
@@ -102,11 +106,6 @@ private:
 
     void run();
 
-    bool findNextEnabledEntry(
-        size_t startIndex,
-        size_t& resultIndex
-    ) const;
-
     void activateView(
         size_t index,
         uint64_t nowMs
@@ -115,6 +114,8 @@ private:
     void updateActiveView(
         uint64_t nowMs
     );
+
+    void advanceToNextView(uint64_t nowMs);
 
     bool frameChanged() const;
 

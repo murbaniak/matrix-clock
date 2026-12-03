@@ -24,8 +24,15 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 ButtonService runs at priority 1 with a 4,096-byte initial stack. It samples active-low GPIO
 inputs every 10 ms and debounces each input for 30 ms using monotonic time. It publishes
 typed `ButtonInput` events through the FIFO queue with no retention. The event carries
-the button ID and action. A full queue drops new button events without retry. Step 26 assigns
-application behavior to these events in InputController.
+the button ID and action. A full queue drops new button events without retry.
+
+[InputController](../src/app/InputController.cpp) receives these events through the existing
+dispatcher on the display task. SELECT short press uses the same skip-and-wrap transition as
+automatic cycling and starts the new entry's configured duration. While any modal is active,
+normal sequence advancement is suspended. SELECT long press toggles the temporary settings
+modal, which displays centered `SET`. Dismissing it restarts at the first enabled entry.
+The settings view is supplied directly as a modal and remains outside the configuration view
+registry. Other button actions are unassigned.
 
 ## Display
 

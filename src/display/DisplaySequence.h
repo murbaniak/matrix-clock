@@ -31,6 +31,8 @@ public:
     const DisplaySequenceEntry* getEntry(
         size_t index) const;
 
+    bool findNextEnabledEntry(size_t startIndex, size_t& resultIndex) const;
+
     size_t count() const;
 
     size_t enabledCount() const;

@@ -171,6 +171,26 @@ namespace
                !sequence.isValid();
     }
 
+    bool testNextEnabledEntry()
+    {
+        ViewRegistry registry;
+        TestView view;
+        registry.registerView("time", view);
+        DisplaySequence sequence(registry);
+        size_t index = 0;
+
+        return !sequence.findNextEnabledEntry(0, index) &&
+               sequence.addEntry("time", 1000, false) &&
+               !sequence.findNextEnabledEntry(0, index) &&
+               sequence.addEntry("time", 2000) &&
+               sequence.addEntry("time", 3000, false) &&
+               sequence.addEntry("time", 4000) &&
+               sequence.findNextEnabledEntry(2, index) && index == 3 &&
+               sequence.getEntry(index)->durationMs == 4000 &&
+               sequence.findNextEnabledEntry(4, index) && index == 1 &&
+               sequence.getEntry(index)->durationMs == 2000;
+    }
+
     bool testUnknownView()
     {
         ViewRegistry registry;
@@ -313,6 +333,10 @@ bool DisplaySequenceTest::run()
     passed &= report(
         "All entries disabled",
         testAllDisabled());
+
+    passed &= report(
+        "Next enabled entry and wrap",
+        testNextEnabledEntry());
 
     passed &= report(
         "Unknown view",

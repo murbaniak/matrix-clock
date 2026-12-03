@@ -104,7 +104,7 @@
       },
       {
         "id": "scrolling",
-        "enabled": true,
+        "enabled": false,
         "durationMs": 7000
       }
     ],

@@ -1,8 +1,35 @@
 # Project status
 
-Step 25 adds ButtonService on `main` at `dbc6b30` plus the working-tree changes.
-The next implementation task is **Step 26 — InputController**.
-See the [roadmap](ROADMAP.md) and the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+Step 26 adds InputController on `main` at `b0fc9b5` plus the working-tree changes.
+The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
+See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+
+## Step 26 validation
+
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi`, using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` and the isolated
+`PLATFORMIO_BUILD_DIR=.pio/step241-extended`. Both overrides were cleared before restoring
+Basic with `pio run -e esp32dev -e esp32dev_wokwi`. Extended was compiled only.
+
+| Firmware | Static RAM used (327,680 bytes) | App Flash used (1,966,080 bytes) |
+| --- | ---: | ---: |
+| Production Basic | 63,076 bytes (19.2%) | 1,157,962 bytes (58.9%) |
+| Wokwi Basic | 63,076 bytes (19.2%) | 1,158,070 bytes (58.9%) |
+| Wokwi Extended | 51,096 bytes (15.6%) | 783,846 bytes (39.9%) |
+
+Host checks passed for disabled-entry skipping, sequence wraparound, entry duration selection
+and centered `SET` rendering with the 5 x 7 font. The focused sequence regression is included
+in Extended for manual execution. Simulator and hardware interaction checks remain open.
+
+### Manual Basic Wokwi checks
+
+Use a Wokwi configuration with at least two enabled views and one disabled entry. In a
+fresh Basic session, tap SELECT to advance immediately. Check that disabled entries are
+skipped, the sequence wraps, and the next automatic transition waits for the
+new entry's configured duration. Hold SELECT for at least three seconds to open centered
+`SET`. Wait longer than a normal view duration and tap SELECT to check that the modal
+stays active. Release and long-press again to return to the first enabled entry. PLUS,
+MINUS, SET and AUX have no assigned action.
 
 ## Step 25 validation
 

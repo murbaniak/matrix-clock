@@ -37,12 +37,14 @@
 #include "services/ButtonService.h"
 
 #include "app/AppEvents.h"
+#include "app/InputController.h"
 
 #include "views/TimeView.h"
 #include "views/DateView.h"
 #include "views/IndoorTemperatureView.h"
 #include "views/OutdoorTemperatureView.h"
 #include "views/ScrollingTextView.h"
+#include "views/SettingsView.h"
 
 // --------------------------------------------------
 // Event infrastructure
@@ -128,6 +130,8 @@ IndoorTemperatureView indoorTemperatureView;
 OutdoorTemperatureView outdoorTemperatureView;
 
 ScrollingTextView scrollingTextView;
+SettingsView settingsView;
+InputController inputController(displayEngine, settingsView);
 
 // --------------------------------------------------
 // Hardware initialization
@@ -180,6 +184,12 @@ bool initializeEventInfrastructure()
             "[APP] DateView subscription failed"
         );
 
+        return false;
+    }
+
+    if (!eventDispatcher.subscribe(AppEvents::ButtonInput, inputController))
+    {
+        Serial.println("[APP] InputController subscription failed");
         return false;
     }
 

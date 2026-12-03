@@ -46,6 +46,43 @@ const DisplaySequenceEntry* DisplaySequence::getEntry(
     return &_entries[index];
 }
 
+bool DisplaySequence::findNextEnabledEntry(
+    size_t startIndex,
+    size_t& resultIndex
+) const
+{
+    const size_t count =
+        _count;
+
+    if (count == 0)
+    {
+        return false;
+    }
+
+    size_t index = startIndex % count;
+
+    // Examine each sequence entry at most once.
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const DisplaySequenceEntry* entry =
+            getEntry(index);
+
+        if (entry != nullptr &&
+            entry->enabled &&
+            entry->view != nullptr)
+        {
+            resultIndex = index;
+
+            return true;
+        }
+
+        index = (index + 1) % count;
+    }
+
+    return false;
+}
+
 size_t DisplaySequence::count() const
 {
     return _count;

@@ -13,7 +13,22 @@ These entries describe the checked-in design unless marked as planned.
 | Shared filesystem hook with separate inputs | The same build rule prepares both profiles without mixing their configuration. It checks the `config.json` timestamp and the filesystem image size against the compiled partition table. |
 | Dual OTA with larger application slots | Both profiles use the framework's `min_spiffs.csv` for two 1,920 KiB slots and a 128 KiB configuration filesystem. NVS and core dump partitions retain their addresses and capacities. |
 | Diagnostic levels | Basic (0) reports operational health. Extended (1) runs essential regressions, and Full (2) adds comprehensive and stress cases. Build diagnostics for the existing Wokwi environment so the flash manifest continues to resolve the same artifacts. Diagnostic boots stop before application tasks. POST runs at every level. |
-
 | Weather and device location | Keep postcode resolution independent of provider selection. Pass one revision-tagged result to the Arduino configuration owner. Keep HTTPS and weather scheduling on the weather task. Require NTP and validate both endpoint chains with the ISRG root bundle. |
+
+## Step 26 input decisions
+
+InputController maps gestures on the display task through the existing dispatcher. Manual and
+automatic advancement share a transition. The placeholder settings view uses the existing
+exclusive modal lifecycle, with dismissal restarting at the first enabled sequence entry.
+
+Agreed future behavior:
+
+- PLUS/MINUS adjust manual brightness in steps of 5.
+- The automatic brightness correction factor defaults to 100%, ranges from 25% to 200%,
+  and changes in steps of 10 percentage points.
+- Persist brightness changes five seconds after the last adjustment.
+- When presence has dimmed the display, restore brightness and execute the assigned action.
+- When presence has switched off the display, wake it and consume the entire initial gesture.
+- Settings mode overrides presence-based dimming and switch-off.
 
 The available history establishes these choices and the planned levels. It leaves the full alternatives considered and the precise test-to-level mapping open.

@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <new>
 
 #include "ConfigurationManager.h"
 #include "ConfigurationValidator.h"
@@ -49,6 +51,7 @@ bool ConfigurationManager::begin(
 
     bool configurationLoaded = false;
     bool firstBoot = false;
+    bool migrated = false;
 
     if (_configurationStorage != nullptr)
     {
@@ -56,7 +59,7 @@ bool ConfigurationManager::begin(
             _configurationStorage->loadConfiguration(
                 _config,
                 viewRegistry,
-                result
+                result, &migrated
             );
 
         configurationLoaded =
@@ -127,6 +130,21 @@ bool ConfigurationManager::begin(
         Serial.println(
             "[CONFIG] Persistent configuration loaded"
         );
+
+        if (migrated)
+        {
+            const auto saved = _configurationStorage->saveConfiguration(
+                _config, viewRegistry, result);
+            if (saved == ConfigurationStorageResult::Success)
+            {
+                Serial.println("[CONFIG] Schema 1 migrated and persisted");
+            }
+            else
+            {
+                Serial.printf("[CONFIG] Schema 1 migrated in memory, save failed (%u)\r\n",
+                              static_cast<unsigned>(saved));
+            }
+        }
     }
 
     loadCredentials();
@@ -239,7 +257,7 @@ bool ConfigurationManager::getWiFiCredentials(
 
 ConfigurationUpdateResult
 ConfigurationManager::replaceConfiguration(
-    const ApplicationConfig& candidate,
+    const ApplicationConfig& requested,
     uint32_t expectedRevision,
     const ViewRegistry& viewRegistry,
     ValidationResult& result
@@ -256,6 +274,22 @@ ConfigurationManager::replaceConfiguration(
     {
         return ConfigurationUpdateResult::RevisionConflict;
     }
+
+    const auto& location = requested.device.location;
+    const auto& current = _config.device.location;
+    std::unique_ptr<ApplicationConfig> adjusted;
+    if (std::strncmp(location.countryCode, current.countryCode, sizeof(location.countryCode)) != 0 ||
+        std::strncmp(location.postalCode, current.postalCode, sizeof(location.postalCode)) != 0)
+    {
+        adjusted.reset(new (std::nothrow) ApplicationConfig(requested));
+        if (!adjusted)
+            return ConfigurationUpdateResult::PersistenceFailed;
+        auto& next = adjusted->device.location;
+        next.name[0] = '\0';
+        next.latitude = next.longitude = 0;
+        next.resolved = false;
+    }
+    const auto& candidate = adjusted ? *adjusted : requested;
 
     if (!ConfigurationValidator::validate(
             candidate,
@@ -312,6 +346,30 @@ ConfigurationManager::replaceConfiguration(
 
     return ConfigurationUpdateResult::Success;
 }
+ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
+    const LocationConfig& location, uint32_t expectedRevision, const ViewRegistry& registry)
+{
+    const auto status = checkUpdate(expectedRevision);
+    if (status != ConfigurationUpdateResult::Success)
+        return status;
+
+    const auto& current = _config.device.location;
+    if (current.resolved || !location.resolved ||
+        std::strncmp(current.countryCode, location.countryCode, sizeof(current.countryCode)) ||
+        std::strncmp(current.postalCode, location.postalCode, sizeof(current.postalCode)))
+        return ConfigurationUpdateResult::RevisionConflict;
+    if (!_configurationStorage)
+        return ConfigurationUpdateResult::PersistenceFailed;
+
+    std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
+    std::unique_ptr<ValidationResult> validation(new (std::nothrow) ValidationResult{});
+    if (!candidate || !validation)
+        return ConfigurationUpdateResult::PersistenceFailed;
+
+    candidate->device.location = location;
+    return replaceConfiguration(*candidate, expectedRevision, registry, *validation);
+}
+
 bool ConfigurationManager::hasWiFiCredentials() const
 {
     return _initialized && _wifiCredentials.ssid[0] != '\0';

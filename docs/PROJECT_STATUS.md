@@ -1,27 +1,48 @@
 # Project status
 
-Step 23.12 is implemented in the working tree. Build and simulator validation ran on 2026-12-03 against `main` at `b60108d8591813ed0fb50c3f830d08d8977e55ae` plus those changes. See the [roadmap](ROADMAP.md) and [build and simulator commands](DEVELOPMENT.md#diagnostics).
-
-POST and the existing display performance reporting remain active. Production and ordinary Wokwi use Basic diagnostics. Explicit Extended and Full Wokwi builds run regressions before the application tasks. The separate filesystem inputs, shared deployment hook and OTA partitions from Step 23.11 remain in use.
-
-The next implementation task is **Step 24 — WeatherService**.
+Step 24 is implemented in the working tree on `main` at `5953d88`. The next implementation
+task is **Step 25 — ButtonService**. See the [roadmap](ROADMAP.md) and
+[development guide](DEVELOPMENT.md#weather-validation).
 
 ## Build evidence
 
-PlatformIO resolved Espressif32 8.0.0 and Arduino ESP32 3.3.12. Sizes are reported static RAM and application Flash.
+PlatformIO resolved Espressif32 8.0.0 and Arduino ESP32 3.3.12. Verified with
+`pio run -e esp32dev` and `pio run -e esp32dev_wokwi`. Wokwi validation used separate local
+`PLATFORMIO_BUILD_DIR` values and first prepared each filesystem with
+`pio run -e esp32dev_wokwi -t buildfs`. Extended and Full set `PLATFORMIO_BUILD_SRC_FLAGS`
+to `-D DIAGNOSTICS_LEVEL=1` and `-D DIAGNOSTICS_LEVEL=2` respectively.
 
 | Build | Static RAM | Application Flash |
 | --- | ---: | ---: |
-| Production Basic | 61,416 bytes | 1,016,435 bytes |
-| Wokwi Basic | 61,416 bytes | 1,016,563 bytes |
-| Wokwi Extended | 46,216 bytes | 504,890 bytes |
-| Wokwi Full | 46,216 bytes | 596,366 bytes |
+| Production Basic | 63,060 bytes | 1,156,138 bytes |
+| Wokwi Basic | 63,060 bytes | 1,156,262 bytes |
+| Wokwi Extended | 51,080 bytes | 780,098 bytes |
+| Wokwi Full | 51,080 bytes | 869,642 bytes |
 
-The app slot remains 1,310,720 bytes. Production uses 244 more Flash bytes than the Step 23.11 baseline of 1,016,191 bytes, with the same static RAM and 294,285 bytes free in the app slot. The diagnostic images link only their diagnostic startup path. Level 3 failed compilation with the intended error. The production map and ELF showed the Basic reporter and no regression entry points or sampled fixture strings.
+Production adds 1,644 bytes of static RAM and 139,703 bytes of Flash over Step 23.12.
+The partition tables matched across all four builds. Production has 154,582 bytes free in
+the 1,310,720-byte app slot.
 
 ## Runtime evidence
 
-- Wokwi Basic completed POST, loaded the bundled primary configuration, emitted the health summary and ran the display sequence. The simulator also reported Wi-Fi connection and NTP synchronization.
-- Wokwi Extended and Full each passed all 10 suites and waited for reset. Full completed 100 serializer round trips, both 100-iteration storage stress groups, and the credential repetition checks. LittleFS reported 12,288 bytes used before and after the storage suite.
-- The regression runs used disposable Wokwi flash images. Each bundled image contained the exact source JSON. The [test paths and NVS namespace](CONFIGURATION.md#regression-fixtures) were verified by source inspection. A byte-for-byte comparison of live simulator flash and application NVS before and after regression execution remains outstanding.
-- Physical LED color order, hardware Wi-Fi/NTP, peripherals, and on-device persistence and recovery still need commissioning evidence.
+- On disposable Wokwi Basic flash, POST, LittleFS, Wi-Fi and NTP started normally with the
+  shipped unresolved schema 2 location. Validated HTTPS resolved CH 8001 to Zurich, and
+  ConfigurationManager committed the location. An earlier runtime iteration reused the
+  resolved location on an ESP32 reboot in the same simulation.
+- The Wokwi Basic run retrieved 2.3 °C from Open-Meteo and displayed 2° in the Outdoor
+  temperature view. The first fetch reported
+  176,760 bytes free heap, 71,292 bytes minimum heap and 2,880 bytes WeatherService stack
+  headroom. The display reported 30.0 to 30.1 FPS during requests with 1,848 bytes stack
+  headroom after running the display sequence.
+- Extended passed all 11 suites after the migration save fix. The isolated integration fixture
+  recovered a v1 backup, verified the v2 primary and original backup, and confirmed that test
+  credentials survived. It also exercised stale resolution rejection and failed persistence.
+- Full passed all 11 suites. It completed 100 serializer round trips, both 100-iteration
+  storage stress groups and credential repetition checks. LittleFS reported 12,288 bytes
+  used before and after the storage suite.
+- The default Wokwi build was restored to Basic with `pio run -e esp32dev_wokwi -t buildfs`
+  followed by `pio run -e esp32dev_wokwi` with the temporary build overrides cleared.
+- A raw before/after export of live simulator flash and application NVS remains outstanding,
+  as does a timed simulator outage through stale expiry and recovery. The
+  [development guide](DEVELOPMENT.md#weather-validation) describes those checks. Physical LED
+  color order, Wi-Fi/NTP, peripherals, and on-device persistence still need commissioning evidence.

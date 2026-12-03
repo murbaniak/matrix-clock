@@ -5,6 +5,60 @@
 #include "ConfigurationValidator.h"
 #include "../display/ViewRegistry.h"
 
+bool validCoordinates(double latitude, double longitude)
+{
+    return std::isfinite(latitude) && latitude >= -90 && latitude <= 90 &&
+           std::isfinite(longitude) && longitude >= -180 && longitude <= 180;
+}
+
+bool validLocationName(const char* text)
+{
+    const auto* bytes = reinterpret_cast<const unsigned char*>(text);
+    while (*bytes)
+    {
+        const unsigned char first = *bytes++;
+        if (first < 0x80)
+        {
+            if (first < 0x20 || first == 0x7f)
+                return false;
+            continue;
+        }
+
+        unsigned count;
+        uint32_t code;
+        if (first >= 0xc2 && first <= 0xdf)
+        {
+            count = 1;
+            code = first & 0x1f;
+        }
+        else if (first >= 0xe0 && first <= 0xef)
+        {
+            count = 2;
+            code = first & 0x0f;
+        }
+        else if (first >= 0xf0 && first <= 0xf4)
+        {
+            count = 3;
+            code = first & 0x07;
+        }
+        else
+        {
+            return false;
+        }
+
+        const uint32_t minimum = count == 1 ? 0x80 : count == 2 ? 0x800 : 0x10000;
+        while (count--)
+        {
+            if ((*bytes & 0xc0) != 0x80)
+                return false;
+            code = (code << 6) | (*bytes++ & 0x3f);
+        }
+        if (code < minimum || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff))
+            return false;
+    }
+    return true;
+}
+
 bool ConfigurationValidator::validate(
     const ApplicationConfig& config,
     ValidationResult& result
@@ -123,6 +177,64 @@ void ConfigurationValidator::validateDevice(
         "device.name",
         result
     );
+
+    const auto& location = config.location;
+    if (validateString(location.countryCode, sizeof(location.countryCode),
+                       !location.resolved, "device.location.countryCode", result) &&
+        location.countryCode[0])
+    {
+        // ISO 3166-1 alpha-2 assignments, excluding reserved codes.
+        constexpr char countries[] =
+            "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ "
+            "CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR "
+            "GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP "
+            "KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT "
+            "MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW "
+            "SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ "
+            "UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
+        bool assigned = false;
+        if (std::strlen(location.countryCode) == 2)
+        {
+            for (size_t i = 0; i + 1 < sizeof(countries); i += 3)
+                assigned |= countries[i] == location.countryCode[0] &&
+                            countries[i + 1] == location.countryCode[1];
+        }
+        if (!assigned)
+            result.addError(ValidationErrorCode::InvalidString, "device.location.countryCode",
+                            "Expected an assigned uppercase ISO 3166-1 alpha-2 code");
+    }
+
+    if (validateString(location.postalCode, sizeof(location.postalCode),
+                       !location.resolved, "device.location.postalCode", result) &&
+        location.postalCode[0])
+    {
+        bool valid = true;
+        bool hasAlnum = false;
+        for (const unsigned char ch : location.postalCode)
+        {
+            if (!ch)
+                break;
+            const bool alnum = (ch >= '0' && ch <= '9') ||
+                (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+            hasAlnum |= alnum;
+            valid &= alnum || ch == ' ' || ch == '-' || ch == '.';
+        }
+        if (!valid || !hasAlnum)
+            result.addError(ValidationErrorCode::InvalidString, "device.location.postalCode",
+                            "Expected letters or digits with optional spaces, hyphens or periods");
+    }
+
+    if (validateString(location.name, sizeof(location.name), false, "device.location.name", result) &&
+        (!validLocationName(location.name) || (!location.resolved && location.name[0])))
+    {
+        result.addError(ValidationErrorCode::InvalidString, "device.location.name",
+                        "Expected valid UTF-8 and an empty name when unresolved");
+    }
+
+    if (location.resolved && !validCoordinates(location.latitude, location.longitude))
+        result.addError(ValidationErrorCode::ValueOutOfRange, "device.location",
+                        "Latitude or longitude is not finite or outside geographical limits");
+
 }
 
 void ConfigurationValidator::validateServices(
@@ -137,6 +249,21 @@ void ConfigurationValidator::validateServices(
     validateAmbientLight(config.ambientLight, result);
 
     validatePresence(config.presence, result);
+
+    const auto& weather = config.weather;
+    if (weather.provider != WeatherProviderType::OpenMeteo)
+        result.addError(ValidationErrorCode::InvalidEnumValue, "services.weather.provider",
+                        "Unknown weather provider");
+
+    if (weather.updateIntervalMs < 300000 || weather.updateIntervalMs > 86400000 ||
+        weather.retryIntervalMs < 30000 || weather.retryIntervalMs > weather.updateIntervalMs ||
+        weather.requestTimeoutMs < 1000 || weather.requestTimeoutMs > 30000 ||
+        weather.staleTimeoutMs <= weather.updateIntervalMs || weather.staleTimeoutMs > 172800000)
+    {
+        result.addError(ValidationErrorCode::ValueOutOfRange, "services.weather",
+                        "Invalid update, retry, request or stale interval");
+    }
+
 }
 
 void ConfigurationValidator::validateWiFi(

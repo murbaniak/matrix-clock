@@ -13,4 +13,6 @@ These entries describe the checked-in design unless marked as planned.
 | Shared filesystem hook with separate inputs | The same build rule prepares both profiles without mixing their configuration. Timestamp tracking is scoped to `config.json`. |
 | Diagnostic levels | Basic (0) reports operational health. Extended (1) runs essential regressions, and Full (2) adds comprehensive and stress cases. Build diagnostics for the existing Wokwi environment so the flash manifest continues to resolve the same artifacts. Diagnostic boots stop before application tasks. POST runs at every level. |
 
+| Weather and device location | Keep postcode resolution independent of provider selection. Pass one revision-tagged result to the Arduino configuration owner. Keep HTTPS and weather scheduling on the weather task. Require NTP and validate both endpoint chains with the ISRG root bundle. |
+
 The available history establishes these choices and the planned levels. It leaves the full alternatives considered and the precise test-to-level mapping open.

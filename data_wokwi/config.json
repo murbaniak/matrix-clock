@@ -1,10 +1,25 @@
 
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "device": {
-    "name": "Matrix Clock"
+    "name": "Matrix Clock",
+    "location": {
+      "countryCode": "CH",
+      "postalCode": "8001",
+      "name": "",
+      "latitude": null,
+      "longitude": null
+    }
   },
   "services": {
+    "weather": {
+      "enabled": true,
+      "provider": "openMeteo",
+      "updateIntervalMs": 900000,
+      "retryIntervalMs": 60000,
+      "requestTimeoutMs": 10000,
+      "staleTimeoutMs": 3600000
+    },
     "wifi": {
       "enabled": true,
       "ssid": "Wokwi-GUEST",

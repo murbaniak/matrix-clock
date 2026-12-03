@@ -7,11 +7,13 @@
 #include "../config/ConfigurationStorage.h"
 #include "../config/CredentialStorage.h"
 #include "../services/DateTimeService.h"
+#include "../services/WeatherService.h"
 
 void Diagnostics::reportBasic(
     const ConfigurationStorage& storage,
     const CredentialStorage& credentials,
-    const DateTimeService& dateTime)
+    const DateTimeService& dateTime,
+    const WeatherService& weather)
 {
     Serial.printf(
         "[HEALTH] Uptime: %llu s, heap: %u bytes free (%u minimum), "
@@ -36,6 +38,7 @@ void Diagnostics::reportBasic(
         dateTime.getMode() == DateTimeMode::Simulated ? "simulated" :
         dateTime.hasSynchronized() ? "NTP synchronized" : "NTP awaiting sync"
     );
+    weather.reportHealth();
 }
 
 #if DIAGNOSTICS_LEVEL >= 1
@@ -54,6 +57,7 @@ void Diagnostics::reportBasic(
 #include "EventQueueTest.h"
 #include "PowerLimiterTest.h"
 #include "ViewRegistryTest.h"
+#include "WeatherTest.h"
 
 namespace
 {
@@ -88,6 +92,8 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Display sequence", assertionResult(DisplaySequenceTest::run()));
     reportResult(totals, "Configuration validation and transactions", ConfigurationTest::run(registry));
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
+
+    reportResult(totals, "Weather and location", runWeatherTests());
 
     ConfigurationStorage storage(ConfigurationStorage::DiagnosticPaths::Test);
     const bool storageAvailable = storage.begin();

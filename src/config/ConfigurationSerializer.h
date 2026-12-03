@@ -27,7 +27,8 @@ public:
         const uint8_t* input,
         size_t inputSize,
         ApplicationConfig& config,
-        ValidationResult& result
+        ValidationResult& result,
+        bool* migrated = nullptr
     );
 
 private:

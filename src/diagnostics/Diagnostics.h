@@ -6,13 +6,15 @@ class ConfigurationStorage;
 class CredentialStorage;
 class DateTimeService;
 class ViewRegistry;
+class WeatherService;
 
 namespace Diagnostics
 {
     void reportBasic(
         const ConfigurationStorage& storage,
         const CredentialStorage& credentials,
-        const DateTimeService& dateTime
+        const DateTimeService& dateTime,
+        const WeatherService& weather
     );
 
 #if DIAGNOSTICS_LEVEL >= 1

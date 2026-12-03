@@ -20,6 +20,28 @@ Launch Wokwi from the project in VS Code after building the simulation environme
 
 On an intended physical target, `pio run -e esp32dev -t upload` flashes firmware. `pio run -e esp32dev -t uploadfs` separately writes the filesystem image and replaces the on-device filesystem contents. Preserve device settings before using it. Open serial output with `pio device monitor -e esp32dev` at 115200 baud.
 
+## Validation policy
+
+The [engineering guide](../AGENTS.md#validation-policy) governs validation for normal
+development increments. It supersedes earlier instructions to run complete suites by default.
+
+1. Build Production Basic and Wokwi Basic using the commands above with diagnostic overrides cleared.
+2. Build Wokwi Extended with `DIAGNOSTICS_LEVEL=1` to check that the tests compile. Leave the simulator stopped and the tab closed while the Extended image is selected.
+3. Clear the diagnostic override and restore Basic using the commands below. Perform targeted Basic functional validation only where necessary.
+4. Implement or update focused regression tests for the change and include them in the Extended compile check. Review the source and run `git diff --check`.
+
+Execute Extended only on explicit user instruction. The user normally runs it manually. Full
+requires explicit user instruction to build or execute and is reserved for exceptional
+validation, significant infrastructure changes or release milestones. Any stress loop, including
+serializer, storage and credential loops, requires explicit user instruction to execute.
+Do not automatically repeat complete regression suites after implementation changes or run
+prolonged Wokwi simulations solely for exhaustive validation. Adding a stress test requires
+a concrete technical justification and user approval.
+
+Report successful compilation, functional checks actually executed, diagnostic tests compiled
+without execution, outstanding manual validation, and known limitations separately. Include
+the manual Extended and Basic restoration commands in each implementation report.
+
 ## Diagnostics
 
 | Level | Coverage |
@@ -29,45 +51,82 @@ On an intended physical target, `pio run -e esp32dev -t upload` flashes firmware
 | 2 Full | Extended plus exhaustive cases, maximum-size configuration, recovery, schema protection, storage failures and existing stress and memory stability checks. |
 
 Use the same Wokwi environment for all levels so the flash manifest and filesystem hooks stay in sync.
-POST runs first at every level. A regression image runs its suites once and waits for reset without
-starting Wi-Fi, date/time or display application tasks.
+POST runs first at every level. A regression image runs its suites once at boot and waits for
+reset without starting Wi-Fi, date/time or display application tasks. Keep all three levels
+and their existing tests and coverage.
+
+### Manual Extended diagnostics
+
+In PowerShell, stop any running simulation and close its tab before building:
 
 ```powershell
-# Basic production and Basic Wokwi
-pio run -e esp32dev
-pio run -e esp32dev_wokwi
-
-# Extended Wokwi
 $env:PLATFORMIO_BUILD_SRC_FLAGS = '-D DIAGNOSTICS_LEVEL=1'
 pio run -e esp32dev_wokwi
+```
 
-# Full Wokwi
-$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D DIAGNOSTICS_LEVEL=2'
-pio run -e esp32dev_wokwi
+After a successful build, use **Wokwi: Start Simulator** in VS Code to execute Extended.
+Capture each suite result and the aggregate, then confirm the firmware waits for reset.
+A skipped or incomplete result requires investigation.
 
-# Negative compile check. Expected error says DIAGNOSTICS_LEVEL must be 0, 1 or 2.
-$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D DIAGNOSTICS_LEVEL=3'
-pio run -e esp32dev_wokwi
+Stop the simulation and close its tab completely. Restore Basic in the same PowerShell shell:
 
-# Restore Basic Wokwi artifacts after diagnostics
-Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS
+```powershell
+Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
 pio run -e esp32dev_wokwi
 ```
 
 When switching diagnostic levels or rebuilding firmware, stop the simulation and close the Wokwi
-simulator tab completely. After the build succeeds, launch **Wokwi: Start Simulator** in VS Code
-to open a fresh tab. Resetting or restarting the simulated ESP32 in an existing tab may continue
+simulator tab completely. To run a manual or explicitly authorized check after a successful build,
+launch **Wokwi: Start Simulator** in VS Code to open a fresh tab. Resetting or restarting the simulated ESP32 in an existing tab may continue
 to run the previously loaded firmware, even after a successful clean rebuild. This happened when
 switching from Extended (level 1) to Basic (level 0). Closing and reopening the simulator tab
 resolved the issue without requiring firmware or build configuration changes.
 
-At level 0 capture POST, the configuration
-profile and revision, `[HEALTH]` and the normal display statistics. Confirm the configured
-display sequence starts. At levels 1 and 2 capture each suite result and the aggregate, then
-confirm the firmware waits for reset. Full output also includes the existing stress and heap
-summaries. A skipped or incomplete result requires investigation.
+For targeted Basic checks, capture the relevant startup or runtime evidence. Useful startup
+evidence includes POST, the configuration profile and revision, `[HEALTH]`, and the configured
+display sequence.
 
 For runtime isolation evidence, use disposable simulator flash. Compare the presence and file
 bytes of the three live config paths, and compare the application NVS namespace before and after
 the regression boot using read-only inspection of the simulator flash. Where the runner cannot
 export flash, record that runtime comparison as pending. See [fixture paths](CONFIGURATION.md#regression-fixtures).
+
+## Weather validation
+
+Use these checks when relevant to the change. Leave prolonged outage and recovery checks
+for manual validation when a targeted Basic run is sufficient.
+
+Normal production and Wokwi boots use NTP. For a simulated-time development build, set
+`$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_SIMULATED_TIME=1'` in the build shell and clear
+the override afterward. Weather waits for actual NTP synchronization even in a development build.
+
+Use the Basic Wokwi image with a disposable filesystem. For the unresolved Zurich fixture,
+watch for POST, Wi-Fi, NTP, the successful exact postcode lookup, the location commit and the
+first weather observation. Verify that the Outdoor temperature view changes from `--°` to the
+rounded temperature and that display FPS remains near its normal rate. Compare reported heap
+and WeatherService stack headroom after the first HTTPS request. To validate a subsequent boot,
+reset the ESP32 without reloading the original filesystem image or export and reload the
+mutated flash. If your runner reloads the bundled filesystem, use a manually resolved JSON
+fixture to validate the already-resolved path separately. That exercise gives no evidence of
+flash persistence across boots.
+
+To exercise loss and recovery, use a disposable image with `updateIntervalMs` set to 300000
+and `staleTimeoutMs` set to 360000. After the first observation, disconnect the simulator
+network and verify that the last value stays visible until it expires, then changes to
+`--°`. Reconnect and verify that a fresh observation restores the temperature. A separate
+boot with `services.weather.enabled` set to false should stay at `--°` and start no weather task.
+
+The [geocoding API](https://open-meteo.com/en/docs/geocoding-api) supplies candidate locations
+and postcode associations. The [forecast API](https://open-meteo.com/en/docs) supplies the
+current observation.
+
+The firmware validates both Open-Meteo hosts using Arduino NetworkClientSecure and HTTPClient
+with [ISRG Roots X1, YE and YR](https://letsencrypt.org/certificates/). The response body limit
+is 16 KiB. The configured timeout bounds connection, response reads and the production TLS
+handshake. Wokwi allows 60 seconds for the handshake because the emulated CPU takes longer
+to verify P-384 signatures. A trust-chain change requires reviewing the deployed CA bundle.
+Public geocoding and weather data are provided by [Open-Meteo](https://open-meteo.com/),
+with geocoding data based on [GeoNames](https://www.geonames.org/). Attribute data under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and use the free endpoints under
+the [non-commercial API terms](https://open-meteo.com/en/terms). Review applicable limits
+before deploying multiple devices behind one public IP.

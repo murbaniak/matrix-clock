@@ -6,7 +6,9 @@
 namespace ConfigurationLimits
 {
     // Configuration schema
-    constexpr uint16_t SchemaVersion = 1;
+    constexpr uint16_t SchemaVersion = 2;
+    constexpr size_t MaxPostalCodeLength = 16;
+    constexpr size_t MaxLocationNameLength = 63;
 
     // Device
     constexpr size_t MaxDeviceNameLength = 63;

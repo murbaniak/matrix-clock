@@ -6,6 +6,7 @@
 
 #include "BoardConfig.h"
 
+
 #include "graphics/MatrixColor.h"
 #include "graphics/FrameBuffer.h"
 #include "graphics/Graphics.h"
@@ -31,6 +32,8 @@
 
 #include "services/DateTimeService.h"
 #include "services/WiFiService.h"
+#include "services/OpenMeteoProvider.h"
+#include "services/WeatherService.h"
 
 #include "app/AppEvents.h"
 
@@ -62,6 +65,8 @@ EventDispatcher eventDispatcher(eventQueue);
 DateTimeService dateTimeService(eventQueue);
 
 WiFiService wifiService;
+OpenMeteoProvider weatherProvider;
+WeatherService weatherService(eventQueue, dateTimeService, weatherProvider);
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -122,8 +127,7 @@ TemperatureView indoorTemperatureView(
 );
 
 TemperatureView outdoorTemperatureView(
-    TemperatureSource::Outdoor,
-    -5
+    TemperatureSource::Outdoor
 );
 
 ScrollingTextView scrollingTextView;
@@ -185,6 +189,12 @@ bool initializeEventInfrastructure()
             "[APP] DateView subscription failed"
         );
 
+        return false;
+    }
+
+    if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView))
+    {
+        Serial.println("[APP] Weather event subscription failed");
         return false;
     }
 
@@ -259,14 +269,10 @@ bool initializeServices(const ServicesConfig& config)
 
     DateTimeRuntimeConfig runtimeConfig{};
 
-#ifdef WOKWI_SIMULATION
-
-    runtimeConfig.mode = DateTimeMode::Ntp;
-
-#else
-
+#if defined(MATRIX_CLOCK_SIMULATED_TIME)
     runtimeConfig.mode = DateTimeMode::Simulated;
-
+#else
+    runtimeConfig.mode = DateTimeMode::Ntp;
 #endif
 
     runtimeConfig.initialUtcTimestamp = 1798761595LL;
@@ -435,6 +441,9 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+    if (!weatherService.begin(config->services.weather, config->device.location, revision))
+        Serial.println("[APP] WeatherService could not start");
+
     return true;
 }
 
@@ -543,7 +552,7 @@ void setup()
     Serial.println(
         "[APP] Initialization complete"
     );
-    Diagnostics::reportBasic(configurationStorage, credentialStorage, dateTimeService);
+    Diagnostics::reportBasic(configurationStorage, credentialStorage, dateTimeService, weatherService);
 #endif
 }
 
@@ -553,8 +562,18 @@ void setup()
 
 void loop()
 {
+#if DIAGNOSTICS_LEVEL == 0
+    WeatherService::Resolution resolution;
+    if (weatherService.takeResolution(resolution))
+    {
+        const auto result = configurationManager.commitResolvedLocation(
+            resolution.location, resolution.revision, viewRegistry);
+        if (result == ConfigurationUpdateResult::Success)
+            Serial.println("[LOCATION] Resolved location persisted");
+        else
+            Serial.printf("[LOCATION] Resolved location not committed (%u)\r\n",
+                          static_cast<unsigned>(result));
+    }
+#endif
     vTaskDelay(pdMS_TO_TICKS(1000));
 }
-
-
-

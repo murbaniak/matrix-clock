@@ -48,7 +48,8 @@ public:
         const char* path,
         ApplicationConfig& configuration,
         const ViewRegistry& registry,
-        ValidationResult& validation
+        ValidationResult& validation,
+        bool* migrated = nullptr
     );
 
     ConfigurationStorageResult save(
@@ -61,7 +62,8 @@ public:
     ConfigurationStorageResult loadConfiguration(
         ApplicationConfig& configuration,
         const ViewRegistry& registry,
-        ValidationResult& validation
+        ValidationResult& validation,
+        bool* migrated = nullptr
     );
 
     ConfigurationStorageResult saveConfiguration(

@@ -1,3 +1,4 @@
+#include "ConfigurationValidator.h"
 #include <cstring>
 #include <cmath>
 #include <limits>
@@ -91,6 +92,20 @@ namespace
         const DeviceConfig& config)
     {
         object["name"] = config.name;
+        auto location = object["location"].to<JsonObject>();
+        location["countryCode"] = config.location.countryCode;
+        location["postalCode"] = config.location.postalCode;
+        location["name"] = config.location.name;
+        if (config.location.resolved)
+        {
+            location["latitude"] = config.location.latitude;
+            location["longitude"] = config.location.longitude;
+        }
+        else
+        {
+            location["latitude"] = nullptr;
+            location["longitude"] = nullptr;
+        }
     }
 
     // --------------------------------------------------
@@ -190,6 +205,16 @@ namespace
             object["presence"].to<JsonObject>(),
             config.presence
         );
+
+        auto weather = object["weather"].to<JsonObject>();
+        weather["enabled"] = config.weather.enabled;
+        weather["provider"] = config.weather.provider == WeatherProviderType::OpenMeteo
+            ? "openMeteo" : "invalid";
+        weather["updateIntervalMs"] = config.weather.updateIntervalMs;
+        weather["retryIntervalMs"] = config.weather.retryIntervalMs;
+        weather["requestTimeoutMs"] = config.weather.requestTimeoutMs;
+        weather["staleTimeoutMs"] = config.weather.staleTimeoutMs;
+
     }
 
     // --------------------------------------------------
@@ -1063,11 +1088,82 @@ namespace
     // Device configuration deserialization
     // --------------------------------------------------
 
+    bool deserializeLocation(JsonVariantConst value, const char* path,
+                             LocationConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* properties[] =
+            {"countryCode", "postalCode", "name", "latitude", "longitude"};
+        if (!readObject(value, path, object, result) ||
+            !validateProperties(object, path, properties, result))
+            return false;
+
+        bool valid = readProperty(object, path, "countryCode", config.countryCode,
+                                  result, readString<sizeof(config.countryCode)>);
+        valid &= readProperty(object, path, "postalCode", config.postalCode,
+                              result, readString<sizeof(config.postalCode)>);
+        valid &= readProperty(object, path, "name", config.name,
+                              result, readString<sizeof(config.name)>);
+
+        const auto latitude = object["latitude"];
+        const auto longitude = object["longitude"];
+        if (latitude.isNull() && longitude.isNull())
+        {
+            config.latitude = config.longitude = 0;
+            config.resolved = false;
+        }
+        else if (latitude.is<double>() && longitude.is<double>() &&
+                 !latitude.is<bool>() && !longitude.is<bool>() &&
+                 validCoordinates(latitude.as<double>(), longitude.as<double>()))
+        {
+            config.latitude = latitude.as<double>();
+            config.longitude = longitude.as<double>();
+            config.resolved = true;
+        }
+        else
+        {
+            result.addError(ValidationErrorCode::InvalidType, path,
+                            "Expected two null coordinates or two valid geographical numbers");
+            valid = false;
+        }
+        return valid;
+    }
+
+    bool deserializeWeather(JsonVariantConst value, const char* path,
+                            WeatherConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* properties[] = {"enabled", "provider", "updateIntervalMs",
+            "retryIntervalMs", "requestTimeoutMs", "staleTimeoutMs"};
+        if (!readObject(value, path, object, result) ||
+            !validateProperties(object, path, properties, result))
+            return false;
+
+        bool valid = readProperty(object, path, "enabled", config.enabled, result, readBoolean);
+        const auto provider = object["provider"].as<JsonString>();
+        if (provider.size() != 9 || memcmp(provider.c_str(), "openMeteo", 9) != 0)
+        {
+            result.addError(ValidationErrorCode::InvalidEnumValue, "services.weather.provider",
+                            "Expected openMeteo");
+            valid = false;
+        }
+        valid &= readProperty(object, path, "updateIntervalMs", config.updateIntervalMs,
+                              result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "retryIntervalMs", config.retryIntervalMs,
+                              result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "requestTimeoutMs", config.requestTimeoutMs,
+                              result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "staleTimeoutMs", config.staleTimeoutMs,
+                              result, readUnsigned<uint32_t>);
+        return valid;
+    }
+
     bool deserializeDevice(
         JsonVariantConst value,
         const char* path,
         DeviceConfig& config,
-        ValidationResult& result)
+        ValidationResult& result,
+        bool legacy)
     {
         JsonObjectConst object;
 
@@ -1081,13 +1177,13 @@ namespace
             "name"
         };
 
-        if (!validateProperties(
-                object, path, properties, result))
-        {
+        constexpr const char* currentProperties[] = {"name", "location"};
+        if (!(legacy ? validateProperties(object, path, properties, result)
+                     : validateProperties(object, path, currentProperties, result)))
             return false;
-        }
 
-        return readProperty(
+
+        bool valid = readProperty(
             object,
             path,
             "name",
@@ -1095,6 +1191,9 @@ namespace
             result,
             readString<sizeof(config.name)>
         );
+        if (!legacy)
+            valid &= readProperty(object, path, "location", config.location, result, deserializeLocation);
+        return valid;
     }
 
     // --------------------------------------------------
@@ -1425,7 +1524,8 @@ namespace
         JsonVariantConst value,
         const char* path,
         ServicesConfig& config,
-        ValidationResult& result)
+        ValidationResult& result,
+        bool legacy)
     {
         JsonObjectConst object;
 
@@ -1442,11 +1542,11 @@ namespace
             "presence"
         };
 
-        if (!validateProperties(
-                object, path, properties, result))
-        {
+        constexpr const char* currentProperties[] = {"wifi", "dateTime", "ambientLight", "presence", "weather"};
+        if (!(legacy ? validateProperties(object, path, properties, result)
+                     : validateProperties(object, path, currentProperties, result)))
             return false;
-        }
+
 
         bool valid = true;
 
@@ -1482,6 +1582,8 @@ namespace
             deserializePresence
         );
 
+        if (!legacy)
+            valid &= readProperty(object, path, "weather", config.weather, result, deserializeWeather);
         return valid;
     }
 
@@ -2291,8 +2393,7 @@ namespace
             return false;
         }
 
-        if (schemaVersion !=
-            ConfigurationLimits::SchemaVersion)
+        if (schemaVersion != 1 && schemaVersion != ConfigurationLimits::SchemaVersion)
         {
             result.addError(
                 ValidationErrorCode::UnsupportedSchemaVersion,
@@ -2322,15 +2423,9 @@ namespace
 
         bool valid = true;
 
-        valid &= readProperty(
-            object, "", "device",
-            config.device, result, deserializeDevice
-        );
-
-        valid &= readProperty(
-            object, "", "services",
-            config.services, result, deserializeServices
-        );
+        const bool legacy = schemaVersion == 1;
+        valid &= deserializeDevice(object["device"], "device", config.device, result, legacy);
+        valid &= deserializeServices(object["services"], "services", config.services, result, legacy);
 
         valid &= readProperty(
             object, "", "display",
@@ -2402,7 +2497,8 @@ namespace
     bool deserializeConfiguration(
         TInput& input,
         ApplicationConfig& config,
-        ValidationResult& result)
+        ValidationResult& result,
+        bool* migrated = nullptr)
     {
         result.clear();
 
@@ -2507,6 +2603,19 @@ namespace
             return false;
         }
 
+        const bool legacy = candidate->schemaVersion == 1;
+        if (legacy)
+        {
+            // All legacy fields passed the strict v1 shape checks. The v2
+            // semantic rules for those fields are identical, and the new
+            // fields already hold the migration defaults.
+            candidate->schemaVersion = ConfigurationLimits::SchemaVersion;
+            if (!ConfigurationValidator::validate(*candidate, result))
+                return false;
+        }
+        if (migrated)
+            *migrated = legacy;
+
         // Commit only after successful decoding.
 
         config = *candidate;
@@ -2594,7 +2703,8 @@ bool ConfigurationSerializer::deserialize(
     const uint8_t* input,
     size_t inputSize,
     ApplicationConfig& config,
-    ValidationResult& result)
+    ValidationResult& result,
+    bool* migrated)
 {
     result.clear();
 
@@ -2617,6 +2727,7 @@ bool ConfigurationSerializer::deserialize(
     return deserializeConfiguration(
         reader,
         config,
-        result
+        result,
+        migrated
     );
 }

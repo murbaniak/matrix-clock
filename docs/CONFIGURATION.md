@@ -1,11 +1,11 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 1 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 2 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
-| `device` | Device name |
-| `services` | Wi-Fi, date/time, ambient light, presence |
+| `device` | Device name and geographical location |
+| `services` | Wi-Fi, date/time, ambient light, presence, weather |
 | `display` | Brightness, presence behavior, sequence and per-view settings |
 
 Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config.json) as runnable examples. [ConfigurationDefaults](../src/config/ConfigurationDefaults.cpp), [ConfigurationLimits](../src/config/ConfigurationLimits.h), [ConfigurationSerializer](../src/config/ConfigurationSerializer.cpp) and [ConfigurationValidator](../src/config/ConfigurationValidator.cpp) own defaults, constraints, JSON conversion and semantic checks. Register views before validating references to them. Keep these sources and both profiles aligned when extending the schema.
@@ -28,3 +28,54 @@ staged save, backup rotation and recovery routines. Fixture setup and cleanup re
 three paths, including leftovers from an interrupted run. The storage suite also uses reserved
 test paths. Both credential suites use `credentialsTest` with synthetic values. The deployed
 JSON and the application `credentials` namespace stay in place.
+
+## Device location and weather
+
+Location is shared by providers. The required properties below show three valid location objects
+and how to request a new lookup. The Zurich coordinates shown are from the public geocoding
+response observed during development. The manually resolved example demonstrates that zero is
+a valid coordinate.
+
+```json
+{"countryCode":"CH","postalCode":"8001","name":"","latitude":null,"longitude":null}
+```
+
+```json
+{"countryCode":"CH","postalCode":"8001","name":"Zurich","latitude":47.36667,"longitude":8.55}
+```
+
+```json
+{"countryCode":"","postalCode":"","name":"","latitude":0,"longitude":0}
+```
+
+```json
+{"countryCode":"CH","postalCode":"8134","name":"","latitude":null,"longitude":null}
+```
+
+Both coordinate properties are required. Two JSON nulls mean unresolved. Two finite numbers
+mean resolved and must fit latitude [-90, 90] and longitude [-180, 180]. Mixed pairs and
+other JSON types are invalid. The internal `resolved` flag is derived from the pair and is
+rejected as an unknown JSON property. The location name accepts up to 63 UTF-8 bytes without
+ASCII controls. Keep it empty while unresolved. An unresolved location requires an assigned
+uppercase ISO 3166-1 alpha-2 country code and a postcode of up to 16 characters with at least
+one ASCII letter or digit. Spaces, hyphens and periods are allowed. Resolved locations may
+omit metadata values by supplying empty strings. To change a postcode in JSON, clear the name
+and set both coordinates to null. The manager clears the old resolution when the key changes
+through its update API. The timezone setting is independent.
+
+Weather defaults to enabled with provider `openMeteo`. The update interval is 15 minutes
+(allowed 5 minutes to 24 hours). The retry interval is 1 minute (allowed 30 seconds through the
+update interval). The request timeout is 10 seconds (allowed 1 to 30 seconds). Data expires after
+60 minutes by default. Its timeout must exceed the update interval and be at most 48 hours.
+Only a unique exact postcode association in the configured country is resolved automatically.
+For ambiguous or uncovered postcodes, supply resolved coordinates manually.
+
+## Schema migration
+
+Version 1 files use the original strict property and type rules before migration. Existing
+values retain the same semantic and view-reference validation. Version 2 adds unresolved
+CH 8001 and the default weather settings. A valid v1 primary or recovered backup is loaded
+in memory and saved through the existing staged transaction. A save failure is logged
+separately, with the previous committed file recoverable through primary or backup.
+Unsupported versions retain their overwrite protection. Migration leaves NVS credentials
+in their separate namespace.

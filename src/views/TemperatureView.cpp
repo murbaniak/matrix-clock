@@ -1,4 +1,5 @@
 #include "TemperatureView.h"
+#include "../app/AppEvents.h"
 #include "../graphics/Graphics.h"
 #include "../graphics/FontSymbols.h"
 
@@ -21,6 +22,19 @@ void TemperatureView::configure(
     const TemperatureViewConfig& config)
 {
     _config = config;
+}
+
+void TemperatureView::onEvent(const Event& event)
+{
+    if (_source != TemperatureSource::Outdoor || event.id() != AppEvents::WeatherChanged)
+        return;
+    WeatherData data;
+    if (event.getPayload(data))
+    {
+        _weatherAvailable = data.status == WeatherStatus::Valid;
+        if (_weatherAvailable)
+            _temperatureCelsius = data.temperatureCelsius;
+    }
 }
 
 const char* TemperatureView::name() const
@@ -47,12 +61,10 @@ void TemperatureView::render(
 
     char text[16];
 
-    std::snprintf(
-        text,
-        sizeof(text),
-        "%d\xC2\xB0",
-        roundedTemperature
-    );
+    if (_source == TemperatureSource::Outdoor && !_weatherAvailable)
+        std::snprintf(text, sizeof(text), "--\xC2\xB0");
+    else
+        std::snprintf(text, sizeof(text), "%d\xC2\xB0", roundedTemperature);
 
     if (_config.showIcon)
     {

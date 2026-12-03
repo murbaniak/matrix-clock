@@ -577,7 +577,8 @@ namespace
         const char* backupPath,
         ApplicationConfig& configuration,
         const ViewRegistry& registry,
-        ValidationResult& validation)
+        ValidationResult& validation,
+        bool* migrated = nullptr)
     {
         validation.clear();
 
@@ -593,7 +594,7 @@ namespace
                 primaryPath,
                 configuration,
                 registry,
-                validation
+                validation, migrated
             );
 
         if (primaryResult == ConfigurationStorageResult::Success)
@@ -618,7 +619,7 @@ namespace
                 backupPath,
                 configuration,
                 registry,
-                validation
+                validation, migrated
             );
 
         if (backupResult == ConfigurationStorageResult::Success)
@@ -683,7 +684,7 @@ namespace
                     primaryPath,
                     configuration,
                     registry,
-                    validation
+                    validation, migrated
                 );
 
             if (result == ConfigurationStorageResult::Success)
@@ -800,7 +801,8 @@ ConfigurationStorageResult ConfigurationStorage::load(
     const char* path,
     ApplicationConfig& configuration,
     const ViewRegistry& registry,
-    ValidationResult& validation)
+    ValidationResult& validation,
+    bool* migrated)
 {
     validation.clear();
 
@@ -911,12 +913,13 @@ ConfigurationStorageResult ConfigurationStorage::load(
     // Deserialize the complete memory buffer.
     // ----------------------------------------
 
+    bool legacy = false;
     const bool deserialized =
         ConfigurationSerializer::deserialize(
             buffer.get(),
             fileSize,
             *candidate,
-            validation
+            validation, &legacy
         );
 
     // The input buffer is no longer required.
@@ -954,6 +957,8 @@ ConfigurationStorageResult ConfigurationStorage::load(
     // ----------------------------------------
 
     configuration = *candidate;
+    if (migrated)
+        *migrated = legacy;
 
     return ConfigurationStorageResult::Success;
 }
@@ -1174,7 +1179,8 @@ ConfigurationStorageResult ConfigurationStorage::save(
 ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
     ApplicationConfig& configuration,
     const ViewRegistry& registry,
-    ValidationResult& validation)
+    ValidationResult& validation,
+    bool* migrated)
 {
     return loadConfigurationWithRecovery(
         *this,
@@ -1190,7 +1196,7 @@ ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
 #endif
         configuration,
         registry,
-        validation
+        validation, migrated
     );
 }
 
@@ -2907,8 +2913,7 @@ bool ConfigurationStorage::testUnsupportedSchemaProtection(
     constexpr uint16_t NewerSchemaVersion =
         ConfigurationLimits::SchemaVersion + 1;
 
-    constexpr uint16_t OlderSchemaVersion =
-        ConfigurationLimits::SchemaVersion - 1;
+    constexpr uint16_t OlderSchemaVersion = 0;
 
 
     const auto writeOversizedConfiguration =

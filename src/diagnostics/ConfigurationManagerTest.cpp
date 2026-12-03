@@ -6,10 +6,13 @@
 
 #include "../config/ConfigurationManager.h"
 #include "../config/ConfigurationStorage.h"
+#include "../config/ConfigurationSerializer.h"
 #include "../config/CredentialStorage.h"
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <ArduinoJson.h>
+#include <StreamString.h>
 
 #include <cstring>
 #include <memory>
@@ -123,6 +126,99 @@ namespace
                 first.password,
                 second.password
             ) == 0;
+    }
+
+    void testMigrationAndLocation(
+        ConfigurationStorage& storage, CredentialStorage& credentials,
+        const ViewRegistry& registry, TestFixture& fixture, TestStatistics& statistics)
+    {
+        ConfigurationDefaults::apply(fixture.config, ConfigurationProfile::Wokwi);
+        std::strcpy(fixture.config.device.name, "Schema One Clock");
+        const auto expectedCredentials = makeCredentials("Wokwi-GUEST", "FixturePassword");
+        StreamString json;
+        JsonDocument legacy;
+        if (!ConfigurationSerializer::serialize(fixture.config, json, false) ||
+            deserializeJson(legacy, json.c_str()))
+        {
+            check(statistics, false, "Create migration fixture");
+            return;
+        }
+        legacy["schemaVersion"] = 1;
+        legacy["device"].remove("location");
+        legacy["services"].remove("weather");
+
+        {
+            // Write only the isolated backup to exercise recovery before migration.
+            File backup = LittleFS.open(ConfigurationStorage::TestBackupPath, FILE_WRITE);
+            if (!backup || serializeJson(legacy, backup) != measureJson(legacy) ||
+                credentials.saveWiFiCredentials(expectedCredentials) != CredentialResult::Success)
+            {
+                check(statistics, false, "Seed legacy backup and test credentials");
+                return;
+            }
+        }
+
+        std::unique_ptr<ConfigurationManager> manager(
+            new (std::nothrow) ConfigurationManager(storage, credentials));
+        if (!manager || !manager->begin(ConfigurationProfile::Production, registry, fixture.validation))
+        {
+            check(statistics, false, "Recover and migrate legacy backup");
+            return;
+        }
+
+        uint32_t revision = 0;
+        check(statistics,
+              manager->getSnapshot(fixture.snapshot, revision) &&
+              fixture.snapshot.schemaVersion == ConfigurationLimits::SchemaVersion &&
+              std::strcmp(fixture.snapshot.device.name, "Schema One Clock") == 0 &&
+              !fixture.snapshot.device.location.resolved,
+              "Migration retains the old device name and adds unresolved location");
+
+        bool migratedOnRead = true;
+        check(statistics, storage.load(ConfigurationStorage::TestPrimaryPath, fixture.config, registry,
+                                      fixture.validation, &migratedOnRead) ==
+                          ConfigurationStorageResult::Success && !migratedOnRead &&
+                          LittleFS.exists(ConfigurationStorage::TestBackupPath),
+              "Migration persists v2 primary and retains original backup");
+
+        LocationConfig resolved = fixture.snapshot.device.location;
+        std::strcpy(resolved.name, "Fixture");
+        resolved.resolved = true;
+        resolved.latitude = resolved.longitude = 0;
+        LocationConfig other = resolved;
+        std::strcpy(other.postalCode, "9999");
+        check(statistics, manager->commitResolvedLocation(other, revision, registry) ==
+                          UpdateResult::RevisionConflict,
+              "Reject location result for different postcode");
+        check(statistics, manager->commitResolvedLocation(resolved, revision - 1, registry) ==
+                          UpdateResult::RevisionConflict,
+              "Reject stale resolution revision");
+
+        check(statistics, LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath),
+              "Create blocked staging path");
+        check(statistics, manager->commitResolvedLocation(resolved, revision, registry) ==
+                          UpdateResult::PersistenceFailed &&
+                          manager->getRevision() == revision,
+              "Failed persistence leaves the revision unchanged");
+        if (!LittleFS.rmdir(ConfigurationStorage::TestTemporaryPath))
+        {
+            check(statistics, false, "Remove blocked fixture staging path");
+            return;
+        }
+        check(statistics, manager->commitResolvedLocation(resolved, revision, registry) ==
+                          UpdateResult::Success &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                          ConfigurationStorageResult::Success &&
+                          fixture.snapshot.device.location.resolved &&
+                          fixture.snapshot.device.location.latitude == 0 &&
+                          std::strcmp(fixture.snapshot.device.location.name, "Fixture") == 0 &&
+                          std::strcmp(fixture.snapshot.device.name, "Schema One Clock") == 0,
+              "Commit resolved zero coordinates together with the location name");
+
+        WiFiCredentials restored{};
+        check(statistics, credentials.loadWiFiCredentials(restored) == CredentialResult::Success &&
+                          credentialsMatch(restored, expectedCredentials),
+              "Migration and resolved-location persistence preserve test credentials");
     }
 
     void runIntegrationTests(
@@ -803,6 +899,16 @@ Diagnostics::Result ConfigurationManagerTest::run(
         *fixture,
         statistics
     );
+
+    if (removeConfigurationFiles() &&
+        credentialStorage.clearWiFiCredentials() == CredentialResult::Success)
+    {
+        testMigrationAndLocation(storage, credentialStorage, registry, *fixture, statistics);
+    }
+    else
+    {
+        check(statistics, false, "Reset isolated fixtures before migration tests");
+    }
 
     fixture.reset();
 

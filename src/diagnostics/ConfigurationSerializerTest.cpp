@@ -1095,7 +1095,7 @@ namespace
             "Unsupported schema version",
             [](JsonDocument& doc)
             {
-                doc["schemaVersion"] = 2;
+                doc["schemaVersion"] = ConfigurationLimits::SchemaVersion + 1;
             },
             Code::UnsupportedSchemaVersion,
             "schemaVersion"

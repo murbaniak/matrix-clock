@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../events/Event.h"
+#include "../services/WeatherData.h"
 
 namespace AppEvents
 {
@@ -41,6 +42,12 @@ namespace AppEvents
             DateTimePolicy,
             payload
         );
+    }
+
+    constexpr EventId WeatherChanged = 4;
+    inline Event createWeatherChanged(const WeatherData& observation)
+    {
+        return Event::create(WeatherChanged, DateTimePolicy, observation);
     }
 
     constexpr EventId ModalActivationRequested = 2;

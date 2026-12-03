@@ -60,6 +60,10 @@ public:
         ValidationResult& result
     );
 
+    ConfigurationUpdateResult commitResolvedLocation(
+        const LocationConfig& location, uint32_t expectedRevision, const ViewRegistry& registry
+    );
+
     bool hasWiFiCredentials() const;
 
     ConfigurationUpdateResult replaceWiFiCredentials(

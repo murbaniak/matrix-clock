@@ -7,6 +7,7 @@
 - Steps 23.1–23.11 established typed configuration, validation, LittleFS persistence and recovery, NVS credentials, manager integration and separate production/Wokwi filesystem inputs with shared automation.
 - Step 23.12 implemented the three diagnostic levels, independent POST and isolated regression fixtures. See [project status](PROJECT_STATUS.md) for the validation results and the outstanding simulator flash comparison.
 - Step 24 added device location, schema 2 migration, Open-Meteo weather and an event-driven outdoor temperature display. See [project status](PROJECT_STATUS.md) for validation.
+- Step 24.1 increased both OTA app slots to 1,920 KiB and sized LittleFS for configuration storage. See the [flash layout](HARDWARE.md#flash-layout) and [deployment procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
 
 ## Next work
 

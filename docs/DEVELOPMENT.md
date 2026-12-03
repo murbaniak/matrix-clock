@@ -12,13 +12,37 @@ pio run -e esp32dev_wokwi
 | `esp32dev` | `data/` | Physical ESP32 profile |
 | `esp32dev_wokwi` | `data_wokwi/` | Simulation flag set, Basic diagnostics by default |
 
-[configure_wokwi.py](../scripts/configure_wokwi.py) selects Wokwi's data tree before building. [prepare_filesystem.py](../scripts/prepare_filesystem.py) checks for the selected config and builds LittleFS when the image is missing or `config.json` is newer. Changes to other bundled files require an explicit `pio run -e <environment> -t buildfs`. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
+[configure_wokwi.py](../scripts/configure_wokwi.py) selects Wokwi's data tree before building. [prepare_filesystem.py](../scripts/prepare_filesystem.py) builds LittleFS when the image is missing, its size differs from the compiled partition table, or `config.json` is newer. PlatformIO takes the image size from the selected partition scheme. Changes to other bundled files require an explicit `pio run -e <environment> -t buildfs`. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
 
-Launch Wokwi from the project in VS Code after building the simulation environment. [wokwi.toml](../wokwi.toml) points at the Wokwi ELF and [flasher_args.json](../flasher_args.json), which stages the bootloader at `0x1000`, partition table at `0x8000`, OTA initialization at `0xe000`, app at `0x10000` and LittleFS at `0x290000` in the 4 MB simulator layout. Recheck those offsets if the board or partition table changes.
+Launch Wokwi from the project in VS Code after building the simulation environment. [wokwi.toml](../wokwi.toml) points at the Wokwi ELF and [flasher_args.json](../flasher_args.json), which stages the bootloader at `0x1000`, partition table at `0x8000`, OTA initialization at `0xE000`, app at `0x10000` and LittleFS at `0x3D0000`. Both profiles use the same [4 MiB partition layout](HARDWARE.md#flash-layout). Recheck the manifest offsets if the board or partition table changes.
 
 ## Device and validation
 
 On an intended physical target, `pio run -e esp32dev -t upload` flashes firmware. `pio run -e esp32dev -t uploadfs` separately writes the filesystem image and replaces the on-device filesystem contents. Preserve device settings before using it. Open serial output with `pio device monitor -e esp32dev` at 115200 baud.
+
+### Migrating a physical device to Step 24.1
+
+Back up the device's configuration before migrating. Save the active JSON separately and use
+it as the local input for the new LittleFS image if you want to restore those settings. Keep
+private device settings and any flash backup outside Git. Use a serial upload so the bootloader,
+partition table, OTA initialization and new `app0` image are installed together. An ordinary
+application-only OTA update leaves the old table in place.
+
+```powershell
+pio run -e esp32dev -t buildfs
+pio run -e esp32dev -t upload
+pio run -e esp32dev -t uploadfs
+```
+
+The old filesystem starts at `0x290000`, which falls inside the new `app1`. Restore
+individual files into the new 128 KiB image at `0x3D0000`. The old raw filesystem image
+is too large for the new partition. The NVS address and size stay the same. Avoid a whole-chip
+erase if the device must retain its credentials. The moved `app1` needs a firmware image
+at its new address before it can serve as a rollback target.
+
+For manual Wokwi validation, close any existing simulator tab, build Wokwi Basic and open a
+fresh simulator tab. Check that LittleFS mounts, the deployed JSON loads, and startup reports
+a filesystem capacity of 131,072 bytes.
 
 ## Validation policy
 

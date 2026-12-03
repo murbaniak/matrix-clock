@@ -16,6 +16,12 @@ Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config
 
 [ConfigurationManager](../src/config/ConfigurationManager.cpp) loads persistent configuration or uses validated compiled profile defaults. It attempts to persist defaults on first boot when storage reports a missing configuration. It exposes snapshots with revisions and accepts replacements with an expected revision. Treat this as a stale-update check. Coordinate callers if adding concurrent access. Startup applies the snapshot to the existing views and services. A general live-reconfiguration workflow remains open.
 
+The primary, backup and staging files are each limited to 16 KiB. Together they require
+at most 48 KiB of file data. The host LittleFS packer successfully stored all three at
+their size limits in the new 128 KiB partition, using the same 4 KiB blocks and 256-byte
+pages as PlatformIO. This checks configuration capacity including filesystem overhead.
+[Flash layout](HARDWARE.md#flash-layout)
+
 ## Credentials
 
 [CredentialStorage](../src/config/CredentialStorage.cpp) uses ESP32 Preferences/NVS for Wi-Fi credentials. The configured SSID is separate from the stored credential record. The manager uses stored credentials only when the SSID matches. The Wokwi guest-network path is simulation-specific. Keep passwords and private settings out of JSON images, Git and diagnostic output. Tests must use isolated files and credential storage.

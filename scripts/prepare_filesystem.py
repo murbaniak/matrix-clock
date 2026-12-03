@@ -2,6 +2,23 @@
 Import("env")
 
 from pathlib import Path
+from struct import Struct
+
+
+def littlefs_partition_size(partitions):
+    entry = Struct("<HBBII16sI")
+    with partitions.open("rb") as data:
+        for raw in iter(lambda: data.read(entry.size), b""):
+            if len(raw) != entry.size:
+                break
+            magic, kind, subtype, _, size, label, _ = entry.unpack(raw)
+            if magic != 0x50AA:
+                break
+            # Arduino LittleFS uses the partition labeled spiffs in min_spiffs.csv.
+            if kind == 1 and subtype == 0x82 and label.rstrip(b"\0") == b"spiffs":
+                return size
+
+    raise RuntimeError(f"LittleFS partition not found in {partitions}")
 
 
 def prepare_filesystem(source, target, env):
@@ -24,8 +41,10 @@ def prepare_filesystem(source, target, env):
             f"Missing configuration: {config_file}"
         )
 
+    partition_size = littlefs_partition_size(build_dir / "partitions.bin")
     rebuild_filesystem = (
         not littlefs_image.is_file()
+        or littlefs_image.stat().st_size != partition_size
         or config_file.stat().st_mtime_ns
         > littlefs_image.stat().st_mtime_ns
     )
@@ -55,9 +74,15 @@ def prepare_filesystem(source, target, env):
             f"Missing filesystem image: {littlefs_image}"
         )
 
+    image_size = littlefs_image.stat().st_size
+    if image_size != partition_size:
+        raise RuntimeError(
+            f"LittleFS image is {image_size} bytes, expected {partition_size}"
+        )
+
     print(
         f"[FILESYSTEM] littlefs.bin: "
-        f"{littlefs_image.stat().st_size:,} bytes"
+        f"{image_size:,} bytes"
     )
 
     print("[FILESYSTEM] LittleFS image ready")

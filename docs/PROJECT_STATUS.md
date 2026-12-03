@@ -1,10 +1,29 @@
 # Project status
 
-Step 24 is implemented in the working tree on `main` at `5953d88`. The next implementation
-task is **Step 25 — ButtonService**. See the [roadmap](ROADMAP.md) and
-[development guide](DEVELOPMENT.md#weather-validation).
+Step 24.1 selects the framework's `min_spiffs.csv` on `main` at `7cebec0` plus
+the working-tree changes. The next implementation task is **Step 25 — ButtonService**.
+See the [roadmap](ROADMAP.md) and the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
 
 ## Build evidence
+
+Step 24.1 increases each app slot from 1,280 to 1,920 KiB and reduces LittleFS to
+128 KiB. NVS, OTA data and the core dump partition retain their addresses and sizes.
+The host LittleFS packer confirmed that three 16 KiB configuration files fit in the
+new image. A host check also exercised automatic rebuild of a stale-size image,
+reuse of a matching image and rejection of an incorrectly sized regenerated image.
+
+Built each profile with `pio run -e <environment> -t buildfs` followed by
+`pio run -e <environment>`. Extended used `DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+The compiled partition tables match, and each LittleFS image is 131,072 bytes.
+
+| Step 24.1 build | Flash used | App slot used | Flash remaining |
+| --- | ---: | ---: | ---: |
+| Production Basic | 1,156,302 bytes | 58.8% | 809,778 bytes |
+| Wokwi Basic | 1,156,462 bytes | 58.8% | 809,618 bytes |
+| Wokwi Extended | 781,810 bytes | 39.8% | 1,184,270 bytes |
+
+Extended compiled without execution. The default build directories contain Basic firmware
+with the new layout. Wokwi runtime and physical migration validation remain manual.
 
 The temperature view separation on `main` at `914a379` keeps the renderer shared. Outdoor
 listens for `WeatherChanged`, and indoor uses the simulated 23 °C value until Step 31.

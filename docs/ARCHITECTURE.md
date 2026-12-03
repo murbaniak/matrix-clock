@@ -6,7 +6,7 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 
 1. Initialize hardware and run the power-on self-test synchronously.
 2. Basic builds initialize the event queue and subscriptions, register views, mount storage and initialize credentials. Extended and Full Wokwi builds register views, run regressions once and wait for reset before starting application tasks.
-3. Load and apply the configuration, start services and the display engine, and print the Basic startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
+3. Load and apply the configuration, start services and the display engine, start ButtonService after the display task is running, and print the Basic startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
 
 | Owner | Core | Responsibility |
 | --- | --- | --- |
@@ -14,9 +14,18 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 | [WiFiService](../src/services/WiFiService.cpp) | 0 | Manage connectivity and publish Wi-Fi state |
 | [DateTimeService](../src/services/DateTimeService.cpp) | 0 | Synchronize UTC with NTP and publish clock state |
 | [WeatherService](../src/services/WeatherService.cpp) | 0 | Own the weather snapshot, run geocoding and HTTPS, schedule retry and expiry |
+| [ButtonService](../src/services/ButtonService.cpp) | 0 | Poll and debounce buttons, classify gestures and publish input events |
 | Arduino setup and loop | 1 | Own ConfigurationManager and commit validated resolution results |
 
 [AppEvents](../src/app/AppEvents.h) defines application messages. [EventQueue](../src/events/EventQueue.cpp) is the cross-task handoff. [EventDispatcher](../src/events/EventDispatcher.cpp) handles subscriptions and delivery in the display context after startup. Keep cross-task producers on the queue and preserve existing event policies.
+
+## Buttons
+
+ButtonService runs at priority 1 with a 4,096-byte initial stack. It samples active-low GPIO
+inputs every 10 ms and debounces each input for 30 ms using monotonic time. It publishes
+typed `ButtonInput` events through the FIFO queue with no retention. The event carries
+the button ID and action. A full queue drops new button events without retry. Step 26 assigns
+application behavior to these events in InputController.
 
 ## Display
 

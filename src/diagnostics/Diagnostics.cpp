@@ -58,6 +58,7 @@ void Diagnostics::reportBasic(
 #include "PowerLimiterTest.h"
 #include "ViewRegistryTest.h"
 #include "WeatherTest.h"
+#include "ButtonTest.h"
 
 namespace
 {
@@ -94,6 +95,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
 
     reportResult(totals, "Weather and location", runWeatherTests());
+    reportResult(totals, "Button timing", assertionResult(ButtonTest::run()));
 
     ConfigurationStorage storage(ConfigurationStorage::DiagnosticPaths::Test);
     const bool storageAvailable = storage.begin();

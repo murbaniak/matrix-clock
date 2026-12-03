@@ -34,6 +34,7 @@
 #include "services/WiFiService.h"
 #include "services/OpenMeteoProvider.h"
 #include "services/WeatherService.h"
+#include "services/ButtonService.h"
 
 #include "app/AppEvents.h"
 
@@ -68,6 +69,7 @@ DateTimeService dateTimeService(eventQueue);
 WiFiService wifiService;
 OpenMeteoProvider weatherProvider;
 WeatherService weatherService(eventQueue, dateTimeService, weatherProvider);
+ButtonService buttonService(eventQueue);
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -134,12 +136,6 @@ ScrollingTextView scrollingTextView;
 void initializeHardware()
 {
     using namespace BoardConfig;
-
-    pinMode(BUTTON_SELECT, INPUT_PULLUP);
-    pinMode(BUTTON_PLUS,   INPUT_PULLUP);
-    pinMode(BUTTON_MINUS,  INPUT_PULLUP);
-    pinMode(BUTTON_SET,    INPUT_PULLUP);
-    pinMode(BUTTON_AUX,    INPUT_PULLUP);
 
     pinMode(RADAR_OUT, INPUT);
 
@@ -543,6 +539,9 @@ void setup()
 
         return;
     }
+
+    if (!buttonService.begin())
+        Serial.println("[APP] ButtonService could not start");
 
     Serial.println(
         "[APP] Initialization complete"

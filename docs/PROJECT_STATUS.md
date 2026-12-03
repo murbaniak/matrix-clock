@@ -1,10 +1,31 @@
 # Project status
 
-Step 24.1 selects the framework's `min_spiffs.csv` on `main` at `7cebec0` plus
-the working-tree changes. The next implementation task is **Step 25 — ButtonService**.
+Step 25 adds ButtonService on `main` at `dbc6b30` plus the working-tree changes.
+The next implementation task is **Step 26 — InputController**.
 See the [roadmap](ROADMAP.md) and the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
 
-## Build evidence
+## Step 25 validation
+
+Production and Wokwi Basic compiled with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi`, with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` and an isolated
+`PLATFORMIO_BUILD_DIR=.pio/step241-extended`. The final build used the normal Basic settings.
+
+| Firmware | Static RAM used (327,680 bytes) | App Flash used (1,966,080 bytes) |
+| --- | ---: | ---: |
+| Production Basic | 63,068 bytes (19.2%) | 1,157,310 bytes (58.9%) |
+| Wokwi Basic | 63,068 bytes (19.2%) | 1,157,494 bytes (58.9%) |
+| Wokwi Extended | 51,088 bytes (15.6%) | 782,798 bytes (39.8%) |
+
+The Basic button task allocates its 4,096-byte stack at startup.
+
+The standalone host timing regression passed for startup-held input, independent debouncing,
+short press, one-shot long press and auto-repeat. A source check matched all five Wokwi
+pushbuttons and their ground connections to BoardConfig. The full Extended suite was compiled
+only. [Basic Wokwi button checks](HARDWARE.md#manual-button-validation) and physical input
+validation remain open.
+
+## Step 24.1 build evidence
 
 Step 24.1 increases each app slot from 1,280 to 1,920 KiB and reduces LittleFS to
 128 KiB. NVS, OTA data and the core dump partition retain their addresses and sizes.

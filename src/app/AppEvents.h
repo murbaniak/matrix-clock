@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../events/Event.h"
+#include "../services/ButtonEvent.h"
 #include "../services/WeatherData.h"
 
 namespace AppEvents
@@ -48,6 +49,14 @@ namespace AppEvents
     inline Event createWeatherChanged(const WeatherData& observation)
     {
         return Event::create(WeatherChanged, DateTimePolicy, observation);
+    }
+
+    constexpr EventId ButtonInput = 5;
+    constexpr EventPolicy ButtonPolicy{QueuePolicy::FIFO, RetentionPolicy::None};
+
+    inline Event createButtonInput(const ButtonEvent& payload)
+    {
+        return Event::create(ButtonInput, ButtonPolicy, payload);
     }
 
     constexpr EventId ModalActivationRequested = 2;

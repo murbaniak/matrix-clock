@@ -1,0 +1,95 @@
+#include "ButtonService.h"
+
+#include <Arduino.h>
+#include <esp_timer.h>
+
+#include "BoardConfig.h"
+#include "ButtonState.h"
+#include "../app/AppEvents.h"
+#include "../events/EventQueue.h"
+
+namespace
+{
+    using namespace BoardConfig;
+
+    constexpr struct
+    {
+        uint8_t pin;
+        ButtonId id;
+        bool autoRepeat;
+        const char* name;
+    } Buttons[] = {
+        {BUTTON_SELECT, ButtonId::Select, false, "SELECT"},
+        {BUTTON_PLUS, ButtonId::Plus, true, "PLUS"},
+        {BUTTON_MINUS, ButtonId::Minus, true, "MINUS"},
+        {BUTTON_SET, ButtonId::Set, false, "SET"},
+        {BUTTON_AUX, ButtonId::Aux, false, "AUX"}
+    };
+
+    constexpr size_t ButtonCount = sizeof(Buttons) / sizeof(Buttons[0]);
+
+    uint64_t monotonicMs()
+    {
+        return esp_timer_get_time() / 1000ULL;
+    }
+
+    const char* actionName(ButtonAction action)
+    {
+        switch (action)
+        {
+            case ButtonAction::Pressed: return "Pressed";
+            case ButtonAction::ShortPress: return "ShortPress";
+            case ButtonAction::LongPress: return "LongPress";
+            case ButtonAction::Repeat: return "Repeat";
+        }
+        return "";
+    }
+}
+
+bool ButtonService::begin()
+{
+    if (_task)
+        return true;
+
+    for (const auto& button : Buttons)
+        pinMode(button.pin, INPUT_PULLUP);
+
+    return xTaskCreatePinnedToCore(taskEntry, "buttons", 4096, this, 1, &_task, 0) == pdPASS;
+}
+
+void ButtonService::taskEntry(void* context)
+{
+    static_cast<ButtonService*>(context)->run();
+}
+
+void ButtonService::run()
+{
+    ButtonState states[ButtonCount];
+    const uint64_t initialTime = monotonicMs();
+    for (size_t i = 0; i < ButtonCount; ++i)
+        states[i].reset(digitalRead(Buttons[i].pin) == LOW, initialTime);
+
+    TickType_t wakeTime = xTaskGetTickCount();
+    for (;;)
+    {
+        vTaskDelayUntil(&wakeTime, pdMS_TO_TICKS(10));
+        const uint64_t now = monotonicMs();
+        for (size_t i = 0; i < ButtonCount; ++i)
+        {
+            const auto& button = Buttons[i];
+            ButtonAction action;
+            if (!states[i].update(digitalRead(button.pin) == LOW, now, button.autoRepeat, action))
+                continue;
+
+            const auto result = _queue.publish(AppEvents::createButtonInput({button.id, action}));
+            char line[48];
+            const int length = snprintf(line, sizeof(line), "[BUTTON] %s %s%s\r\n",
+                button.name, actionName(action), result == PublishResult::Enqueued ? "" : " (dropped)");
+            if (length > 0 && length < static_cast<int>(sizeof(line)) &&
+                Serial.availableForWrite() >= length)
+            {
+                Serial.write(reinterpret_cast<const uint8_t*>(line), length);
+            }
+        }
+    }
+}

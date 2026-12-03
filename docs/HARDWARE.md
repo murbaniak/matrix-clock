@@ -9,9 +9,21 @@ The firmware targets the PlatformIO `esp32dev` board. The project target is a 30
 | LD2410C RX / TX / OUT | 16 / 17 / 25 | UART assignment at 256000 baud and presence output input |
 | SELECT / PLUS / MINUS / SET / AUX | 32 / 33 / 26 / 14 / 13 | Inputs with internal pull-ups, switches to ground |
 
-[diagram.json](../diagram.json) models the ESP32, RGB matrix and five buttons. Button wiring and input initialization are present. Menu logic, live ambient sensing and radar-driven behavior remain future work. The earlier README lists MAX6675 as an option. The board header and build dependencies now point to BME280 for the environmental I²C sensor, with final physical selection unverified.
+[diagram.json](../diagram.json) models the ESP32, RGB matrix and five buttons. ButtonService enables the internal pull-ups and treats a grounded input as pressed.
+A button held during initialization is ignored until released. Menu logic, live ambient sensing and radar-driven behavior remain future work. The earlier README lists MAX6675 as an option. The board header and build dependencies now point to BME280 for the environmental I²C sensor, with final physical selection unverified.
 
 The design target is a regulated 5 V, 10 A supply with a proposed 74AHCT125 level shifter. Firmware limits estimated matrix current to 8 A using 20 mA per active color channel at full scale and 1 mA idle per pixel. These are model inputs. Confirm actual current, supply and ground distribution, voltage drop, signal integrity, matrix orientation and all peripheral wiring during commissioning. The simulator power connections describe the virtual circuit.
+
+## Manual button validation
+
+Open a fresh Wokwi simulator tab with the Basic firmware and watch serial output for
+`[BUTTON]` lines. Tap each button and expect `Pressed` followed by `ShortPress` on
+release. Hold SELECT, SET or AUX for at least three seconds and expect one `LongPress`
+and no `ShortPress` on release. Hold PLUS or MINUS and expect `Repeat` after 500 ms
+and every 150 ms thereafter, with no `LongPress` or release action. Hold two buttons
+together to check independent timing. Start a fresh simulation with a button held to
+check that releasing it produces no event. Durations start from the debounced press.
+Serial output is best effort when the transmit buffer is busy.
 
 ## Flash layout
 

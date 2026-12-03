@@ -20,9 +20,18 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 
 ## Display
 
-[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. Time, date, indoor and outdoor temperature, and scrolling text have view implementations. The outdoor instance listens for retained WeatherChanged events, including while inactive. The indoor instance continues using its existing development value until a sensor service provides measurements.
+[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. Time, date, indoor and outdoor temperature, and scrolling text have view implementations.
 
 Views draw through [Graphics](../src/graphics/Graphics.cpp) into a [FrameBuffer](../src/graphics/FrameBuffer.cpp) using the 5 × 7 font. The display controller coordinates brightness and output. The brightness controller interpolates changes, and the power limiter estimates current before [LedMatrixDriver](../src/display/LedMatrixDriver.cpp) sends pixels through NeoPixelBus. POST uses the graphics path before handing ownership to the display task. The display task continues to report frame rate, stack headroom, brightness and power limiting from its own state. The Basic startup report reads system, storage and service status without reading driver state.
+
+[OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) listens for retained
+`WeatherChanged` events, including while inactive. [IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp)
+uses the existing simulated reading of 23 °C until the indoor sensor service in Step 31.
+The existing `indoor` and `outdoor` registry IDs still select the two views. Their shared
+[TemperatureView](../src/views/TemperatureView.cpp) handles formatting, units, unavailable data
+and drawing. It reserves one pixel at each edge and leaves at least one blank column between
+the icon and right-aligned text. Wider values that need that space use centered text, as does
+the icon-disabled layout.
 
 ## Weather and location
 

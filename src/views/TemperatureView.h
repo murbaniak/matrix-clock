@@ -1,40 +1,29 @@
 #pragma once
 
 #include "View.h"
-#include "../events/EventListener.h"
 #include "../config/TemperatureViewConfig.h"
 
-enum class TemperatureSource : uint8_t
-{
-    Indoor,
-    Outdoor
-};
-
-class TemperatureView : public View, public EventListener
+class TemperatureView : public View
 {
 public:
-    TemperatureView(
-        TemperatureSource source,
-        float initialTemperature = 0
-    );
-
     void configure(
         const TemperatureViewConfig& config
     );
-
-    void onEvent(const Event& event) override;
-
-    const char* name() const override;
 
     void render(
         Graphics& graphics,
         uint64_t nowMs
     ) override;
 
-private:
-    TemperatureSource _source;
-    float _temperatureCelsius;
-    bool _weatherAvailable = false;
+protected:
+    TemperatureView(uint32_t icon, const MatrixColor& color);
 
+    void setTemperature(float celsius);
+    void setUnavailable();
+
+private:
+    const uint32_t _icon;
+    float _temperatureCelsius = 0;
+    bool _available = false;
     TemperatureViewConfig _config{};
 };

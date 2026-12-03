@@ -7,8 +7,14 @@
 #include "../services/LocationResolver.h"
 #include "../services/OpenMeteoProvider.h"
 #include "../app/AppEvents.h"
+#include "../graphics/Font5x7.h"
+#include "../graphics/FontSymbols.h"
+#include "../views/IndoorTemperatureView.h"
+#include "../views/OutdoorTemperatureView.h"
 
 #include <StreamString.h>
+#include <algorithm>
+#include <initializer_list>
 #include <cmath>
 #include <memory>
 #include <new>
@@ -160,6 +166,100 @@ namespace
         check(!OpenMeteoProvider::parseCurrent(doc.as<JsonVariantConst>(), 1800000000, weather),
               "Reject missing weather data", passed);
     }
+
+    void checkTemperatureLayout(bool& passed)
+    {
+        const Font5x7 font;
+        const auto degree = font.getGlyph(0x00B0);
+        check(degree.width == 3 && degree.rows[0] == 0b010 &&
+              degree.rows[1] == 0b101 && degree.rows[2] == 0b010 &&
+              degree.rows[3] == 0 && degree.rows[4] == 0 &&
+              degree.rows[5] == 0 && degree.rows[6] == 0 &&
+              font.spacing() == 1, "Degree glyph and spacing", passed);
+
+        struct Case
+        {
+            const char* text;
+            float celsius;
+            int16_t textX;
+            WeatherStatus status = WeatherStatus::Valid;
+            bool fahrenheit = false;
+        };
+        constexpr Case cases[] = {
+            {"0\xC2\xB0", 0, 17},
+            {"9\xC2\xB0", 9, 17},
+            {"23\xC2\xB0", 23, 11},
+            {"99\xC2\xB0", 99, 11},
+            {"-5\xC2\xB0", -5, 13},
+            {"-15\xC2\xB0", -15, 7},
+            {"-99\xC2\xB0", -99, 7},
+            {"--\xC2\xB0", 0, 15, WeatherStatus::Unavailable},
+            {"--\xC2\xB0", 0, 15, WeatherStatus::Stale},
+            {"104\xC2\xB0", 40, 3, WeatherStatus::Valid, true},
+        };
+
+        FrameBuffer actualFrame;
+        FrameBuffer expectedFrame;
+        Graphics actual(actualFrame);
+        Graphics expected(expectedFrame);
+        actual.setFont(font);
+        expected.setFont(font);
+
+        for (const bool indoor : {true, false})
+        {
+            for (const auto& item : cases)
+            {
+                if (indoor && item.status != WeatherStatus::Valid)
+                    continue;
+
+                IndoorTemperatureView indoorView(item.celsius);
+                OutdoorTemperatureView outdoorView;
+                TemperatureView& view = indoor
+                    ? static_cast<TemperatureView&>(indoorView) : outdoorView;
+
+                TemperatureViewConfig config{};
+                config.color = MatrixColors::Green;
+                config.unit = item.fahrenheit ? TemperatureUnit::Fahrenheit : TemperatureUnit::Celsius;
+                config.showIcon = true;
+                view.configure(config);
+
+                if (!indoor)
+                {
+                    WeatherData observation;
+                    observation.temperatureCelsius = item.celsius;
+                    observation.status = WeatherStatus::Valid;
+                    outdoorView.onEvent(AppEvents::createWeatherChanged(observation));
+                    if (item.status != WeatherStatus::Valid)
+                    {
+                        observation.status = item.status;
+                        outdoorView.onEvent(AppEvents::createWeatherChanged(observation));
+                    }
+                }
+                actual.clear();
+                expected.clear();
+                view.render(actual, 0);
+                if (!item.fahrenheit)
+                {
+                    const auto icon = indoor ? FontSymbols::House : FontSymbols::Tree;
+                    expected.drawChar(1, 1, icon, config.color);
+                }
+                expected.drawText(item.textX, 1, item.text, config.color);
+                check(std::equal(actualFrame.data(), actualFrame.data() + FrameBuffer::PixelCount,
+                                 expectedFrame.data()), item.text, passed);
+            }
+        }
+
+        IndoorTemperatureView view;
+        TemperatureViewConfig config{};
+        config.showIcon = false;
+        view.configure(config);
+        actual.clear();
+        expected.clear();
+        view.render(actual, 0);
+        expected.drawText(6, 1, "23\xC2\xB0", config.color);
+        check(std::equal(actualFrame.data(), actualFrame.data() + FrameBuffer::PixelCount,
+                         expectedFrame.data()), "Icon-disabled temperature is centered", passed);
+    }
 }
 
 Diagnostics::Result runWeatherTests()
@@ -171,6 +271,7 @@ Diagnostics::Result runWeatherTests()
     bool passed = true;
     checkCoordinates(*config, *validation, passed);
     checkResponses(passed);
+    checkTemperatureLayout(passed);
     return passed ? Diagnostics::Result::Passed : Diagnostics::Result::Failed;
 }
 

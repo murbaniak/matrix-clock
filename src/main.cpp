@@ -39,7 +39,8 @@
 
 #include "views/TimeView.h"
 #include "views/DateView.h"
-#include "views/TemperatureView.h"
+#include "views/IndoorTemperatureView.h"
+#include "views/OutdoorTemperatureView.h"
 #include "views/ScrollingTextView.h"
 
 // --------------------------------------------------
@@ -121,14 +122,8 @@ DisplayController displayController(displayEngine);
 TimeView timeView;
 DateView dateView;
 
-TemperatureView indoorTemperatureView(
-    TemperatureSource::Indoor,
-    23
-);
-
-TemperatureView outdoorTemperatureView(
-    TemperatureSource::Outdoor
-);
+IndoorTemperatureView indoorTemperatureView;
+OutdoorTemperatureView outdoorTemperatureView;
 
 ScrollingTextView scrollingTextView;
 

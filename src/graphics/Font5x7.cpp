@@ -322,13 +322,13 @@ namespace
         0, 0, 0b010, 0b111, 0b010, 0, 0
     };
 
-    // Width: 4
+    // Width: 3
     constexpr uint8_t Degree[7] =
     {
-        0b0110,
-        0b1001,
-        0b1001,
-        0b0110,
+        0b010,
+        0b101,
+        0b010,
+        0,
         0,
         0,
         0
@@ -474,7 +474,7 @@ Glyph Font5x7::getGlyph(
         case '\'':   return {3, Apostrophe};
 
         // Unicode degree symbol
-        case 0x00B0: return {4, Degree};
+        case 0x00B0: return {3, Degree};
 
         // Custom pictograms
         case FontSymbols::House: return {5, House};

@@ -13,3 +13,14 @@
 1. **Step 25 — ButtonService.**
 2. **Weather and location follow-ups.** Add an OpenWeather adapter, location and candidate selection in SettingsView, runtime location and provider changes, and evaluate a local web configuration interface.
 3. **Later features.** Environmental sensing and automatic brightness, presence-driven behavior, physical controls and settings UI, and Google Calendar integration remain candidate work. Confirm order and requirements separately. Physical commissioning remains open.
+
+## Weather and indoor display backlog
+
+- Outdoor humidity view.
+- Apparent temperature view.
+- Wind speed view.
+- Weather condition view with weather icons and day/night variants.
+- Indoor humidity view after the Step 31 indoor sensor service.
+- Evaluate shared rendering for the indoor and outdoor humidity views.
+
+Use existing service events wherever possible. These views should require no additional API requests or background tasks.

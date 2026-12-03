@@ -6,6 +6,24 @@ task is **Step 25 — ButtonService**. See the [roadmap](ROADMAP.md) and
 
 ## Build evidence
 
+The temperature view separation on `main` at `914a379` keeps the renderer shared. Outdoor
+listens for `WeatherChanged`, and indoor uses the simulated 23 °C value until Step 31.
+Production and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`. Both used
+63,060 bytes of static RAM, with 1,156,302 and 1,156,462 bytes of Flash respectively.
+Wokwi Extended also compiled in the isolated build directory with `DIAGNOSTICS_LEVEL=1`,
+using 51,080 bytes of static RAM and 781,810 bytes of Flash. The framebuffer regressions
+were compiled without execution. No simulator run was made for this separation, and the
+default build directories retain Basic firmware.
+
+The temperature layout follow-up on `main` at `914a379` keeps a one-pixel border with both
+icons and centers values that need the icon's space. A source-based pixel calculation checked
+the requested examples from `0°` to `104°`, including negative and unavailable readings.
+Production Basic and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`.
+Both used 63,060 bytes of static RAM and 1,156,158 and 1,156,282 bytes of Flash respectively.
+Wokwi Extended compiled the framebuffer regression checks with `DIAGNOSTICS_LEVEL=1` in an
+isolated build directory, using 51,080 bytes of static RAM and 781,470 bytes of Flash.
+Extended was not executed. The default build directories contain Basic firmware.
+
 PlatformIO resolved Espressif32 8.0.0 and Arduino ESP32 3.3.12. Verified with
 `pio run -e esp32dev` and `pio run -e esp32dev_wokwi`. Wokwi validation used separate local
 `PLATFORMIO_BUILD_DIR` values and first prepared each filesystem with

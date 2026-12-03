@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -51,6 +51,7 @@
     }
   },
   "display": {
+    "manualViewTimeoutMs": 5000,
     "brightness": {
       "mode": "automatic",
       "manualLevel": 255,
@@ -85,22 +86,22 @@
       {
         "id": "time",
         "enabled": true,
-        "durationMs": 10000
+        "durationMs": 6000
       },
       {
         "id": "date",
         "enabled": true,
-        "durationMs": 4000
+        "durationMs": 3000
       },
       {
         "id": "indoor",
         "enabled": true,
-        "durationMs": 4000
+        "durationMs": 3000
       },
       {
         "id": "outdoor",
         "enabled": true,
-        "durationMs": 4000
+        "durationMs": 3000
       },
       {
         "id": "scrolling",

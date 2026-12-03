@@ -144,6 +144,7 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        legacy["display"].remove("manualViewTimeoutMs");
         legacy["device"].remove("location");
         legacy["services"].remove("weather");
 
@@ -171,7 +172,8 @@ namespace
               manager->getSnapshot(fixture.snapshot, revision) &&
               fixture.snapshot.schemaVersion == ConfigurationLimits::SchemaVersion &&
               std::strcmp(fixture.snapshot.device.name, "Schema One Clock") == 0 &&
-              !fixture.snapshot.device.location.resolved,
+              !fixture.snapshot.device.location.resolved &&
+              fixture.snapshot.display.manualViewTimeoutMs == 5000,
               "Migration retains the old device name and adds unresolved location");
 
         bool migratedOnRead = true;
@@ -179,7 +181,7 @@ namespace
                                       fixture.validation, &migratedOnRead) ==
                           ConfigurationStorageResult::Success && !migratedOnRead &&
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
-              "Migration persists v2 primary and retains original backup");
+              "Migration persists v3 primary and retains original backup");
 
         LocationConfig resolved = fixture.snapshot.device.location;
         std::strcpy(resolved.name, "Fixture");

@@ -1,12 +1,12 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 2 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 3 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
 | `device` | Device name and geographical location |
 | `services` | Wi-Fi, date/time, ambient light, presence, weather |
-| `display` | Brightness, presence behavior, sequence and per-view settings |
+| `display` | Brightness, presence behavior, sequence, manual view timeout and per-view settings |
 
 Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config.json) as runnable examples. [ConfigurationDefaults](../src/config/ConfigurationDefaults.cpp), [ConfigurationLimits](../src/config/ConfigurationLimits.h), [ConfigurationSerializer](../src/config/ConfigurationSerializer.cpp) and [ConfigurationValidator](../src/config/ConfigurationValidator.cpp) own defaults, constraints, JSON conversion and semantic checks. Register views before validating references to them. Keep these sources and both profiles aligned when extending the schema.
 
@@ -76,12 +76,28 @@ update interval). The request timeout is 10 seconds (allowed 1 to 30 seconds). D
 Only a unique exact postcode association in the configured country is resolved automatically.
 For ambiguous or uncovered postcodes, supply resolved coordinates manually.
 
+## Display sequence
+
+`display.manualViewTimeoutMs` is a required positive integer in milliseconds. The compiled
+default and both deployable profiles use 5000.
+
+| Entry | Automatic | SELECT short press |
+| --- | --- | --- |
+| Enabled, positive duration | Yes | Yes |
+| Enabled, zero duration | No | Yes |
+| Disabled, any duration | No | No |
+
+At least one enabled entry must have a positive duration. Entries keep their listed order
+and may repeat view IDs. Every manual selection starts a fresh one-shot timeout. When it
+expires, automatic cycling starts at the first enabled positive-duration entry.
+
 ## Schema migration
 
-Version 1 files use the original strict property and type rules before migration. Existing
-values retain the same semantic and view-reference validation. Version 2 adds unresolved
-CH 8001 and the default weather settings. A valid v1 primary or recovered backup is loaded
-in memory and saved through the existing staged transaction. A save failure is logged
+Versions 1 and 2 are read using their respective property and type rules. Both migrate to
+version 3 with a default `manualViewTimeoutMs` of 5000. Version 1 also receives unresolved
+CH 8001 and the default weather settings. Version 2 preserves its location and weather
+values. Both preserve existing sequence entries. A valid primary or recovered backup is
+loaded in memory and saved through the existing staged transaction. A save failure is logged
 separately, with the previous committed file recoverable through primary or backup.
 Unsupported versions retain their overwrite protection. Migration leaves NVS credentials
 in their separate namespace.

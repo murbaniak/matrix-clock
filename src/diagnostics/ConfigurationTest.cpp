@@ -927,13 +927,13 @@ void testDisplaySequenceValidation(ApplicationConfig& config, ValidationResult& 
 
     sequence.entries[2].durationMs = 0;
 
-    expect(
-        "Zero duration",
-        invalid(
-            "display.sequence[2].durationMs",
-            ValidationErrorCode::ValueOutOfRange
-        )
-    );
+    expect("Enabled manual-only entry", valid());
+
+    for (size_t i = 0; i < sequence.entryCount; ++i)
+        sequence.entries[i].durationMs = 0;
+
+    expect("No automatic entry",
+           invalid("display.sequence", ValidationErrorCode::ConflictingValues));
 
     // Test 8: Minimum positive duration.
 
@@ -962,20 +962,14 @@ void testDisplaySequenceValidation(ApplicationConfig& config, ValidationResult& 
 
     expect("Disabled entry", valid());
 
-    // Test 11: Invalid disabled entry.
+    // Test 11: Disabled zero-duration entry.
 
     reset();
 
     sequence.entries[1].enabled = false;
     sequence.entries[1].durationMs = 0;
 
-    expect(
-        "Invalid disabled entry",
-        invalid(
-            "display.sequence[1].durationMs",
-            ValidationErrorCode::ValueOutOfRange
-        )
-    );
+    expect("Disabled zero-duration entry", valid());
 
     // Test 12: All entries disabled.
 
@@ -1054,7 +1048,7 @@ void testDisplaySequenceValidation(ApplicationConfig& config, ValidationResult& 
     reset();
 
     sequence.entries[0].id[0] = '\0';
-    sequence.entries[1].durationMs = 0;
+    config.display.manualViewTimeoutMs = 0;
 
     expect(
         "Multiple simultaneous errors",
@@ -1066,7 +1060,7 @@ void testDisplaySequenceValidation(ApplicationConfig& config, ValidationResult& 
             ValidationErrorCode::RequiredValueMissing
         ) &&
         hasError(
-            "display.sequence[1].durationMs",
+            "display.manualViewTimeoutMs",
             ValidationErrorCode::ValueOutOfRange
         )
     );
@@ -2277,7 +2271,7 @@ void testConfigurationTransactions(
     );
 
     candidate.display.brightness.manualLevel = 220;
-    candidate.display.sequence.entries[0].durationMs = 0;
+    candidate.display.manualViewTimeoutMs = 0;
 
     expect(
         "Invalid multi-section transaction",

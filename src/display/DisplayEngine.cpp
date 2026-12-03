@@ -52,7 +52,7 @@ bool DisplayEngine::begin()
         return false;
     }
 
-    if (!_displaySequence.isValid())
+    if (_manualViewTimeoutMs == 0 || !_displaySequence.isValid())
     {
         Serial.println(
             "[DISPLAY] Invalid display sequence"
@@ -65,6 +65,7 @@ bool DisplayEngine::begin()
 
     if (!_displaySequence.findNextEnabledEntry(
             0,
+            SequenceSelection::Automatic,
             _activeSequenceIndex))
     {
         Serial.println(
@@ -318,7 +319,7 @@ bool DisplayEngine::dismissModalView()
 
     size_t firstIndex = 0;
 
-    if (!_displaySequence.findNextEnabledEntry(0, firstIndex))
+    if (!_displaySequence.findNextEnabledEntry(0, SequenceSelection::Automatic, firstIndex))
     {
         Serial.println(
             "[DISPLAY] Modal dismissal rejected: "
@@ -363,56 +364,65 @@ void DisplayEngine::updateActiveView(
         return;
     }
 
-    const DisplaySequenceEntry* current =
-        _displaySequence.getEntry(
-            _activeSequenceIndex
-        );
+    const uint64_t elapsed = nowMs - _viewStartMs;
+    size_t nextIndex = 0;
 
-    if (current == nullptr ||
-        current->view == nullptr)
+    if (_mode == DisplayMode::Manual)
     {
+        if (elapsed >= _manualViewTimeoutMs &&
+            _displaySequence.findNextEnabledEntry(0, SequenceSelection::Automatic, nextIndex))
+        {
+            _mode = DisplayMode::Sequence;
+            selectSequenceEntry(nextIndex, nowMs);
+        }
         return;
     }
 
-    const uint64_t elapsed =
-        nowMs - _viewStartMs;
-
-    if (elapsed < current->durationMs)
+    const auto* current = _displaySequence.getEntry(_activeSequenceIndex);
+    if (current != nullptr && elapsed >= current->durationMs &&
+        _displaySequence.findNextEnabledEntry(
+            _activeSequenceIndex + 1, SequenceSelection::Automatic, nextIndex) &&
+        nextIndex != _activeSequenceIndex)
     {
-        return;
+        selectSequenceEntry(nextIndex, nowMs);
     }
+}
 
-    advanceToNextView(nowMs);
+bool DisplayEngine::configureManualViewTimeout(uint32_t timeoutMs)
+{
+    if (_taskHandle != nullptr || timeoutMs == 0)
+        return false;
+
+    _manualViewTimeoutMs = timeoutMs;
+    return true;
 }
 
 void DisplayEngine::advanceToNextView()
 {
-    if (isDisplayTaskContext())
-        advanceToNextView(monotonicMs());
-}
-
-void DisplayEngine::advanceToNextView(uint64_t nowMs)
-{
-    if (isModalViewActive())
+    if (!isDisplayTaskContext() || isModalViewActive())
         return;
 
     size_t nextIndex = 0;
-
-    if (!_displaySequence.findNextEnabledEntry(
-            _activeSequenceIndex + 1,
-            nextIndex))
+    if (_displaySequence.findNextEnabledEntry(
+            _activeSequenceIndex + 1, SequenceSelection::Manual, nextIndex))
     {
-        Serial.println(
-            "[DISPLAY] No enabled sequence entries"
-        );
+        _mode = DisplayMode::Manual;
+        selectSequenceEntry(nextIndex, monotonicMs());
+    }
+}
 
+void DisplayEngine::selectSequenceEntry(size_t index, uint64_t nowMs)
+{
+    if (index == _activeSequenceIndex)
+    {
+        _viewStartMs = nowMs;
         return;
     }
 
     if (View* current = getActiveView())
         current->onExit(nowMs);
 
-    activateView(nextIndex, nowMs);
+    activateView(index, nowMs);
 }
 
 // --------------------------------------------------

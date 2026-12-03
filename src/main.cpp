@@ -430,6 +430,12 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+    if (!displayEngine.configureManualViewTimeout(config->display.manualViewTimeoutMs))
+    {
+        Serial.println("[APP] Manual view timeout configuration failed");
+        return false;
+    }
+
     if (!displayEngine.configureBrightness(config->display.brightness))
     {
         Serial.println("[APP] Brightness configuration failed");

@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -51,6 +51,7 @@
     }
   },
   "display": {
+    "manualViewTimeoutMs": 5000,
     "brightness": {
       "mode": "automatic",
       "manualLevel": 64,

@@ -24,6 +24,7 @@
 enum class DisplayMode : uint8_t
 {
     Sequence,
+    Manual,
     Modal
 };
 
@@ -61,6 +62,8 @@ public:
 
     void advanceToNextView();
 
+    bool configureManualViewTimeout(uint32_t timeoutMs);
+
     bool configureBrightness(
         const BrightnessConfig& config
     );    
@@ -82,6 +85,7 @@ private:
     size_t _activeSequenceIndex = 0;
 
     uint64_t _viewStartMs = 0;
+    uint32_t _manualViewTimeoutMs = 0;
 
     TaskHandle_t _taskHandle = nullptr;
 
@@ -115,7 +119,7 @@ private:
         uint64_t nowMs
     );
 
-    void advanceToNextView(uint64_t nowMs);
+    void selectSequenceEntry(size_t index, uint64_t nowMs);
 
     bool frameChanged() const;
 

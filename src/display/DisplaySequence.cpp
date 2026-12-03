@@ -11,8 +11,7 @@ bool DisplaySequence::addEntry(
     uint32_t durationMs,
     bool enabled)
 {
-    if (_count >= MaxEntries ||
-        durationMs == 0)
+    if (_count >= MaxEntries)
     {
         return false;
     }
@@ -48,6 +47,7 @@ const DisplaySequenceEntry* DisplaySequence::getEntry(
 
 bool DisplaySequence::findNextEnabledEntry(
     size_t startIndex,
+    SequenceSelection selection,
     size_t& resultIndex
 ) const
 {
@@ -70,7 +70,8 @@ bool DisplaySequence::findNextEnabledEntry(
 
         if (entry != nullptr &&
             entry->enabled &&
-            entry->view != nullptr)
+            entry->view != nullptr &&
+            (selection == SequenceSelection::Manual || entry->durationMs > 0))
         {
             resultIndex = index;
 
@@ -120,7 +121,8 @@ uint64_t DisplaySequence::totalDurationMs() const
 
 bool DisplaySequence::isValid() const
 {
-    return enabledCount() > 0;
+    size_t firstIndex;
+    return findNextEnabledEntry(0, SequenceSelection::Automatic, firstIndex);
 }
 
 void DisplaySequence::clear()

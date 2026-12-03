@@ -424,6 +424,8 @@ namespace
         JsonObject object,
         const DisplayConfig& config)
     {
+        object["manualViewTimeoutMs"] = config.manualViewTimeoutMs;
+
         serializeBrightness(
             object["brightness"].to<JsonObject>(),
             config.brightness
@@ -2293,6 +2295,7 @@ namespace
     // Display configuration deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeDisplay(
         JsonVariantConst value,
         const char* path,
@@ -2314,13 +2317,26 @@ namespace
             "views"
         };
 
-        if (!validateProperties(
-                object, path, properties, result))
+        constexpr const char* currentProperties[] =
+        {
+            "brightness", "presence", "sequence", "views", "manualViewTimeoutMs"
+        };
+
+        if (!(Legacy ? validateProperties(object, path, properties, result)
+                     : validateProperties(object, path, currentProperties, result)))
         {
             return false;
         }
 
         bool valid = true;
+
+        if (!Legacy)
+        {
+            valid &= readProperty(
+                object, path, "manualViewTimeoutMs",
+                config.manualViewTimeoutMs, result, readUnsigned<uint32_t>
+            );
+        }
 
         valid &= readProperty(
             object, path, "brightness",
@@ -2393,7 +2409,8 @@ namespace
             return false;
         }
 
-        if (schemaVersion != 1 && schemaVersion != ConfigurationLimits::SchemaVersion)
+        if (schemaVersion != 1 && schemaVersion != 2 &&
+            schemaVersion != ConfigurationLimits::SchemaVersion)
         {
             result.addError(
                 ValidationErrorCode::UnsupportedSchemaVersion,
@@ -2429,7 +2446,9 @@ namespace
 
         valid &= readProperty(
             object, "", "display",
-            config.display, result, deserializeDisplay
+            config.display, result,
+            schemaVersion < ConfigurationLimits::SchemaVersion
+                ? deserializeDisplay<true> : deserializeDisplay<false>
         );
 
         return valid;
@@ -2603,12 +2622,11 @@ namespace
             return false;
         }
 
-        const bool legacy = candidate->schemaVersion == 1;
+        const bool legacy = candidate->schemaVersion < ConfigurationLimits::SchemaVersion;
         if (legacy)
         {
-            // All legacy fields passed the strict v1 shape checks. The v2
-            // semantic rules for those fields are identical, and the new
-            // fields already hold the migration defaults.
+            // The decoded fields are preserved and new fields already hold
+            // their migration defaults.
             candidate->schemaVersion = ConfigurationLimits::SchemaVersion;
             if (!ConfigurationValidator::validate(*candidate, result))
                 return false;

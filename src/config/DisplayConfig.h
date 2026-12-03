@@ -7,6 +7,8 @@
 
 struct DisplayConfig
 {
+    uint32_t manualViewTimeoutMs = 5000;
+
     BrightnessConfig brightness;
 
     DisplayPresenceConfig presence;

@@ -14,6 +14,8 @@ struct DisplaySequenceEntry
     uint32_t durationMs = 0;
 };
 
+enum class SequenceSelection : uint8_t { Manual, Automatic };
+
 class DisplaySequence
 {
 public:
@@ -31,7 +33,9 @@ public:
     const DisplaySequenceEntry* getEntry(
         size_t index) const;
 
-    bool findNextEnabledEntry(size_t startIndex, size_t& resultIndex) const;
+    bool findNextEnabledEntry(
+        size_t startIndex, SequenceSelection selection, size_t& resultIndex
+    ) const;
 
     size_t count() const;
 

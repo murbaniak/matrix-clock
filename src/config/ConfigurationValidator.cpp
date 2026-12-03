@@ -591,7 +591,7 @@ void ConfigurationValidator::validateDisplaySequence(
         return;
     }
 
-    size_t enabledCount = 0;
+    size_t automaticCount = 0;
 
     for (size_t i = 0;
          i < config.entryCount;
@@ -618,32 +618,19 @@ void ConfigurationValidator::validateDisplaySequence(
             result
         );
 
-        std::snprintf(
-            path,
-            sizeof(path),
-            "display.sequence[%u].durationMs",
-            static_cast<unsigned>(i)
-        );
-
-        validatePositive(
-            entry.durationMs,
-            path,
-            result
-        );
-
-        if (entry.enabled)
+        if (entry.enabled && entry.durationMs > 0)
         {
-            ++enabledCount;
+            ++automaticCount;
         }
     }
 
-    if (enabledCount == 0)
+    if (automaticCount == 0)
     {
         result.addError(
             ValidationErrorCode::ConflictingValues,
             "display.sequence",
-            "At least one display sequence entry "
-            "must be enabled"
+            "At least one enabled display sequence entry "
+            "must have a positive duration"
         );
     }
 }
@@ -864,6 +851,8 @@ void ConfigurationValidator::validateDisplay(
     ValidationResult& result
 )
 {
+    validatePositive(config.manualViewTimeoutMs, "display.manualViewTimeoutMs", result);
+
     validateDisplayBrightness(
         config.brightness,
         result

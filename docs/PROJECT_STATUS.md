@@ -1,8 +1,33 @@
 # Project status
 
-Step 26 adds InputController on `main` at `b0fc9b5` plus the working-tree changes.
+Step 26.1 adds manual-only views on `main` at `743b8f8` plus the working-tree changes.
 The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
 See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+
+## Step 26.1 validation
+
+Production and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended passed compile-only with `pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` and the isolated
+`PLATFORMIO_BUILD_DIR=.pio/step241-extended`. The normal build directory contains Basic
+artifacts. Temporary diagnostic overrides were cleared.
+
+| Firmware | Static RAM used (327,680 bytes) | App Flash used (1,966,080 bytes) |
+| --- | ---: | ---: |
+| Production Basic | 63,084 bytes (19.3%) | 1,158,550 bytes (58.9%) |
+| Wokwi Basic | 63,084 bytes (19.3%) | 1,158,698 bytes (58.9%) |
+| Wokwi Extended | 51,104 bytes (15.6%) | 786,266 bytes (40.0%) |
+
+Host checks passed for the two deployable profiles, v1 and v2 migration, manual timeout
+validation, and automatic versus manual sequence selection. Extended regression tests
+were compiled without execution.
+
+Manual Wokwi validation remains open. In a test copy of the configuration, set one
+enabled entry's duration to zero, leave one entry disabled and retain an enabled entry
+with a positive duration. Verify automatic skip, SELECT access, wraparound and timeout
+restart after repeated taps. Check that expiry returns to the first automatic entry,
+that a sole automatic entry stays active, and that opening and closing settings restarts
+automatic cycling. Restore the normal configuration after the check.
 
 ## Step 26 validation
 
@@ -21,7 +46,7 @@ Host checks passed for disabled-entry skipping, sequence wraparound, entry durat
 and centered `SET` rendering with the 5 x 7 font. The focused sequence regression is included
 in Extended for manual execution. Simulator and hardware interaction checks remain open.
 
-### Manual Basic Wokwi checks
+### Historical Step 26 manual checks
 
 Use a Wokwi configuration with at least two enabled views and one disabled entry. In a
 fresh Basic session, tap SELECT to advance immediately. Check that disabled entries are

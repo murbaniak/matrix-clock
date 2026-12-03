@@ -19,7 +19,12 @@ These entries describe the checked-in design unless marked as planned.
 
 InputController maps gestures on the display task through the existing dispatcher. Manual and
 automatic advancement share a transition. The placeholder settings view uses the existing
-exclusive modal lifecycle, with dismissal restarting at the first enabled sequence entry.
+exclusive modal lifecycle, with dismissal restarting at the first automatic entry.
+
+Step 26.1 keeps automatic and manual eligibility in one ordered sequence. Enabled entries
+with zero duration are manual-only. Any manual selection uses the display-level one-shot
+timeout. Expiry and modal dismissal restart automatic cycling at the first enabled entry
+with a positive duration.
 
 Agreed future behavior:
 

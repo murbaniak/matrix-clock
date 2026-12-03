@@ -1071,11 +1071,63 @@ namespace
     // Schema and property validation
     // --------------------------------------------------
 
+    void testManualViewSchema(TestFixture& fixture, TestStatistics& statistics)
+    {
+        ConfigurationDefaults::apply(fixture.restored, ConfigurationProfile::Production);
+        fixture.restored.display.manualViewTimeoutMs = 7400;
+        fixture.restored.display.sequence.entries[0].durationMs = 0;
+        fixture.originalJson.clear();
+
+        bool migrated = true;
+        const auto decode = [&]()
+        {
+            return ConfigurationSerializer::deserialize(
+                reinterpret_cast<const uint8_t*>(fixture.originalJson.content().c_str()),
+                fixture.originalJson.length(), fixture.restored, fixture.validation, &migrated);
+        };
+
+        if (!ConfigurationSerializer::serialize(fixture.restored, fixture.originalJson, false))
+        {
+            check(statistics, false, "Serialize manual view configuration");
+            return;
+        }
+
+        check(statistics, decode() && !migrated &&
+              fixture.restored.display.manualViewTimeoutMs == 7400 &&
+              fixture.restored.display.sequence.entries[0].durationMs == 0,
+              "Schema 3 round-trips manual timeout and manual-only entry");
+
+        JsonDocument legacy;
+        if (deserializeJson(legacy, fixture.originalJson.content()))
+        {
+            check(statistics, false, "Prepare schema 2 fixture");
+            return;
+        }
+
+        legacy["schemaVersion"] = 2;
+        legacy["display"].remove("manualViewTimeoutMs");
+        legacy["display"]["sequence"][0]["durationMs"] = 3456;
+        legacy["device"]["location"]["postalCode"] = "8002";
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
+              migrated && fixture.restored.schemaVersion == ConfigurationLimits::SchemaVersion &&
+              fixture.restored.display.manualViewTimeoutMs == 5000 &&
+              fixture.restored.display.sequence.entries[0].durationMs == 3456 &&
+              std::strcmp(fixture.restored.device.location.postalCode, "8002") == 0,
+              "Schema 2 migration adds timeout and preserves sequence and location");
+    }
+
     void testSchemaAndProperties(
         TestFixture& fixture,
         TestStatistics& statistics)
     {
         using Code = ValidationErrorCode;
+
+        testModifiedJson(
+            fixture, statistics, "Missing manual view timeout",
+            [](JsonDocument& doc) { doc["display"].remove("manualViewTimeoutMs"); },
+            Code::MissingProperty, "display.manualViewTimeoutMs"
+        );
 
         testModifiedJson(
             fixture,
@@ -3611,6 +3663,8 @@ Diagnostics::Result ConfigurationSerializerTest::run(
         *fixture,
         statistics
     );
+
+    testManualViewSchema(*fixture, statistics);
 
     testSchemaAndProperties(
         *fixture,

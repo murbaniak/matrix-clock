@@ -27,10 +27,13 @@ typed `ButtonInput` events through the FIFO queue with no retention. The event c
 the button ID and action. A full queue drops new button events without retry.
 
 [InputController](../src/app/InputController.cpp) receives these events through the existing
-dispatcher on the display task. SELECT short press uses the same skip-and-wrap transition as
-automatic cycling and starts the new entry's configured duration. While any modal is active,
-normal sequence advancement is suspended. SELECT long press toggles the temporary settings
-modal, which displays centered `SET`. Dismissing it restarts at the first enabled entry.
+dispatcher on the display task. SELECT short press advances to the next enabled entry and
+restarts the configured one-shot manual timeout. Enabled zero-duration entries are available
+during manual navigation. Automatic cycling considers enabled positive-duration entries and
+leaves a lone automatic entry active without repeated lifecycle calls. Timeout expiry and
+modal dismissal restart automatic cycling at its first eligible entry. SELECT long press
+ends manual navigation and opens the temporary settings modal, which displays centered `SET`.
+While a modal is active, sequence advancement is suspended.
 The settings view is supplied directly as a modal and remains outside the configuration view
 registry. Other button actions are unassigned.
 

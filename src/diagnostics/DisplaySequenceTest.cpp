@@ -179,16 +179,21 @@ namespace
         DisplaySequence sequence(registry);
         size_t index = 0;
 
-        return !sequence.findNextEnabledEntry(0, index) &&
+        constexpr auto automatic = SequenceSelection::Automatic;
+        constexpr auto manual = SequenceSelection::Manual;
+        return !sequence.findNextEnabledEntry(0, manual, index) &&
                sequence.addEntry("time", 1000, false) &&
-               !sequence.findNextEnabledEntry(0, index) &&
-               sequence.addEntry("time", 2000) &&
-               sequence.addEntry("time", 3000, false) &&
+               sequence.addEntry("time", 0) &&
+               !sequence.isValid() &&
+               !sequence.findNextEnabledEntry(0, automatic, index) &&
+               sequence.findNextEnabledEntry(0, manual, index) && index == 1 &&
+               sequence.addEntry("time", 0, false) &&
                sequence.addEntry("time", 4000) &&
-               sequence.findNextEnabledEntry(2, index) && index == 3 &&
-               sequence.getEntry(index)->durationMs == 4000 &&
-               sequence.findNextEnabledEntry(4, index) && index == 1 &&
-               sequence.getEntry(index)->durationMs == 2000;
+               sequence.isValid() &&
+               sequence.findNextEnabledEntry(0, automatic, index) && index == 3 &&
+               sequence.findNextEnabledEntry(2, manual, index) && index == 3 &&
+               sequence.findNextEnabledEntry(4, automatic, index) && index == 3 &&
+               sequence.findNextEnabledEntry(4, manual, index) && index == 1;
     }
 
     bool testUnknownView()
@@ -199,20 +204,6 @@ namespace
         return !sequence.addEntry("unknown", 1000) &&
                !sequence.addEntry(nullptr, 1000) &&
                !sequence.addEntry("", 1000) &&
-               sequence.count() == 0;
-    }
-
-    bool testInvalidDuration()
-    {
-        ViewRegistry registry;
-        TestView view;
-
-        registry.registerView("time", view);
-
-        DisplaySequence sequence(registry);
-
-        return !sequence.addEntry("time", 0) &&
-               !sequence.addEntry("time", 0, false) &&
                sequence.count() == 0;
     }
 
@@ -335,16 +326,12 @@ bool DisplaySequenceTest::run()
         testAllDisabled());
 
     passed &= report(
-        "Next enabled entry and wrap",
+        "Manual and automatic eligibility",
         testNextEnabledEntry());
 
     passed &= report(
         "Unknown view",
         testUnknownView());
-
-    passed &= report(
-        "Invalid duration",
-        testInvalidDuration());
 
     passed &= report(
         "Invalid index",

@@ -1,3 +1,4 @@
+
 Import("env")
 
 from pathlib import Path
@@ -11,7 +12,6 @@ def prepare_wokwi(source, target, env):
     print("========================================")
 
     build_dir = Path(env.subst("$BUILD_DIR"))
-    project_dir = Path(env.subst("$PROJECT_DIR"))
 
     platform = env.PioPlatform()
 
@@ -61,36 +61,6 @@ def prepare_wokwi(source, target, env):
         print("[WOKWI] boot_app0.bin already available")
 
     # --------------------------------------------
-    # Prepare LittleFS image
-    # --------------------------------------------
-
-    data_dir = project_dir / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-
-    littlefs_image = build_dir / "littlefs.bin"
-
-    if not littlefs_image.is_file():
-        print("[WOKWI] Building LittleFS image")
-
-        result = env.Execute(
-            env.VerboseAction(
-                env.subst(
-                    '"$PYTHONEXE" -m platformio run '
-                    '-e $PIOENV -t buildfs'
-                ),
-                "Generating LittleFS image"
-            )
-        )
-
-        if result != 0:
-            raise RuntimeError(
-                "LittleFS image generation failed"
-            )
-
-    else:
-        print("[WOKWI] littlefs.bin already available")
-
-    # --------------------------------------------
     # Verify required Flash images
     # --------------------------------------------
 
@@ -121,11 +91,8 @@ def prepare_wokwi(source, target, env):
     print()
 
 
-# Do not execute firmware preparation recursively
-# when PlatformIO is building the filesystem.
-
 if "buildfs" not in COMMAND_LINE_TARGETS:
     env.AddPostAction(
-        "$BUILD_DIR/${PROGNAME}.bin",
+        "buildprog",
         prepare_wokwi
     )

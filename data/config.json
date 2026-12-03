@@ -1,0 +1,123 @@
+
+{
+  "schemaVersion": 1,
+  "device": {
+    "name": "Matrix Clock"
+  },
+  "services": {
+    "wifi": {
+      "enabled": false,
+      "ssid": "",
+      "channel": 0,
+      "connectionTimeoutMs": 15000,
+      "reconnectDelayMs": 5000,
+      "pollIntervalMs": 250
+    },
+    "dateTime": {
+      "timezone": "CET-1CEST,M3.5.0,M10.5.0/3",
+      "ntpServers": [
+        "ch.pool.ntp.org",
+        "pool.ntp.org",
+        "time.google.com"
+      ],
+      "syncIntervalMs": 3600000
+    },
+    "ambientLight": {
+      "enabled": true,
+      "pollIntervalMs": 500,
+      "smoothingTimeMs": 3000,
+      "unavailableTimeoutMs": 10000
+    },
+    "presence": {
+      "enabled": true,
+      "pollIntervalMs": 100,
+      "sensorAbsenceTimeoutSeconds": 5,
+      "unavailableTimeoutMs": 3000
+    }
+  },
+  "display": {
+    "brightness": {
+      "mode": "automatic",
+      "manualLevel": 64,
+      "minimumLevel": 2,
+      "maximumLevel": 255,
+      "fallbackLevel": 64,
+      "deadband": 2,
+      "transitionMs": 500,
+      "curve": [
+        { "lux": 0, "level": 2 },
+        { "lux": 5, "level": 5 },
+        { "lux": 20, "level": 15 },
+        { "lux": 100, "level": 40 },
+        { "lux": 300, "level": 80 },
+        { "lux": 1000, "level": 160 },
+        { "lux": 2000, "level": 255 }
+      ]
+    },
+    "presence": {
+      "enabled": true,
+      "dimming": {
+        "enabled": true,
+        "timeoutMs": 60000,
+        "brightnessPercent": 25
+      },
+      "switchOff": {
+        "enabled": true,
+        "timeoutMs": 300000
+      }
+    },
+    "sequence": [
+      {
+        "id": "time",
+        "enabled": true,
+        "durationMs": 10000
+      },
+      {
+        "id": "date",
+        "enabled": true,
+        "durationMs": 4000
+      },
+      {
+        "id": "indoor",
+        "enabled": true,
+        "durationMs": 4000
+      },
+      {
+        "id": "outdoor",
+        "enabled": true,
+        "durationMs": 4000
+      },
+      {
+        "id": "scrolling",
+        "enabled": true,
+        "durationMs": 7000
+      }
+    ],
+    "views": {
+      "time": {
+        "color": "#000000FF",
+        "use24HourFormat": true,
+        "blinkColon": true
+      },
+      "date": {
+        "color": "#000000FF",
+        "format": "dayMonth"
+      },
+      "indoor": {
+        "color": "#FFBD6000",
+        "unit": "celsius",
+        "showIcon": true
+      },
+      "outdoor": {
+        "color": "#59BAFF00",
+        "unit": "celsius",
+        "showIcon": true
+      },
+      "scrolling": {
+        "text": "MATRIX CLOCK",
+        "color": "#00FF0000",
+        "pixelsPerSecond": 15
+      }
+    }
+  }
+}

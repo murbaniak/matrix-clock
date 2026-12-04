@@ -1,4 +1,5 @@
 #include "ConfigurationValidator.h"
+#include "BoardConfig.h"
 #include <cstring>
 #include <cmath>
 #include <limits>
@@ -322,12 +323,31 @@ namespace
     // Individual view configurations
     // --------------------------------------------------
 
+    constexpr const char* AlignmentNames[] = {"left", "center", "right"};
+    constexpr const char* OverflowNames[] = {"clip", "scroll"};
+    constexpr const char* ScrollModeNames[] = {"once", "loop", "bounce"};
+
+    template<typename Enum, size_t N>
+    const char* presentationName(Enum value, const char* const (&names)[N])
+    {
+        const auto index = static_cast<size_t>(value);
+        return index < N ? names[index] : "";
+    }
+
     void serializeAppearance(JsonObject object, const ViewAppearanceConfig& config)
     {
         serializeColor(object, "foregroundColor", config.foregroundColor);
         object["foregroundBrightness"] = config.foregroundBrightness;
         serializeColor(object, "backgroundColor", config.backgroundColor);
         object["backgroundBrightness"] = config.backgroundBrightness;
+        const auto& presentation = config.presentation;
+        object["alignment"] = presentationName(presentation.alignment, AlignmentNames);
+        object["overflow"] = presentationName(presentation.overflow, OverflowNames);
+        object["scrollMode"] = presentationName(presentation.scrollMode, ScrollModeNames);
+        object["scrollSpeed"] = presentation.scrollSpeed;
+        object["scrollStartDelayMs"] = presentation.scrollStartDelayMs;
+        object["scrollEndDelayMs"] = presentation.scrollEndDelayMs;
+        object["scrollGapPixels"] = presentation.scrollGapPixels;
     }
 
     void serializeTimeView(
@@ -373,9 +393,6 @@ namespace
         object["text"] = config.text;
 
         serializeAppearance(object, config.appearance);
-
-        object["pixelsPerSecond"] =
-            config.pixelsPerSecond;
     }
 
     void serializeViews(
@@ -2022,12 +2039,60 @@ namespace
         return valid;
     }
 
-    template<bool Legacy, typename... Properties>
+    template<typename Enum, size_t N>
+    bool readPresentationEnum(JsonVariantConst value, const char* path, Enum& output,
+                              ValidationResult& result, const char* const (&names)[N])
+    {
+        if (!value.is<const char*>())
+        {
+            result.addError(ValidationErrorCode::InvalidType, path, "Expected a JSON string");
+            return false;
+        }
+
+        const auto text = value.as<JsonString>();
+        for (size_t i = 0; i < N; ++i)
+        {
+            if (text.size() == std::strlen(names[i]) &&
+                std::memcmp(text.c_str(), names[i], text.size()) == 0)
+            {
+                output = static_cast<Enum>(i);
+                return true;
+            }
+        }
+
+        result.addError(ValidationErrorCode::InvalidEnumValue, path, "Unsupported presentation value");
+        return false;
+    }
+
+    bool deserializePresentation(JsonObjectConst object, const char* path,
+                                 ContentPresentationConfig& config, ValidationResult& result)
+    {
+        bool valid = readProperty(object, path, "alignment", config.alignment, result,
+            [](auto value, auto field, auto& output, auto& validation)
+            { return readPresentationEnum(value, field, output, validation, AlignmentNames); });
+        valid &= readProperty(object, path, "overflow", config.overflow, result,
+            [](auto value, auto field, auto& output, auto& validation)
+            { return readPresentationEnum(value, field, output, validation, OverflowNames); });
+        valid &= readProperty(object, path, "scrollMode", config.scrollMode, result,
+            [](auto value, auto field, auto& output, auto& validation)
+            { return readPresentationEnum(value, field, output, validation, ScrollModeNames); });
+        valid &= readProperty(object, path, "scrollSpeed", config.scrollSpeed,
+                              result, readUnsigned<uint16_t>);
+        valid &= readProperty(object, path, "scrollStartDelayMs", config.scrollStartDelayMs,
+                              result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "scrollEndDelayMs", config.scrollEndDelayMs,
+                              result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "scrollGapPixels", config.scrollGapPixels,
+                              result, readUnsigned<uint16_t>);
+        return valid;
+    }
+
+    template<uint8_t Version, typename... Properties>
     bool deserializeAppearance(
         JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
         ValidationResult& result, Properties... viewProperties)
     {
-        if (Legacy)
+        if (Version < 4)
         {
             const char* properties[] = {"color", viewProperties...};
             return validateProperties(object, path, properties, result) &&
@@ -2038,7 +2103,13 @@ namespace
             "foregroundColor", "foregroundBrightness",
             "backgroundColor", "backgroundBrightness", viewProperties...
         };
-        if (!validateProperties(object, path, properties, result))
+        const char* currentProperties[] = {
+            "foregroundColor", "foregroundBrightness", "backgroundColor", "backgroundBrightness",
+            "alignment", "overflow", "scrollMode", "scrollSpeed", "scrollStartDelayMs",
+            "scrollEndDelayMs", "scrollGapPixels", viewProperties...
+        };
+        if (!(Version < 5 ? validateProperties(object, path, properties, result)
+                          : validateProperties(object, path, currentProperties, result)))
             return false;
 
         bool valid = readProperty(object, path, "foregroundColor", config.foregroundColor,
@@ -2049,6 +2120,8 @@ namespace
                               result, readColor);
         valid &= readProperty(object, path, "backgroundBrightness", config.backgroundBrightness,
                               result, readUnsigned<uint8_t>);
+        if (Version >= 5)
+            valid &= deserializePresentation(object, path, config.presentation, result);
         return valid;
     }
 
@@ -2056,7 +2129,7 @@ namespace
     // Time view deserialization
     // --------------------------------------------------
 
-    template<bool Legacy>
+    template<uint8_t Version>
     bool deserializeTimeView(
         JsonVariantConst value,
         const char* path,
@@ -2070,7 +2143,7 @@ namespace
             return false;
         }
 
-        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
+        if (!deserializeAppearance<Version>(object, path, config.appearance, result,
                                             "use24HourFormat", "blinkColon"))
         {
             return false;
@@ -2095,7 +2168,7 @@ namespace
     // Date view deserialization
     // --------------------------------------------------
 
-    template<bool Legacy>
+    template<uint8_t Version>
     bool deserializeDateView(
         JsonVariantConst value,
         const char* path,
@@ -2109,7 +2182,7 @@ namespace
             return false;
         }
 
-        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
+        if (!deserializeAppearance<Version>(object, path, config.appearance, result,
                                             "format"))
         {
             return false;
@@ -2129,7 +2202,7 @@ namespace
     // Temperature view deserialization
     // --------------------------------------------------
 
-    template<bool Legacy>
+    template<uint8_t Version>
     bool deserializeTemperatureView(
         JsonVariantConst value,
         const char* path,
@@ -2143,7 +2216,7 @@ namespace
             return false;
         }
 
-        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
+        if (!deserializeAppearance<Version>(object, path, config.appearance, result,
                                             "unit", "showIcon"))
         {
             return false;
@@ -2168,7 +2241,7 @@ namespace
     // Scrolling text view deserialization
     // --------------------------------------------------
 
-    template<bool Legacy>
+    template<uint8_t Version>
     bool deserializeScrollingTextView(
         JsonVariantConst value,
         const char* path,
@@ -2182,8 +2255,10 @@ namespace
             return false;
         }
 
-        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
-                                            "text", "pixelsPerSecond"))
+        const bool appearanceValid = Version < 5
+            ? deserializeAppearance<Version>(object, path, config.appearance, result, "text", "pixelsPerSecond")
+            : deserializeAppearance<Version>(object, path, config.appearance, result, "text");
+        if (!appearanceValid)
         {
             return false;
         }
@@ -2196,11 +2271,18 @@ namespace
             readString<sizeof(config.text)>
         );
 
-        valid &= readProperty(
-            object, path, "pixelsPerSecond",
-            config.pixelsPerSecond, result,
-            readUnsigned<uint16_t>
-        );
+        if (Version < 5)
+        {
+            auto& presentation = config.appearance.presentation;
+            presentation.alignment = ContentAlignment::Left;
+            presentation.overflow = ContentOverflow::Scroll;
+            presentation.scrollMode = ScrollMode::Loop;
+            presentation.scrollStartDelayMs = 0;
+            presentation.scrollEndDelayMs = 0;
+            presentation.scrollGapPixels = BoardConfig::MATRIX_WIDTH;
+            valid &= readProperty(object, path, "pixelsPerSecond", presentation.scrollSpeed,
+                                  result, readUnsigned<uint16_t>);
+        }
 
         return valid;
     }
@@ -2209,7 +2291,7 @@ namespace
     // Views configuration deserialization
     // --------------------------------------------------
 
-    template<bool Legacy>
+    template<uint8_t Version>
     bool deserializeViews(
         JsonVariantConst value,
         const char* path,
@@ -2242,30 +2324,30 @@ namespace
 
         valid &= readProperty(
             object, path, "time",
-            config.time, result, deserializeTimeView<Legacy>
+            config.time, result, deserializeTimeView<Version>
         );
 
         valid &= readProperty(
             object, path, "date",
-            config.date, result, deserializeDateView<Legacy>
+            config.date, result, deserializeDateView<Version>
         );
 
         valid &= readProperty(
             object, path, "indoor",
             config.indoor, result,
-            deserializeTemperatureView<Legacy>
+            deserializeTemperatureView<Version>
         );
 
         valid &= readProperty(
             object, path, "outdoor",
             config.outdoor, result,
-            deserializeTemperatureView<Legacy>
+            deserializeTemperatureView<Version>
         );
 
         valid &= readProperty(
             object, path, "scrolling",
             config.scrolling, result,
-            deserializeScrollingTextView<Legacy>
+            deserializeScrollingTextView<Version>
         );
 
         return valid;
@@ -2340,7 +2422,8 @@ namespace
         valid &= readProperty(
             object, path, "views",
             config.views, result,
-            schemaVersion < 4 ? deserializeViews<true> : deserializeViews<false>
+            schemaVersion < 4 ? deserializeViews<3> :
+            schemaVersion < 5 ? deserializeViews<4> : deserializeViews<5>
         );
 
         return valid;

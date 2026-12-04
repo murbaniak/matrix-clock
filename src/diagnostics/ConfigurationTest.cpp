@@ -1408,12 +1408,12 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.scrolling.pixelsPerSecond = 0;
+    views.scrolling.appearance.presentation.scrollSpeed = 0;
 
     expect(
         "Zero scrolling speed",
         invalid(
-            "display.views.scrolling.pixelsPerSecond",
+            "display.views.scrolling.scrollSpeed",
             ValidationErrorCode::ValueOutOfRange
         )
     );
@@ -1422,7 +1422,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.scrolling.pixelsPerSecond = 1;
+    views.scrolling.appearance.presentation.scrollSpeed = 1;
 
     expect("Minimum scrolling speed", valid());
 
@@ -1436,7 +1436,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     views.indoor.unit =
         static_cast<TemperatureUnit>(255);
 
-    views.scrolling.pixelsPerSecond = 0;
+    views.scrolling.appearance.presentation.scrollSpeed = 0;
 
     expect(
         "Multiple simultaneous errors",

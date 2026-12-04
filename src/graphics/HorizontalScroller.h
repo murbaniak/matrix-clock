@@ -1,0 +1,26 @@
+#pragma once
+
+#include "../config/ContentPresentationConfig.h"
+
+struct ContentPosition
+{
+    int32_t x;
+    int32_t repeatDistance = 0;
+};
+
+class HorizontalScroller
+{
+public:
+    void activate(uint64_t nowMs);
+    ContentPosition position(int32_t width, int16_t viewportWidth, uint64_t contentKey,
+                             const ContentPresentationConfig& config, uint64_t nowMs);
+
+private:
+    ContentPresentationConfig _config;
+    uint64_t _startMs = 0;
+    uint64_t _contentKey = 0;
+    int32_t _width = 0;
+    int16_t _viewportWidth = 0;
+    bool _initialized = false;
+    bool _activated = false;
+};

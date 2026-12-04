@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -115,6 +115,13 @@
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
         "backgroundBrightness": 0,
+        "alignment": "center",
+        "overflow": "clip",
+        "scrollMode": "bounce",
+        "scrollSpeed": 10,
+        "scrollStartDelayMs": 1000,
+        "scrollEndDelayMs": 1000,
+        "scrollGapPixels": 5,
         "use24HourFormat": true,
         "blinkColon": true
       },
@@ -123,6 +130,13 @@
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
         "backgroundBrightness": 0,
+        "alignment": "center",
+        "overflow": "clip",
+        "scrollMode": "bounce",
+        "scrollSpeed": 10,
+        "scrollStartDelayMs": 1000,
+        "scrollEndDelayMs": 1000,
+        "scrollGapPixels": 5,
         "format": "dayMonth"
       },
       "indoor": {
@@ -130,6 +144,13 @@
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
         "backgroundBrightness": 0,
+        "alignment": "center",
+        "overflow": "clip",
+        "scrollMode": "bounce",
+        "scrollSpeed": 10,
+        "scrollStartDelayMs": 1000,
+        "scrollEndDelayMs": 1000,
+        "scrollGapPixels": 5,
         "unit": "celsius",
         "showIcon": true
       },
@@ -138,6 +159,13 @@
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
         "backgroundBrightness": 0,
+        "alignment": "center",
+        "overflow": "clip",
+        "scrollMode": "bounce",
+        "scrollSpeed": 10,
+        "scrollStartDelayMs": 1000,
+        "scrollEndDelayMs": 1000,
+        "scrollGapPixels": 5,
         "unit": "celsius",
         "showIcon": true
       },
@@ -147,7 +175,13 @@
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
         "backgroundBrightness": 0,
-        "pixelsPerSecond": 15
+        "alignment": "center",
+        "overflow": "clip",
+        "scrollMode": "bounce",
+        "scrollSpeed": 10,
+        "scrollStartDelayMs": 1000,
+        "scrollEndDelayMs": 1000,
+        "scrollGapPixels": 5
       }
     }
   }

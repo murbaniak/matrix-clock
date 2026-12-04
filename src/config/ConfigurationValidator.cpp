@@ -635,11 +635,31 @@ void ConfigurationValidator::validateDisplaySequence(
     }
 }
 
+void ConfigurationValidator::validatePresentation(
+    const ContentPresentationConfig& config, const char* path, ValidationResult& result)
+{
+    if (config.alignment > ContentAlignment::Right || config.overflow > ContentOverflow::Scroll ||
+        config.scrollMode > ScrollMode::Bounce)
+    {
+        result.addError(ValidationErrorCode::InvalidEnumValue, path, "Unsupported presentation option");
+    }
+
+    char speedPath[ConfigurationLimits::MaxValidationPathLength + 1]{};
+    std::snprintf(speedPath, sizeof(speedPath), "%s.scrollSpeed", path);
+    validatePositive(config.scrollSpeed, speedPath, result);
+}
+
 void ConfigurationValidator::validateViews(
     const ViewsConfig& config,
     ValidationResult& result
 )
 {
+    validatePresentation(config.time.appearance.presentation, "display.views.time", result);
+    validatePresentation(config.date.appearance.presentation, "display.views.date", result);
+    validatePresentation(config.indoor.appearance.presentation, "display.views.indoor", result);
+    validatePresentation(config.outdoor.appearance.presentation, "display.views.outdoor", result);
+    validatePresentation(config.scrolling.appearance.presentation, "display.views.scrolling", result);
+
     // Every byte value is valid for appearance channels and brightness.
     // The JSON reader checks those bounds before narrowing.
     validateDateView(
@@ -733,11 +753,6 @@ void ConfigurationValidator::validateScrollingTextView(
         }
     }
 
-    validatePositive(
-        config.pixelsPerSecond,
-        "display.views.scrolling.pixelsPerSecond",
-        result
-    );
 }
 
 bool ConfigurationValidator::isValidUtf8(

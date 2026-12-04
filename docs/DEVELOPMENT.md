@@ -66,6 +66,14 @@ Report successful compilation, functional checks actually executed, diagnostic t
 without execution, outstanding manual validation, and known limitations separately. Include
 the manual Extended and Basic restoration commands in each implementation report.
 
+### View presentation checks
+
+Use Wokwi Basic for focused display checks. In a temporary schema 5 configuration,
+enable the scrolling sequence entry for at least 10 seconds and set its text to
+`1234.,`. Its 28-pixel width allows a one-pixel bounce on the 27-pixel display.
+Compare `clip` and `scroll` with bounce selected. Restore the normal configuration
+afterward. [Presentation properties](CONFIGURATION.md#content-presentation)
+
 ## Diagnostics
 
 | Level | Coverage |

@@ -31,15 +31,9 @@ void DateView::render(
     Graphics& graphics,
     uint64_t nowMs)
 {
-    const MatrixColor color = foregroundColor();
-
     if (!_dateTime.valid)
     {
-        graphics.drawTextCentered(
-            1,
-            "--.--",
-            color
-        );
+        drawContent(graphics, "--.--", 1, nowMs);
 
         return;
     }
@@ -67,9 +61,5 @@ void DateView::render(
     text[4] = '0' + second % 10;
     text[5] = '\0';
 
-    graphics.drawTextCentered(
-        1,
-        text,
-        color
-    );
+    drawContent(graphics, text, 1, nowMs);
 }

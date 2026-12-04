@@ -35,13 +35,15 @@ void TimeView::render(
 
     if (!_dateTime.valid)
     {
-        graphics.drawHorizontalLine(1, 4, 5, color);
-        graphics.drawHorizontalLine(7, 4, 5, color);
-        graphics.drawHorizontalLine(15, 4, 5, color);
-        graphics.drawHorizontalLine(21, 4, 5, color);
+        const int16_t x = _scroller.position(25, FrameBuffer::Width, 0,
+                                             _config.appearance.presentation, nowMs).x;
+        graphics.drawHorizontalLine(x + 0, 4, 5, color);
+        graphics.drawHorizontalLine(x + 6, 4, 5, color);
+        graphics.drawHorizontalLine(x + 14, 4, 5, color);
+        graphics.drawHorizontalLine(x + 20, 4, 5, color);
 
-        graphics.drawPixel(13, 3, color);
-        graphics.drawPixel(13, 6, color);
+        graphics.drawPixel(x + 12, 3, color);
+        graphics.drawPixel(x + 12, 6, color);
 
         return;
     }
@@ -59,29 +61,14 @@ void TimeView::render(
         }
     }
 
-    char text[6];
-
-    text[0] = '0' + hour / 10;
-    text[1] = '0' + hour % 10;
-    text[2] = ':';
-    text[3] = '0' + minute / 10;
-    text[4] = '0' + minute % 10;
-    text[5] = '\0';
-
-    graphics.drawTextCentered(
-        1,
-        text,
-        color
-    );
-
-    if (_config.blinkColon &&
-        (nowMs % 1000ULL) >= 500ULL)
-    {
-        graphics.drawVerticalLine(
-            13,
-            1,
-            7,
-            backgroundColor()
-        );
-    }
+    const char hours[] = {char('0' + hour / 10), char('0' + hour % 10), '\0'};
+    const char minutes[] = {char('0' + minute / 10), char('0' + minute % 10), '\0'};
+    const bool colonVisible = !_config.blinkColon || nowMs % 1000ULL < 500ULL;
+    const ContentRun runs[] = {
+        {hours, color},
+        {nullptr, color, ':', colonVisible},
+        {minutes, color}
+    };
+    graphics.drawContent(0, FrameBuffer::Width, 1, runs, 3, _scroller,
+                         _config.appearance.presentation, nowMs);
 }

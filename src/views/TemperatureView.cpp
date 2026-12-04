@@ -52,7 +52,10 @@ void TemperatureView::render(
     const MatrixColor color = foregroundColor();
     constexpr int16_t Margin = 1;
     const Font* font = graphics.getFont();
-    if (_config.showIcon && font)
+    const auto& presentation = _config.appearance.presentation;
+    // Keep the established split icon and value layout for centered, clipped temperatures.
+    if (_config.showIcon && font && presentation.alignment == ContentAlignment::Center &&
+        presentation.overflow == ContentOverflow::Clip)
     {
         const int32_t textX = FrameBuffer::Width - Margin - graphics.measureText(text);
         const int16_t firstTextX = Margin + font->getGlyph(_icon).width + 1;
@@ -62,7 +65,17 @@ void TemperatureView::render(
             graphics.drawText(static_cast<int16_t>(textX), Margin, text, color);
             return;
         }
+
+        const ContentRun value{text, color};
+        graphics.drawContent(Margin, FrameBuffer::Width - 2 * Margin, Margin, &value, 1,
+                             _scroller, presentation, nowMs);
+        return;
     }
 
-    graphics.drawTextCentered(Margin, text, color);
+    const ContentRun runs[] = {
+        {nullptr, color, _config.showIcon ? _icon : 0U},
+        {text, color}
+    };
+    graphics.drawContent(Margin, FrameBuffer::Width - 2 * Margin, Margin, runs, 2,
+                         _scroller, presentation, nowMs);
 }

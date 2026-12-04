@@ -30,9 +30,14 @@ Step 26.2 composes RGBW appearance and two relative brightness levels into each 
 configuration. The display task owns the full-frame background clear. The existing global
 brightness and power-limiting path applies to the rendered frame.
 
-Agreed future behavior:
+Step 26.3 shares glyph measurement, viewport clipping and a time-based horizontal scroller
+across consumers. Legacy marquee speed and spacing map to generic loop configuration
+during migration. All scrolling starts with the content's left edge visible and
+applies only when content overflows. Schema 5 uses one presentation model for all views.
 
-- PLUS/MINUS adjust manual brightness in steps of 5.
+Agreed future behavior
+
+- PLUS/MINUS adjust manual brightness by five percentage points per adjustment.
 - The automatic brightness correction factor defaults to 100%, ranges from 25% to 200%,
   and changes in steps of 10 percentage points.
 - Persist brightness changes five seconds after the last adjustment.

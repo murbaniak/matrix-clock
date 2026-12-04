@@ -51,6 +51,15 @@ color. Settings keeps its white text and black background. The driver combines g
 brightness with the existing power limit using the complete frame. Global brightness zero
 sends black pixels while rendering, event dispatch and services continue.
 
+Graphics measures and renders the same sequence of glyphs for text and independently
+colored symbols, with spacing only between glyphs. [HorizontalScroller](../src/graphics/HorizontalScroller.h) calculates a
+horizontal position from monotonic elapsed time and presentation settings. Each consumer
+owns its state, and the renderer clips to the consumer's viewport. Views reset their state
+on entry. Changes to the glyph sequence, viewport width or presentation restart timing. A
+blinking glyph keeps its place in the measured sequence. ScrollingTextView uses the
+same presentation path as other text views. Overlays can use the same graphics and
+scroller APIs independently of the view registry.
+
 [OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) listens for retained
 `WeatherChanged` events, including while inactive. [IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp)
 uses the existing simulated reading of 23 °C until the indoor sensor service in Step 31.

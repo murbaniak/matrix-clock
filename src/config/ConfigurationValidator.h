@@ -92,6 +92,9 @@ private:
         ValidationResult& result
     );    
 
+    static void validatePresentation(const ContentPresentationConfig& config, const char* path,
+                                     ValidationResult& result);
+
     static void validateViews(
         const ViewsConfig& config,
         ValidationResult& result

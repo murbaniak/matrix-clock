@@ -2032,7 +2032,7 @@ namespace
 
         fillStorageTestString(scrolling.text, 'X');
 
-        scrolling.pixelsPerSecond = UINT16_MAX;
+        scrolling.appearance.presentation.scrollSpeed = UINT16_MAX;
     }
 
     void testMaximumConfigurationPersistence(

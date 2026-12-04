@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 4 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 5 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -103,10 +103,44 @@ background pixels. Global brightness then applies to the complete frame under th
 power limit. To test an off display with a static configuration, set global brightness mode
 to `manual` and set both `minimumLevel` and `manualLevel` to 0.
 
+## Content presentation
+
+All view objects under `display.views` accept these flat properties.
+
+| Property | Valid values | Default |
+| --- | --- | --- |
+| `alignment` | `left`, `center`, `right` | `center` |
+| `overflow` | `clip`, `scroll` | `clip` |
+| `scrollMode` | `once`, `loop`, `bounce` | `bounce` |
+| `scrollSpeed` | 1 to 65,535 pixels per second | 10 |
+| `scrollStartDelayMs` | 0 to 4,294,967,295 ms | 1000 |
+| `scrollEndDelayMs` | 0 to 4,294,967,295 ms | 1000 |
+| `scrollGapPixels` | 0 to 65,535 pixels | 5 |
+
+Content that fits uses alignment and stays still. Oversized clipped content also uses
+alignment. Oversized scrolling content starts at its left edge. Once stops when the
+right edge becomes visible. Bounce pauses at both ends. Loop uses the gap between
+repetitions and applies the start delay only at activation or reset. View durations
+and display sequence behavior remain unchanged.
+
+Centered, clipped temperature views use their established split icon and right-aligned
+value layout. A different alignment or scroll overflow presents the icon and value as
+one measured run inside the one-pixel margins.
+
+The scrolling text view uses these same settings. Schema 5 uses `scrollSpeed` and
+rejects `pixelsPerSecond`. The `legacyMarquee` runtime flag was removed. Compatibility
+with older scrolling configurations is handled during schema migration.
+
 ## Schema migration
 
-Versions 1 through 3 use their respective property and type rules and migrate to version 4.
-Each legacy view's `color` becomes `foregroundColor`, with foreground brightness 255 and
+Versions 1 through 4 use their respective property and type rules and migrate to version 5.
+Migration adds the presentation defaults, centered alignment and clipping. For the
+scrolling text view it maps legacy `pixelsPerSecond` to `scrollSpeed` and selects left
+alignment, scroll overflow, loop mode, zero delays, and a display-width gap. This keeps
+the speed and spacing of the former marquee. With generic presentation, oversized
+text starts at its left edge and text that fits stays static. Version 4 appearance
+values are preserved. For versions 1 through 3,
+each view's `color` becomes `foregroundColor`, with foreground brightness 255 and
 a black background at brightness 0. Versions 1 and 2 receive a 5000 ms manual view timeout.
 Version 1 also receives unresolved CH 8001 and default weather settings. Existing timeout,
 location, weather and sequence values are preserved where present. A valid primary or recovered backup is

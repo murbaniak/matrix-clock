@@ -297,33 +297,66 @@ int32_t Graphics::measureText(
     const char* text
 ) const
 {
-    if (!_font || !text || !*text)
-    {
+    const ContentRun run{text, MatrixColors::Black};
+    return measureContent(&run, 1);
+}
+
+int32_t Graphics::layoutContent(const ContentRun* runs, size_t count, uint64_t* key,
+                                int32_t x, int16_t y,
+                                int16_t left, int16_t right) const
+{
+    if (!_font)
         return 0;
-    }
 
     int32_t width = 0;
     bool first = true;
-
-    while (*text)
+    for (size_t i = 0; i < count; ++i)
     {
-        const uint32_t codepoint =
-            decodeUtf8(text);
-
-        const Glyph glyph =
-            _font->getGlyph(codepoint);
-
-        if (!first)
+        const auto& run = runs[i];
+        const char* text = run.text;
+        uint32_t symbol = run.symbol;
+        while (symbol || (text && *text))
         {
-            width += _font->spacing();
+            const uint32_t codepoint = symbol ? symbol : decodeUtf8(text);
+            symbol = 0;
+            const Glyph glyph = _font->getGlyph(codepoint);
+            if (!first)
+                width += _font->spacing();
+            first = false;
+            if (key)
+                *key = (*key ^ codepoint) * 1099511628211ULL;
+            if (left < right && run.visible && x + width < right && x + width + glyph.width > left)
+                drawClippedChar(x + width, y, codepoint, run.color, nullptr, left, right);
+            width += glyph.width;
         }
-
-        width += glyph.width;
-
-        first = false;
     }
-
     return width;
+}
+
+int32_t Graphics::measureContent(const ContentRun* runs, size_t count) const
+{
+    return layoutContent(runs, count, nullptr);
+}
+
+void Graphics::drawContent(int16_t left, int16_t width, int16_t y, const ContentRun* runs,
+                           size_t count, HorizontalScroller& scroller,
+                           const ContentPresentationConfig& config, uint64_t nowMs)
+{
+    if (width <= 0)
+        return;
+
+    const int16_t clipLeft = std::max<int16_t>(0, left);
+    const int16_t clipRight = std::min<int32_t>(FrameBuffer::Width, static_cast<int32_t>(left) + width);
+    uint64_t key = 14695981039346656037ULL ^ reinterpret_cast<uintptr_t>(_font);
+    const int32_t contentWidth = layoutContent(runs, count, &key);
+    const auto position = scroller.position(contentWidth, width, key, config, nowMs);
+    if (clipLeft >= clipRight || contentWidth <= 0)
+        return;
+
+    const int32_t x = static_cast<int32_t>(left) + position.x;
+    layoutContent(runs, count, nullptr, x, y, clipLeft, clipRight);
+    if (position.repeatDistance && x + position.repeatDistance < clipRight)
+        layoutContent(runs, count, nullptr, x + position.repeatDistance, y, clipLeft, clipRight);
 }
 
 // --------------------------------------------------
@@ -337,6 +370,13 @@ int16_t Graphics::drawChar(
     const MatrixColor& color,
     const MatrixColor* background
 )
+{
+    return drawClippedChar(x, y, codepoint, color, background, 0, FrameBuffer::Width);
+}
+
+int16_t Graphics::drawClippedChar(
+    int32_t x, int16_t y, uint32_t codepoint, const MatrixColor& color,
+    const MatrixColor* background, int16_t left, int16_t right) const
 {
     if (!_font)
     {
@@ -367,7 +407,7 @@ int16_t Graphics::drawChar(
             const int32_t px =
                 static_cast<int32_t>(x) + col;
 
-            if (px < 0 || px >= FrameBuffer::Width)
+            if (px < left || px >= right)
             {
                 continue;
             }
@@ -377,11 +417,11 @@ int16_t Graphics::drawChar(
 
             if (bits & mask)
             {
-                drawPixel(px, py, color);
+                _frameBuffer.setPixel(px, py, color);
             }
             else if (background)
             {
-                drawPixel(px, py, *background);
+                _frameBuffer.setPixel(px, py, *background);
             }
         }
     }

@@ -542,7 +542,7 @@ namespace
         views.scrolling.appearance.foregroundColor =
             MatrixColor(170, 180, 190, 200);
 
-        views.scrolling.pixelsPerSecond = 25;
+        views.scrolling.appearance.presentation.scrollSpeed = 25;
     }
 
 
@@ -674,7 +674,7 @@ namespace
             'X'
         );
 
-        views.scrolling.pixelsPerSecond =
+        views.scrolling.appearance.presentation.scrollSpeed =
             std::numeric_limits<uint16_t>::max();
     }
 
@@ -1080,6 +1080,8 @@ namespace
         appearance.foregroundBrightness = 130;
         appearance.backgroundColor = MatrixColors::Red;
         appearance.backgroundBrightness = 60;
+        appearance.presentation = {ContentAlignment::Right, ContentOverflow::Scroll,
+                                   ScrollMode::Once, 13, 1400, 800, 9};
         fixture.restored.display.sequence.entries[0].durationMs = 0;
         fixture.originalJson.clear();
 
@@ -1100,11 +1102,14 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 4 round-trips manual timeout and manual-only entry");
+              "Schema 5 round-trips manual timeout and manual-only entry");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 4 round-trips foreground and background appearance");
+              "Schema 5 round-trips foreground and background appearance");
+        check(statistics, appearance.presentation == ContentPresentationConfig{
+                    ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
+              "Schema 5 round-trips presentation");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1112,6 +1117,25 @@ namespace
             check(statistics, false, "Prepare schema 2 fixture");
             return;
         }
+
+        legacy["schemaVersion"] = 4;
+        legacy["display"]["views"]["scrolling"]["pixelsPerSecond"] = 23;
+        for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
+        {
+            JsonObject view = pair.value().as<JsonObject>();
+            for (const char* property : {"alignment", "overflow", "scrollMode", "scrollSpeed",
+                                         "scrollStartDelayMs", "scrollEndDelayMs", "scrollGapPixels"})
+                view.remove(property);
+        }
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
+              migrated && appearance.presentation == ContentPresentationConfig{} &&
+              appearance.backgroundBrightness == 60 &&
+              fixture.restored.display.views.scrolling.appearance.presentation == ContentPresentationConfig{
+                  ContentAlignment::Left, ContentOverflow::Scroll, ScrollMode::Loop,
+                  23, 0, 0, BoardConfig::MATRIX_WIDTH} &&
+              fixture.restored.display.manualViewTimeoutMs == 7400,
+              "Schema 4 migration defaults presentation and preserves appearance and scrolling speed");
 
         legacy["schemaVersion"] = 3;
         for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
@@ -1149,6 +1173,23 @@ namespace
         TestStatistics& statistics)
     {
         using Code = ValidationErrorCode;
+
+        testModifiedJson(
+            fixture, statistics, "Legacy scrolling speed rejected in schema 5",
+            [](JsonDocument& doc) { doc["display"]["views"]["scrolling"]["pixelsPerSecond"] = 23; },
+            Code::UnknownProperty, "display.views.scrolling.pixelsPerSecond"
+        );
+
+        testModifiedJson(
+            fixture, statistics, "Unsupported alignment",
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["alignment"] = "middle"; },
+            Code::InvalidEnumValue, "display.views.time.alignment"
+        );
+        testModifiedJson(
+            fixture, statistics, "Scroll speed overflow",
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["scrollSpeed"] = 65536; },
+            Code::ValueOutOfRange, "display.views.time.scrollSpeed"
+        );
 
         testModifiedJson(
             fixture, statistics, "Foreground brightness overflow",
@@ -1449,10 +1490,10 @@ namespace
             [](JsonDocument& doc)
             {
                 doc["display"]["views"]["scrolling"]
-                ["pixelsPerSecond"] = 65536;
+                ["scrollSpeed"] = 65536;
             },
             Code::ValueOutOfRange,
-            "display.views.scrolling.pixelsPerSecond"
+            "display.views.scrolling.scrollSpeed"
         );
 
         testModifiedJson(
@@ -2208,7 +2249,7 @@ namespace
                 config.display.views.scrolling.text,
                 "TEST \"CLOCK\" \\ 23\xC2\xB0"
             ) == 0 &&
-            config.display.views.scrolling.pixelsPerSecond == 25 &&
+            config.display.views.scrolling.appearance.presentation.scrollSpeed == 25 &&
             config.display.views.scrolling.appearance.foregroundColor ==
                 MatrixColor(170, 180, 190, 200),
             "Scrolling text settings restored"

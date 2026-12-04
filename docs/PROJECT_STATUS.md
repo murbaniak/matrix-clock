@@ -1,9 +1,49 @@
 # Project status
 
-Step 26.2 view appearance configuration is complete. Verification used `main` at
-`f1c25eb` plus the Step 26.2 changes.
+Step 26.3 is complete. Verification used `main` at `0e71758` plus the Step 26.3
+changes. Step 26.4 is next.
 The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
 See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+
+## Step 26.3 validation
+
+Production and Wokwi Basic passed for `esp32dev` and `esp32dev_wokwi` using
+`pio run -e esp32dev -e esp32dev_wokwi`. Wokwi Extended compiled with `pio run -e esp32dev_wokwi`
+using `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` and an isolated
+`PLATFORMIO_BUILD_DIR=.pio/step241-extended`. Extended and Full diagnostics were
+not executed. Basic remains in the normal build directory and overrides are unset.
+
+| Firmware | Static RAM used and change from Step 26.2 | App Flash used and change from Step 26.2 |
+| --- | ---: | ---: |
+| Production Basic | 63,692 B (19.4%, +552 B) | 1,165,462 B (59.3%, +5,120 B) |
+| Wokwi Basic | 63,692 B (19.4%, +552 B) | 1,165,626 B (59.3%, +5,124 B) |
+| Wokwi Extended | 51,696 B (15.8%, +536 B) | 807,194 B (41.1%, +12,852 B) |
+
+Host checks passed for deterministic alignment and scrolling, one-pixel overflow,
+delays, speed, loop gap, timer rollover, content and configuration resets, viewport
+clipping and composite glyph measurement. Following manual feedback, the scrolling view
+now uses the common presentation path, and legacy speed is handled during schema migration.
+The view regression covers oversized right-aligned clip with bounce selected, generic
+bounce and reactivation, and static text that fits. The host verified that schema 5
+honors explicit scrolling presentation, rejects the obsolete speed property, and
+migrates scrolling configurations from schemas 1 through 4. The user confirmed
+successful manual Wokwi validation, including the ScrollingTextView correction.
+
+### Manual Basic Wokwi checks
+
+Use a temporary copy of the Wokwi configuration. Enable the scrolling sequence entry
+and give it at least 10000 ms. In `display.views.scrolling`, set `text` to `1234.,`
+and `scrollMode` to `bounce`. This text is 28 pixels wide on the 27-pixel matrix.
+With `overflow: "clip"` it should stay static at the configured alignment. Change
+overflow to `scroll` and rebuild. With the default speed and delays it should hold
+the left edge for one second, move one pixel, hold for one second, then return.
+Use a longer string for easier observation of the moving phases.
+
+Use a short string to check that left, center and right alignments stay still even with
+scroll overflow. Use a longer string to check clipping and the once and loop modes.
+Leave and return to the view to confirm the start delay resets. Restore the deployable
+configuration and rebuild Basic after testing. Close and reopen the simulator tab after
+each rebuild.
 
 ## Step 26.2 validation
 

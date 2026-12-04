@@ -12,12 +12,14 @@
 - Step 26 added SELECT navigation and a temporary settings modal.
 - Step 26.1 added manual-only entries, the manual timeout and schema 3 migration.
 - Step 26.2 added configurable view colors and relative brightness with schema 4 migration.
+- Step 26.3 completed generic content alignment and automatic scrolling with schema 5 migration and manual Wokwi validation.
 
 ## Next work
 
-1. **Brightness and presence controls.** Implement the [agreed input behavior](DECISIONS.md#step-26-input-decisions) in the relevant future increments. Actual settings controls remain deferred.
-2. **Weather and location follow-ups.** Add an OpenWeather adapter, location and candidate selection in SettingsView, runtime location and provider changes, and evaluate a local web configuration interface.
-3. **Later features.** Environmental sensing and automatic brightness, presence-driven behavior, physical controls and settings UI, and Google Calendar integration remain candidate work. Confirm order and requirements separately. Physical commissioning remains open.
+1. **Step 26.4** adds manual brightness adjustment in five-percentage-point steps, a visual feedback overlay, and deferred persistence. Automatic brightness correction uses ten-percentage-point steps when implemented. See the [input decisions](DECISIONS.md#step-26-input-decisions).
+2. **Subsequent increments** complete the settings menu.
+3. **After the settings menu is functional**, integrate ambient light and presence sensing.
+4. **Other backlog work** includes an OpenWeather adapter, runtime location and provider selection, evaluation of a local web configuration interface, and Google Calendar integration. Physical commissioning remains open.
 
 ## Weather and indoor display backlog
 

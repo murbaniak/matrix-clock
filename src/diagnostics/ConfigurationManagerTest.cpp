@@ -144,6 +144,7 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        legacy["display"]["views"]["scrolling"]["pixelsPerSecond"] = 15;
         for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
         {
             JsonObject view = pair.value().as<JsonObject>();
@@ -152,6 +153,9 @@ namespace
             view.remove("foregroundBrightness");
             view.remove("backgroundColor");
             view.remove("backgroundBrightness");
+            for (const char* property : {"alignment", "overflow", "scrollMode", "scrollSpeed",
+                                         "scrollStartDelayMs", "scrollEndDelayMs", "scrollGapPixels"})
+                view.remove(property);
         }
         legacy["display"].remove("manualViewTimeoutMs");
         legacy["device"].remove("location");
@@ -190,7 +194,7 @@ namespace
                                       fixture.validation, &migratedOnRead) ==
                           ConfigurationStorageResult::Success && !migratedOnRead &&
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
-              "Migration persists v4 primary and retains original backup");
+              "Migration persists v5 primary and retains original backup");
 
         LocationConfig resolved = fixture.snapshot.device.location;
         std::strcpy(resolved.name, "Fixture");

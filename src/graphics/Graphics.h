@@ -1,10 +1,20 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "FrameBuffer.h"
 #include "MatrixColor.h"
 #include "Font.h"
+#include "HorizontalScroller.h"
+
+struct ContentRun
+{
+    const char* text;
+    MatrixColor color;
+    uint32_t symbol = 0;
+    bool visible = true;
+};
 
 class Graphics
 {
@@ -75,6 +85,12 @@ public:
     // --------------------------------------------------
 
     int32_t measureText(const char* text) const;
+    int32_t measureContent(const ContentRun* runs, size_t count) const;
+
+    void drawContent(int16_t left, int16_t width, int16_t y, const ContentRun* runs,
+                     size_t count, HorizontalScroller& scroller,
+                     const ContentPresentationConfig& config, uint64_t nowMs);
+
 
     // --------------------------------------------------
     // Character rendering
@@ -119,6 +135,12 @@ private:
     FrameBuffer& _frameBuffer;
 
     const Font* _font = nullptr;
+
+    int16_t drawClippedChar(int32_t x, int16_t y, uint32_t codepoint, const MatrixColor& color,
+                            const MatrixColor* background, int16_t left, int16_t right) const;
+    int32_t layoutContent(const ContentRun* runs, size_t count, uint64_t* key,
+                          int32_t x = 0, int16_t y = 0,
+                          int16_t left = 0, int16_t right = 0) const;
 
     static uint32_t decodeUtf8(
         const char*& text

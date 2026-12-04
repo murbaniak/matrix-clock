@@ -22,6 +22,7 @@ public:
 
     virtual void onEnter(uint64_t nowMs)
     {
+        _scroller.activate(nowMs);
     }
 
     virtual void onExit(uint64_t nowMs)
@@ -34,7 +35,17 @@ public:
     ) = 0;
 
 protected:
+    HorizontalScroller _scroller;
+
     virtual const ViewAppearanceConfig* appearance() const { return nullptr; }
+
+    void drawContent(Graphics& graphics, const char* text, int16_t y, uint64_t nowMs)
+    {
+        const ContentRun run{ text, foregroundColor() };
+        const auto* config = appearance();
+        graphics.drawContent(0, FrameBuffer::Width, y, &run, 1, _scroller,
+                             config ? config->presentation : ContentPresentationConfig{}, nowMs);
+    }
 
     MatrixColor foregroundColor() const
     {

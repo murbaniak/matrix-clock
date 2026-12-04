@@ -14,8 +14,6 @@ public:
 
     const char* name() const override;
 
-    void onEnter(uint64_t nowMs) override;
-
     void render(
         Graphics& graphics,
         uint64_t nowMs
@@ -27,6 +25,5 @@ protected:
 private:
     ScrollingTextViewConfig _config{};
 
-    uint64_t _startMs = 0;
 };
 

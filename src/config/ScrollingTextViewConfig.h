@@ -11,6 +11,4 @@ struct ScrollingTextViewConfig
     ] = "MATRIX CLOCK";
 
     ViewAppearanceConfig appearance{MatrixColors::Green};
-
-    uint16_t pixelsPerSecond = 15;
 };

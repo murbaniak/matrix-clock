@@ -12,6 +12,7 @@
 #include <new>
 
 #include "ConfigurationSerializer.h"
+#include "ConfigurationColor.h"
 #include "ValidationResult.h"
 
 namespace
@@ -25,18 +26,8 @@ namespace
         const char* key,
         const MatrixColor& color)
     {
-        char buffer[10];
-
-        snprintf(
-            buffer,
-            sizeof(buffer),
-            "#%02X%02X%02X%02X",
-            static_cast<unsigned>(color.r),
-            static_cast<unsigned>(color.g),
-            static_cast<unsigned>(color.b),
-            static_cast<unsigned>(color.w)
-        );
-
+        ConfigurationColor::Text buffer;
+        ConfigurationColor::format(color, buffer);
         object[key] = buffer;
     }
 
@@ -892,88 +883,21 @@ namespace
     // RGBW color reader
     // --------------------------------------------------
 
-    int decodeHexDigit(char value)
-    {
-        if (value >= '0' && value <= '9')
-        {
-            return value - '0';
-        }
-
-        if (value >= 'A' && value <= 'F')
-        {
-            return value - 'A' + 10;
-        }
-
-        if (value >= 'a' && value <= 'f')
-        {
-            return value - 'a' + 10;
-        }
-
-        return -1;
-    }
-
     bool readColor(
         JsonVariantConst value,
         const char* path,
         MatrixColor& output,
         ValidationResult& result)
     {
-        char text[10];
-
-        if (!readString(
-                value,
-                path,
-                text,
-                result))
-        {
+        ConfigurationColor::Text text;
+        if (!readString(value, path, text, result))
             return false;
-        }
+        if (ConfigurationColor::parse(text, output))
+            return true;
 
-        if (strlen(text) != 9 || text[0] != '#')
-        {
-            result.addError(
-                ValidationErrorCode::InvalidValue,
-                path,
-                "Expected color format #RRGGBBWW"
-            );
-
-            return false;
-        }
-
-        uint8_t channels[4]{};
-
-        for (size_t i = 0; i < 4; ++i)
-        {
-            const int high =
-                decodeHexDigit(text[1 + i * 2]);
-
-            const int low =
-                decodeHexDigit(text[2 + i * 2]);
-
-            if (high < 0 || low < 0)
-            {
-                result.addError(
-                    ValidationErrorCode::InvalidValue,
-                    path,
-                    "Invalid hexadecimal color digit"
-                );
-
-                return false;
-            }
-
-            channels[i] = static_cast<uint8_t>(
-                (high << 4) | low
-            );
-        }
-
-        output = MatrixColor(
-            channels[0],
-            channels[1],
-            channels[2],
-            channels[3]
-        );
-
-        return true;
+        result.addError(ValidationErrorCode::InvalidValue, path,
+                        "Expected a named color or #RRGGBBWW");
+        return false;
     }
 
     // --------------------------------------------------

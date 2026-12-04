@@ -4,6 +4,7 @@
 #if DIAGNOSTICS_LEVEL >= 1
 
 #include "ConfigurationSerializerTest.h"
+#include "ConfigurationColorTest.h"
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -2535,6 +2536,68 @@ namespace
     // Case-insensitive hexadecimal colors
     // --------------------------------------------------
 
+    void testNamedColors(TestFixture& fixture, const ViewRegistry& registry, TestStatistics& statistics)
+    {
+        check(statistics, ConfigurationColorTest::run(), "Named RGBW palette and formatting");
+        testModifiedJson(fixture, statistics, "Unknown color name",
+            [](JsonDocument& doc)
+            {
+                doc["display"]["views"]["time"]["foregroundColor"] = "ultrared";
+            },
+            ValidationErrorCode::InvalidValue, "display.views.time.foregroundColor");
+
+        for (auto profile : {ConfigurationProfile::Production, ConfigurationProfile::Wokwi})
+        {
+            ConfigurationDefaults::apply(fixture.restored, profile);
+            fixture.originalJson.clear();
+            if (!ConfigurationSerializer::serialize(fixture.restored, fixture.originalJson, false))
+            {
+                check(statistics, false, "Serialize compiled factory colors");
+                continue;
+            }
+            fixture.restoredJson.clear();
+            check(statistics,
+                  ConfigurationSerializer::deserialize(fixture.originalJson, fixture.restored, fixture.validation) &&
+                  ConfigurationValidator::validate(fixture.restored, registry, fixture.validation) &&
+                  ConfigurationSerializer::serialize(fixture.restored, fixture.restoredJson, false) &&
+                  fixture.originalJson.content() == fixture.restoredJson.content(),
+                  "Factory colors survive the named and hexadecimal round-trip");
+        }
+
+        if (!prepareModifiedJson(fixture, [](JsonDocument& doc)
+            {
+                doc["display"]["views"]["time"]["foregroundColor"] = "RGBWhite";
+                doc["display"]["views"]["date"]["backgroundColor"] = "#ABCDEF12";
+                doc["display"]["settingsMenu"]["appearance"]["backgroundColor"] = "AqUa";
+                doc["display"]["settingsMenu"]["editingForegroundColor"] = "FuChSiA";
+                doc["display"]["brightnessOverlay"]["foregroundColor"] = "WhItE";
+            }))
+        {
+            check(statistics, false, "Prepare mixed named and hexadecimal JSON");
+            return;
+        }
+        const bool accepted = ConfigurationSerializer::deserialize(
+            fixture.originalJson, fixture.restored, fixture.validation);
+        check(statistics, accepted &&
+              fixture.restored.display.views.time.appearance.foregroundColor == MatrixColors::RGBWhite &&
+              fixture.restored.display.views.date.appearance.backgroundColor == MatrixColor(0xAB, 0xCD, 0xEF, 0x12) &&
+              fixture.restored.display.settingsMenu.appearance.backgroundColor == MatrixColors::Cyan &&
+              fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Magenta &&
+              fixture.restored.display.brightnessOverlay.appearance.foregroundColor == MatrixColors::White,
+              "Mixed JSON uses the same color parser across views, menu and overlay");
+        if (!accepted)
+            return;
+
+        fixture.originalJson.clear();
+        JsonDocument canonical;
+        check(statistics, ConfigurationSerializer::serialize(fixture.restored, fixture.originalJson, false) &&
+              !deserializeJson(canonical, fixture.originalJson.content()) &&
+              canonical["display"]["settingsMenu"]["appearance"]["backgroundColor"] == "cyan" &&
+              canonical["display"]["settingsMenu"]["editingForegroundColor"] == "magenta" &&
+              canonical["display"]["views"]["date"]["backgroundColor"] == "#ABCDEF12",
+              "JSON emits canonical names and uppercase unnamed colors");
+    }
+
     void testColorCase(
         TestFixture& fixture,
         const ViewRegistry& registry,
@@ -3852,6 +3915,8 @@ Diagnostics::Result ConfigurationSerializerTest::run(
         *fixture,
         statistics
     );
+
+    testNamedColors(*fixture, registry, statistics);
 
 #if DIAGNOSTICS_LEVEL >= 2
     testTypesAndNumbers(

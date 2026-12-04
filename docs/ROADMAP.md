@@ -28,11 +28,13 @@
 - Step 27.4 completed the engineering review, corrections, host validation and partial
   Wokwi Basic baseline for the current development stage. [Engineering review](STEP_27_4_REVIEW.md)
 
+- Step 27.5 added named RGBW colours to schema 9 configuration. All eight manual
+  acceptance tests passed, completing the Step 27 milestone.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 27.5 | Named colors in JSON configuration |
 | 28 | BH1750 ambient light sensor |
 | 29 | Automatic brightness calculation |
 | 30 | Presence detection |

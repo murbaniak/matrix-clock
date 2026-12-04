@@ -122,7 +122,7 @@ with scrolling on demand. Keep the other required view properties alongside `mod
 ## View appearance
 
 Each object under `display.views` defines flat `foregroundColor`, `foregroundBrightness`,
-`backgroundColor` and `backgroundBrightness` properties. Colors use `#RRGGBBWW`.
+`backgroundColor` and `backgroundBrightness` properties. Colors accept names or `#RRGGBBWW`.
 Brightness values are integers from 0 through 255. The defaults are the view's original
 foreground color at 255 and black background at 0.
 
@@ -130,6 +130,44 @@ The renderer scales foreground and background independently. Foreground pixels r
 background pixels. Global brightness then applies to the complete frame under the existing
 power limit. To test an off display with a static configuration, set global brightness mode
 to `automatic` and set both `minimumLevel` and `fallbackLevel` to 0.
+
+## JSON colour values
+
+Every JSON colour field accepts a case-insensitive palette name or the existing
+eight-digit `#RRGGBBWW` string, including view and overlay foregrounds and
+backgrounds and the settings menu editing colour. Hexadecimal digits may use
+either case. Brightness remains a separate setting.
+
+| Name | RGBW | Name | RGBW | Name | RGBW |
+| --- | --- | --- | --- | --- | --- |
+| black | `#00000000` | silver | `#C0C0C000` | gray | `#80808000` |
+| white | `#000000FF` | maroon | `#80000000` | red | `#FF000000` |
+| purple | `#80008000` | fuchsia | `#FF00FF00` | green | `#00800000` |
+| lime | `#00FF0000` | olive | `#80800000` | yellow | `#FFFF0000` |
+| navy | `#00008000` | blue | `#0000FF00` | teal | `#00808000` |
+| aqua | `#00FFFF00` | orange | `#FFA50000` | amber | `#FFBF0000` |
+| cyan | `#00FFFF00` | magenta | `#FF00FF00` | rgbwhite | `#FFFFFF00` |
+
+For example, the following fields mix an exact palette entry and a custom RGBW
+value within one view. The shipped Production and Wokwi profiles use names for
+exact matches and retain the custom indoor and outdoor foregrounds as hex.
+
+```json
+{
+  "foregroundColor": "#FFBD6000",
+  "backgroundColor": "black"
+}
+```
+
+`white` sets the dedicated white channel. `rgbwhite` sets all three RGB channels.
+Wokwi's RGB-only conversion continues adding the white component to each RGB channel
+with saturation. Serialization uses lowercase names for exact matches and emits
+canonical `cyan` and `magenta` for the `aqua` and `fuchsia` aliases. Other values
+serialize as uppercase hexadecimal with all channels preserved.
+
+Schema 9 continues to accept existing hexadecimal files. On a save, exact matches
+are written by name. Earlier firmware that supports only hexadecimal requires a
+hexadecimal-only configuration when downgrading.
 
 ## Content presentation
 
@@ -183,7 +221,7 @@ brightness and power limiting.
 presentation properties as the views. Defaults are cyan (`#00FFFF00`) at brightness
 255 on black at 0, centered alignment, scroll overflow, bounce mode, 10 pixels per
 second, 500 ms start and end delays, and a five-pixel loop gap.
-Hex RGBW colors are supported. Named colors are planned for Step 27.5. Menu navigation
+The menu uses the shared JSON colour syntax. Menu navigation
 and Exit leave configuration values unchanged. The optional sibling
 `editingForegroundColor` defaults to amber (`#FFBF0000`) for edits and confirmations.
 Schema 7 configurations written before the editing color was added use the default.

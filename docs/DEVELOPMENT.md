@@ -160,6 +160,20 @@ See the [Step 27.4 review](STEP_27_4_REVIEW.md#focused-follow-up-validation) for
 handoff by confirming an unrelated menu edit during an unresolved lookup, then
 check for the location persistence message and verify the edited setting is retained.
 
+### Named colour checks
+
+All eight Step 27.5 manual acceptance tests passed. Use these focused checks
+when changing colour parsing or serialization.
+
+Use the normal Wokwi Basic build with the named values in the deployable profile.
+Start a fresh simulator tab and verify the existing view, overlay and menu colours.
+In a disposable JSON copy, use mixed-case `AqUa` for one colour field and keep an
+unnamed hexadecimal colour in another. Rebuild the Wokwi filesystem image and
+check startup. After a configuration save, inspect the disposable file for
+canonical `cyan` and the unchanged hexadecimal value. Test `white` and `rgbwhite`
+on physical RGBW hardware to distinguish the dedicated channel. Restore the normal
+profile after manual checks.
+
 ## Diagnostics
 
 | Level | Coverage |

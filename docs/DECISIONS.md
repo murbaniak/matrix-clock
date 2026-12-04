@@ -96,3 +96,12 @@ Agreed future behavior
 - Settings mode overrides presence-based dimming and switch-off.
 
 The available history establishes these choices and the planned levels. It leaves the full alternatives considered and the precise test-to-level mapping open.
+
+
+## Step 27.5 named configuration colours
+
+One immutable configuration palette maps names to exact RGBW values and defines
+canonical names on save. `white` uses the dedicated channel and `rgbwhite` uses
+the RGB channels. Parsing is case-insensitive and existing hexadecimal input
+remains compatible. Canonical output uses `cyan` and `magenta` for their alias
+pairs. Schema 9 stays current. Rendering receives the same typed RGBW data. All eight manual acceptance tests passed.

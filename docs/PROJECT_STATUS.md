@@ -6,7 +6,37 @@ Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
 
 Step 27.4 is complete for the current development stage. The engineering review,
 corrections, host regression results and partial Wokwi Basic baseline were accepted.
-Step 27.5 is next on the roadmap. [Engineering review](STEP_27_4_REVIEW.md)
+[Step 27.4 engineering review](STEP_27_4_REVIEW.md)
+
+Step 27.5 and the overall Step 27 milestone are complete. All eight manual
+acceptance tests for named colours passed. Final review used `main` at
+`ccd4f0a` with the Step 27.5 changes applied. Step 28 remains next on the roadmap.
+
+Step 27.5 adds case-insensitive configuration colour names and canonical spelling
+on save. Both profiles use exact palette matches where available. Schema 9 and
+compiled factory colours remain unchanged. [JSON colour syntax](CONFIGURATION.md#json-colour-values)
+
+### Step 27.5 validation
+
+Built both LittleFS images with `pio run -e esp32dev -t buildfs` and
+`pio run -e esp32dev_wokwi -t buildfs`. Both Basic targets passed
+`pio run -e esp32dev -e esp32dev_wokwi`. Wokwi Extended compiled with
+`pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+The normal Wokwi flash manifest points to Basic and overrides are clear.
+
+| Firmware | Static RAM | App Flash | Flash change vs. Step 27.4 |
+| --- | ---: | ---: | ---: |
+| Production Basic | 64,732 B (19.8%) | 1,191,078 B (60.6%) | +340 B |
+| Wokwi Basic | 64,732 B (19.8%) | 1,191,250 B (60.6%) | +336 B |
+| Wokwi Extended | 52,536 B (16.0%) | 854,322 B (43.5%) | +3,872 B |
+
+Static RAM is unchanged. Native host checks passed for all 21 names, mixed JSON,
+malformed input, canonical output, exact profile comparisons and factory-default
+round trips. The host also ran the production Wokwi RGB conversion with a stubbed
+LED transport. Device regression fixtures compiled in Extended. Extended and
+Full were not executed. No Wokwi session was started. Source review and
+`git diff --check` passed. [Manual colour checks](DEVELOPMENT.md#named-colour-checks)
 
 ### Deferred to physical hardware validation
 

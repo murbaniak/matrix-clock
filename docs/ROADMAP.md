@@ -25,12 +25,13 @@
   with schema 8 migration. All 23 manual validation items passed.
 - Step 27.3.1 restores stationary numeric clock presentation and introduces schema 9
   view modes. All 19 manual validation items passed.
+- Step 27.4 completed the engineering review, corrections, host validation and partial
+  Wokwi Basic baseline for the current development stage. [Engineering review](STEP_27_4_REVIEW.md)
 
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 27.4 | Physical menu integration and validation |
 | 27.5 | Named colors in JSON configuration |
 | 28 | BH1750 ambient light sensor |
 | 29 | Automatic brightness calculation |
@@ -47,6 +48,17 @@ transactions. Factory reset remains a confirmed operation. See the
 
 Other backlog work includes an OpenWeather adapter, runtime location and provider
 selection, and Google Calendar integration. Physical commissioning remains open.
+
+## Physical hardware validation milestone
+
+The following Step 27.4 checks are deferred and remain outstanding.
+
+- Native LittleFS and NVS interruption recovery on disposable storage.
+- Native credential absence verification.
+- Actual electrical power interruption testing.
+- Investigation of peak allocations at the minimum free-heap point.
+- Complete runtime heap and task stack measurements.
+- Long-running stability and heap fragmentation assessment.
 
 ## Final development tasks
 

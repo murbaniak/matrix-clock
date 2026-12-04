@@ -409,6 +409,13 @@ ConfigurationManager::replaceConfiguration(
 
     // Commit only after successful persistence.
 
+    const auto& nextLocation = candidate.device.location;
+    if (std::strcmp(nextLocation.countryCode, current.countryCode) ||
+        std::strcmp(nextLocation.postalCode, current.postalCode) ||
+        nextLocation.resolved != current.resolved ||
+        nextLocation.latitude != current.latitude || nextLocation.longitude != current.longitude ||
+        candidate.services.weather.requestTimeoutMs != _config.services.weather.requestTimeoutMs)
+        ++_locationGeneration;
     _config = candidate;
     _savedSettings = persisted;
     _pendingSequenceAppends = pendingAppends;
@@ -424,12 +431,19 @@ ConfigurationManager::replaceConfiguration(
 
     return ConfigurationUpdateResult::Success;
 }
-ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
-    const LocationConfig& location, uint32_t expectedRevision, const ViewRegistry& registry)
+LocationResolutionRequest ConfigurationManager::locationResolutionRequest() const
 {
-    const auto status = checkUpdate(expectedRevision);
+    return {_config.device.location, _config.services.weather.requestTimeoutMs, _locationGeneration};
+}
+
+ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
+    const LocationConfig& location, uint64_t generation, const ViewRegistry& registry)
+{
+    const auto status = checkUpdate(_revision);
     if (status != ConfigurationUpdateResult::Success)
         return status;
+    if (generation != _locationGeneration)
+        return ConfigurationUpdateResult::RevisionConflict;
 
     const auto& current = _config.device.location;
     if (current.resolved || !location.resolved ||
@@ -445,7 +459,7 @@ ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
         return ConfigurationUpdateResult::PersistenceFailed;
 
     candidate->device.location = location;
-    return replaceConfiguration(*candidate, expectedRevision, registry, *validation);
+    return replaceConfiguration(*candidate, _revision, registry, *validation);
 }
 
 ConfigurationUpdateResult ConfigurationManager::commitBrightness(
@@ -631,6 +645,7 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
     }
 
     _resetLocked = true;
+    ++_locationGeneration;
     _pendingSequenceAppends = 0;
     _settingsSave.clear();
     const auto stored = _configurationStorage->restoreFactoryConfiguration(*defaults, registry, validation);

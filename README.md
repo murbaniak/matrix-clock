@@ -27,6 +27,9 @@ production settings menu includes Restart and protected Factory Reset. Schema 9
 uses one AUTO, MANUAL or OFF mode per view, and both clock formats use the same
 stationary numeric layout. [Menu controls](docs/DEVELOPMENT.md#settings-menu-checks)
 
+Step 27.4 is complete for the current development stage. Physical hardware
+validation remains outstanding. [Review report](docs/STEP_27_4_REVIEW.md)
+
 ## Project features and plans
 - 27 × 9 addressable RGBW LED matrix (243 pixels).
 - Custom 5 × 7 bitmap fonts, scrolling text and display animations.

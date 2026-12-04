@@ -2,7 +2,23 @@
 
 Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
 (23 for Step 27.3 and 19 for Step 27.3.1). Final review used `main` at
-`81d4f46` with both increments applied. Step 27.4 remains next.
+`81d4f46` with both increments applied.
+
+Step 27.4 is complete for the current development stage. The engineering review,
+corrections, host regression results and partial Wokwi Basic baseline were accepted.
+Step 27.5 is next on the roadmap. [Engineering review](STEP_27_4_REVIEW.md)
+
+### Deferred to physical hardware validation
+
+- Native LittleFS and NVS interruption recovery on disposable storage.
+- Native credential absence verification.
+- Actual electrical power interruption testing.
+- Investigation of peak allocations at the minimum free-heap point.
+- Complete runtime heap and task stack measurements.
+- Long-running stability and heap fragmentation assessment.
+
+These checks are outstanding. The host-modeled failures and simulator measurements
+are recorded separately from physical hardware evidence.
 
 ## Step 27.3.1 clock presentation and availability
 

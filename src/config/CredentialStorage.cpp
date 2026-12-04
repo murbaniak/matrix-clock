@@ -219,28 +219,18 @@ CredentialStorage::clearWiFiCredentials()
         return CredentialStorageResult::StorageUnavailable;
     }
 
-    Preferences preferences;
-
-    if (!preferences.begin(_namespace, false))
-    {
+    nvs_handle_t handle;
+    if (nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
         return CredentialStorageResult::RemoveFailed;
-    }
 
-    if (!preferences.isKey(WiFiCredentialsKey))
-    {
-        preferences.end();
-
-        return CredentialStorageResult::Success;
-    }
-
-    const bool removed =
-        preferences.remove(WiFiCredentialsKey);
-
-    preferences.end();
-
-    return removed
-        ? CredentialStorageResult::Success
-        : CredentialStorageResult::RemoveFailed;
+    const auto result = nvs_erase_key(handle, WiFiCredentialsKey);
+    const bool erased = result == ESP_ERR_NVS_NOT_FOUND ||
+                        (result == ESP_OK && nvs_commit(handle) == ESP_OK);
+    size_t size = 0;
+    const bool absent = erased &&
+        nvs_get_blob(handle, WiFiCredentialsKey, nullptr, &size) == ESP_ERR_NVS_NOT_FOUND;
+    nvs_close(handle);
+    return absent ? CredentialStorageResult::Success : CredentialStorageResult::RemoveFailed;
 }
 
 ResetMarker CredentialStorage::resetMarker() const

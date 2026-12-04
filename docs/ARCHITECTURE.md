@@ -170,10 +170,12 @@ The task shares idle priority on core 0 so certificate verification can run with
 response into a bounded, provider-independent WeatherData payload. WeatherChanged uses
 ReplacePending and RetainLatest. The display task renders updates and performs no network work.
 
-A one-item FreeRTOS queue hands successful lookups to the Arduino loop with the original
-location key and configuration revision. ConfigurationManager checks both before committing
-the name and coordinates together. Failed persistence leaves the authoritative snapshot and
-revision intact. WeatherService keeps the resolved fix in its own session snapshot so it can
-fetch weather without repeating geocoding. A subsequent boot can retry resolution if no fix
-was persisted. Wall time validates certificate dates and observation timestamps. Monotonic
-time drives scheduling and expiry. A repeated observation cannot extend its previous expiry.
+Dedicated one-slot FreeRTOS queues carry the latest location request and result
+by value. The Arduino loop issues a location-specific generation and applies only
+a matching result to the latest configuration. Relevant lookup changes and Factory
+Reset invalidate outstanding work. Unrelated settings retain the generation.
+The weather task retries result publication, and the loop retries transient
+persistence failures without requesting another lookup. The weather task can
+use its resolved fix while persistence is pending. Wall time validates certificate
+dates and observation timestamps. Monotonic time drives scheduling and expiry.
+A repeated observation cannot extend its previous expiry.

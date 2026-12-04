@@ -206,22 +206,42 @@ namespace
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
               "Migration persists current-schema primary and retains original backup");
 
+        auto generation = manager->locationResolutionRequest().generation;
         LocationConfig resolved = fixture.snapshot.device.location;
         std::strcpy(resolved.name, "Fixture");
         resolved.resolved = true;
         resolved.latitude = resolved.longitude = 0;
         LocationConfig other = resolved;
         std::strcpy(other.postalCode, "9999");
-        check(statistics, manager->commitResolvedLocation(other, revision, registry) ==
+        check(statistics, manager->commitResolvedLocation(other, generation, registry) ==
                           UpdateResult::RevisionConflict,
               "Reject location result for different postcode");
-        check(statistics, manager->commitResolvedLocation(resolved, revision - 1, registry) ==
+        check(statistics, manager->commitResolvedLocation(resolved, generation - 1, registry) ==
                           UpdateResult::RevisionConflict,
               "Reject stale resolution revision");
 
+        std::strcpy(fixture.snapshot.device.location.postalCode, "9999");
+        check(statistics, manager->replaceConfiguration(fixture.snapshot, revision, registry, fixture.validation) ==
+                              UpdateResult::Success &&
+                          manager->getSnapshot(fixture.snapshot, revision),
+              "Change lookup inputs during resolution");
+        std::strcpy(fixture.snapshot.device.location.postalCode, resolved.postalCode);
+        check(statistics, manager->replaceConfiguration(fixture.snapshot, revision, registry, fixture.validation) ==
+                              UpdateResult::Success &&
+                          manager->commitResolvedLocation(resolved, generation, registry) == UpdateResult::RevisionConflict,
+              "Changing location away and back invalidates prior lookup");
+        generation = manager->locationResolutionRequest().generation;
+        const auto settingsBeforeLookup = manager->editableSettings();
+        check(statistics, manager->applySetting({SettingProperty::DateMode, settingsBeforeLookup.get(SettingProperty::DateMode),
+                                                 ChoiceValue{1}}, 20, registry) == UpdateResult::Success &&
+                          manager->commitBrightness({90, 0}, registry) == UpdateResult::Success &&
+                          manager->getSnapshot(fixture.snapshot, revision) &&
+                          manager->locationResolutionRequest().generation == generation,
+              "Unrelated view and brightness changes preserve current lookup");
+
         check(statistics, LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath),
               "Create blocked staging path");
-        check(statistics, manager->commitResolvedLocation(resolved, revision, registry) ==
+        check(statistics, manager->commitResolvedLocation(resolved, generation, registry) ==
                           UpdateResult::PersistenceFailed &&
                           manager->getRevision() == revision,
               "Failed persistence leaves the revision unchanged");
@@ -230,7 +250,7 @@ namespace
             check(statistics, false, "Remove blocked fixture staging path");
             return;
         }
-        check(statistics, manager->commitResolvedLocation(resolved, revision, registry) ==
+        check(statistics, manager->commitResolvedLocation(resolved, generation, registry) ==
                           UpdateResult::Success &&
                           storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
                           ConfigurationStorageResult::Success &&
@@ -239,6 +259,12 @@ namespace
                           std::strcmp(fixture.snapshot.device.location.name, "Fixture") == 0 &&
                           std::strcmp(fixture.snapshot.device.name, "Schema One Clock") == 0,
               "Commit resolved zero coordinates together with the location name");
+        check(statistics, fixture.snapshot.display.brightness.manualPercent == 90 &&
+                          manager->editableSettings().viewModes[1] == ViewMode::Manual &&
+                          manager->commitResolvedLocation(resolved, generation, registry) == UpdateResult::RevisionConflict,
+              "Resolution preserves changes and rejects duplicate delivery");
+        check(statistics, manager->persistSettings(5020, registry, {}) == UpdateResult::Success,
+              "Persist deferred view setting independently of weather resolution");
 
         const uint32_t beforeBrightness = manager->getRevision();
         check(statistics, manager->commitBrightness({75, 0}, registry) == UpdateResult::Success &&
@@ -404,6 +430,15 @@ namespace
                           !LittleFS.exists(ConfigurationStorage::TestBackupPath) &&
                           !LittleFS.exists(ConfigurationStorage::TestTemporaryPath),
               "Boot completes an interrupted reset using defaults and removes stale config and credentials");
+
+        ConfigurationDefaults::apply(fixture.config, ConfigurationProfile::Production);
+        StreamString expectedDefaults;
+        StreamString restoredDefaults;
+        check(statistics, manager && manager->isInitialized() &&
+                          ConfigurationSerializer::serialize(fixture.config, expectedDefaults, false) &&
+                          ConfigurationSerializer::serialize(fixture.snapshot, restoredDefaults, false) &&
+                          std::strcmp(expectedDefaults.c_str(), restoredDefaults.c_str()) == 0,
+              "Interrupted reset restores the complete compiled configuration");
         if (ownsAsset)
         {
             File asset = LittleFS.open(AssetPath, FILE_READ);

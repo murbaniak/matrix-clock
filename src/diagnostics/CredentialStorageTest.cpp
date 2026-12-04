@@ -953,6 +953,11 @@ namespace
             "Repeated clearing preserves unrelated key"
         );
 
+        check(statistics, writeRawInteger() &&
+                          storage.clearWiFiCredentials() == Result::Success &&
+                          !testKeyExists(PasswordKey) && sentinelIsPreserved(),
+              "Credential clearing removes an invalid typed key and preserves unrelated data");
+
         check(
             statistics,
             removeTestKey(SentinelKey),

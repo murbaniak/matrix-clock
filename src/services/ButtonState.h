@@ -12,6 +12,9 @@ public:
         _active = _held = false;
     }
 
+    // If the queue missed Pressed, its consumer cannot own this gesture.
+    void cancelGesture() { _active = false; }
+
     bool update(bool pressed, uint64_t now, bool autoRepeat, ButtonAction& action)
     {
         if (pressed != _raw)
@@ -42,7 +45,7 @@ public:
             return shortPress;
         }
 
-        if (!_active || now < _nextHold || (_held && !autoRepeat))
+        if (!_active || now - _nextHold >= (uint64_t{1} << 63) || (_held && !autoRepeat))
             return false;
 
         _held = true;

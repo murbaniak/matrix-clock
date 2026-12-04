@@ -9,6 +9,7 @@
 #include <esp_timer.h>
 #include <algorithm>
 #include <ctime>
+#include <cstring>
 
 namespace
 {
@@ -18,20 +19,21 @@ namespace
     }
 }
 
-bool WeatherService::begin(const WeatherConfig& config, const LocationConfig& location,
-                           uint32_t revision)
+bool WeatherService::begin(const WeatherConfig& config, const LocationResolutionRequest& request)
 {
     _config = config;
-    _location = location;
-    _revision = revision;
-    _resolved.store(location.resolved);
+    _location = request.location;
+    _generation = request.generation;
+    _resolutionTimeoutMs = request.timeoutMs;
+    _resolved.store(_location.resolved);
     if (!config.enabled)
         return true;
 
+    _requestQueue = xQueueCreateStatic(1, sizeof(LocationResolutionRequest), _requestBuffer, &_requestStorage);
     _resolutionQueue = xQueueCreateStatic(1, sizeof(Resolution), _resolutionBuffer,
                                           &_resolutionStorage);
     _state.store(State::Waiting);
-    if (!_resolutionQueue ||
+    if (!_requestQueue || !_resolutionQueue ||
         // Certificate chain verification can occupy CPU 0 for several
         // seconds in Wokwi. Share its time slice with the watched idle task.
         xTaskCreatePinnedToCore(taskEntry, "WeatherService", TaskStackBytes,
@@ -41,6 +43,11 @@ bool WeatherService::begin(const WeatherConfig& config, const LocationConfig& lo
         return false;
     }
     return true;
+}
+
+bool WeatherService::submitLocation(const LocationResolutionRequest& request)
+{
+    return _requestQueue && xQueueOverwrite(_requestQueue, &request) == pdPASS;
 }
 
 bool WeatherService::takeResolution(Resolution& resolution)
@@ -87,9 +94,37 @@ void WeatherService::run()
 {
     uint64_t nextRequestMs = 0;
     bool terminalLocation = false;
+    bool resolutionPending = false;
     _pendingEvent = true;
     for (;;)
     {
+        LocationResolutionRequest request;
+        if (xQueueReceive(_requestQueue, &request, 0) == pdTRUE)
+        {
+            const bool sameResolved = _location.resolved && request.location.resolved &&
+                _location.latitude == request.location.latitude && _location.longitude == request.location.longitude;
+            _location = request.location;
+            _generation = request.generation;
+            _resolutionTimeoutMs = request.timeoutMs;
+            _resolved.store(_location.resolved);
+            resolutionPending = false;
+            terminalLocation = false;
+            if (!sameResolved)
+            {
+                nextRequestMs = 0;
+                _latest = {};
+                _expiresMs = 0;
+                _status.store(_latest.status);
+                _pendingEvent = true;
+            }
+        }
+
+        if (resolutionPending)
+        {
+            const Resolution message{_location, _generation};
+            resolutionPending = xQueueOverwrite(_resolutionQueue, &message) != pdPASS;
+        }
+
         const auto now = monotonicMs();
         const auto utc = static_cast<int64_t>(time(nullptr));
         if (_latest.status == WeatherStatus::Valid &&
@@ -118,11 +153,10 @@ void WeatherService::run()
                 {
                     setState(State::Resolving);
                     LocationConfig resolved;
-                    result = LocationResolver::resolve(_location, _config.requestTimeoutMs, resolved);
+                    result = LocationResolver::resolve(_location, _resolutionTimeoutMs, resolved);
                     if (result.status == FetchStatus::Success)
                     {
-                        const Resolution message{resolved, _revision};
-                        xQueueOverwrite(_resolutionQueue, &message);
+                        resolutionPending = true;
                         _location = resolved;
                         _resolved.store(true);
                     }

@@ -76,6 +76,11 @@ update interval). The request timeout is 10 seconds (allowed 1 to 30 seconds). D
 Only a unique exact postcode association in the configured country is resolved automatically.
 For ambiguous or uncovered postcodes, supply resolved coordinates manually.
 
+Resolved location data is applied only for the current location lookup generation.
+Changing a location away and back creates a new generation. Unrelated settings
+and pending brightness edits are preserved. A transient save error retries
+with the same result, subject to a fresh generation check.
+
 ## View availability and display sequence
 
 Each normal view in `display.views` has a required `mode` property.
@@ -215,7 +220,7 @@ discards pending saves, replaces the application configuration, removes the stal
 backup and staging files, and clears only application-owned Wi-Fi credentials.
 It preserves unrelated filesystem assets, NVS data and OTA partitions. An
 application-owned NVS marker is committed before these operations and cleared after
-the defaults and credential removal have been verified. Boot completes interrupted
+the promoted configuration matches compiled defaults and NVS confirms the credential key is absent. Boot completes interrupted
 reset before using configuration or starting network services. A partial failure
 keeps the marker, blocks ordinary writes, and displays RESET INCOMPLETE when invoked
 from the menu. If boot cannot determine or recover reset state it halts application

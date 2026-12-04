@@ -82,6 +82,9 @@ void ButtonService::run()
                 continue;
 
             const auto result = _queue.publish(AppEvents::createButtonInput({button.id, action}));
+            if (action == ButtonAction::Pressed && result != PublishResult::Enqueued)
+                states[i].cancelGesture();
+
             char line[48];
             const int length = snprintf(line, sizeof(line), "[BUTTON] %s %s%s\r\n",
                 button.name, actionName(action), result == PublishResult::Enqueued ? "" : " (dropped)");

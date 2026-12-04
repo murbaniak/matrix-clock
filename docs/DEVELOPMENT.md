@@ -156,6 +156,10 @@ can run offline until credentials are provisioned. Use isolated regression fixtu
 for interrupted resets and injected write failures. Restore the normal firmware and
 profile after manual validation.
 
+See the [Step 27.4 review](STEP_27_4_REVIEW.md#focused-follow-up-validation) for scoped queue, reset and resource checks on disposable flash. Reproduce the weather
+handoff by confirming an unrelated menu edit during an unresolved lookup, then
+check for the location persistence message and verify the edited setting is retained.
+
 ## Diagnostics
 
 | Level | Coverage |

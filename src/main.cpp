@@ -458,7 +458,7 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
-    if (!weatherService.begin(config->services.weather, config->device.location, revision))
+    if (!weatherService.begin(config->services.weather, configurationManager.locationResolutionRequest()))
         Serial.println("[APP] WeatherService could not start");
 
     return true;
@@ -583,16 +583,34 @@ void setup()
 void loop()
 {
 #if DIAGNOSTICS_LEVEL == 0
-    WeatherService::Resolution resolution;
-    if (weatherService.takeResolution(resolution))
+    static uint64_t submittedLocation = configurationManager.locationResolutionRequest().generation;
+    static WeatherService::Resolution pendingLocation{};
+    static uint64_t nextLocationSaveMs = 0;
+    if (!configurationManager.resetLocked())
     {
-        const auto result = configurationManager.commitResolvedLocation(
-            resolution.location, resolution.revision, viewRegistry);
-        if (result == ConfigurationUpdateResult::Success)
-            Serial.println("[LOCATION] Resolved location persisted");
-        else
-            Serial.printf("[LOCATION] Resolved location not committed (%u)\r\n",
-                          static_cast<unsigned>(result));
+        const auto request = configurationManager.locationResolutionRequest();
+        if (request.generation != submittedLocation && weatherService.submitLocation(request))
+            submittedLocation = request.generation;
+
+        if (weatherService.takeResolution(pendingLocation))
+            nextLocationSaveMs = 0;
+        const uint64_t locationNow = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+        if (pendingLocation.generation && locationNow >= nextLocationSaveMs)
+        {
+            const auto result = configurationManager.commitResolvedLocation(
+                pendingLocation.location, pendingLocation.generation, viewRegistry);
+            if (result == ConfigurationUpdateResult::PersistenceFailed)
+            {
+                nextLocationSaveMs = locationNow + ConfigurationSaveDelayMs;
+                Serial.println("[LOCATION] Save failed, retry scheduled");
+            }
+            else
+            {
+                pendingLocation = {};
+                if (result == ConfigurationUpdateResult::Success)
+                    Serial.println("[LOCATION] Resolved location persisted");
+            }
+        }
     }
 
     static SettingsResult pendingResult;

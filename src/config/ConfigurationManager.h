@@ -1,5 +1,7 @@
 #pragma once
 
+#include "LocationResolutionRequest.h"
+
 #include "DiagnosticsConfig.h"
 
 #include <cstdint>
@@ -63,7 +65,7 @@ public:
     );
 
     ConfigurationUpdateResult commitResolvedLocation(
-        const LocationConfig& location, uint32_t expectedRevision, const ViewRegistry& registry
+        const LocationConfig& location, uint64_t generation, const ViewRegistry& registry
     );
 
     ConfigurationUpdateResult commitBrightness(
@@ -79,6 +81,7 @@ public:
     ConfigurationUpdateResult flushForRestart(uint64_t nowMs, const ViewRegistry& registry,
                                              const BrightnessChange& brightness);
     ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation);
+    LocationResolutionRequest locationResolutionRequest() const;
     bool resetLocked() const { return _resetLocked; }
 
     bool hasWiFiCredentials() const;
@@ -106,6 +109,7 @@ private:
     WiFiCredentials _wifiCredentials{};
 
     uint32_t _revision = 0;
+    uint64_t _locationGeneration = 1;
     bool _initialized = false;
     bool _resetLocked = false;
     ConfigurationProfile _profile = ConfigurationProfile::Production;

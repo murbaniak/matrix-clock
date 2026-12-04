@@ -6,6 +6,7 @@
 
 #include "IWeatherProvider.h"
 #include "../config/WeatherConfig.h"
+#include "../config/LocationResolutionRequest.h"
 #include "../events/EventQueue.h"
 
 class DateTimeService;
@@ -16,13 +17,14 @@ public:
     struct Resolution
     {
         LocationConfig location;
-        uint32_t revision;
+        uint64_t generation = 0;
     };
 
     WeatherService(EventQueue& events, const DateTimeService& clock, IWeatherProvider& provider)
         : _events(events), _clock(clock), _provider(provider) {}
 
-    bool begin(const WeatherConfig& config, const LocationConfig& location, uint32_t revision);
+    bool begin(const WeatherConfig& config, const LocationResolutionRequest& request);
+    bool submitLocation(const LocationResolutionRequest& request);
     bool takeResolution(Resolution& resolution);
     void reportHealth() const;
 
@@ -39,11 +41,15 @@ private:
     IWeatherProvider& _provider;
     WeatherConfig _config{};
     LocationConfig _location{};
-    uint32_t _revision = 0;
+    uint64_t _generation = 0;
+    uint32_t _resolutionTimeoutMs = 0;
     WeatherData _latest{};
     uint64_t _expiresMs = 0;
     bool _pendingEvent = false;
 
+    StaticQueue_t _requestStorage{};
+    uint8_t _requestBuffer[sizeof(LocationResolutionRequest)]{};
+    QueueHandle_t _requestQueue = nullptr;
     StaticQueue_t _resolutionStorage{};
     uint8_t _resolutionBuffer[sizeof(Resolution)]{};
     QueueHandle_t _resolutionQueue = nullptr;

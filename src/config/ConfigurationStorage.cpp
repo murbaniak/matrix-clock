@@ -1247,16 +1247,13 @@ ConfigurationStorageResult ConfigurationStorage::restoreFactoryConfiguration(
 #endif
 
     // The reset marker makes this replacement recoverable even with invalid old files.
-    const auto staged = save(temporary, configuration, registry, validation);
+    const auto staged = prepareTemporaryConfiguration(*this, temporary, configuration, registry, validation);
     if (staged != ConfigurationStorageResult::Success)
         return staged;
 
     std::unique_ptr<ApplicationConfig> verified(new (std::nothrow) ApplicationConfig{});
     if (!verified)
         return ConfigurationStorageResult::OutOfMemory;
-    const auto readBack = load(temporary, *verified, registry, validation);
-    if (readBack != ConfigurationStorageResult::Success)
-        return readBack;
 
     if ((LittleFS.exists(backup) && !LittleFS.remove(backup)) ||
         (LittleFS.exists(primary) && !LittleFS.remove(primary)))
@@ -1265,7 +1262,10 @@ ConfigurationStorageResult ConfigurationStorage::restoreFactoryConfiguration(
     if (!LittleFS.rename(temporary, primary))
         return ConfigurationStorageResult::FileRenameFailed;
 
-    return load(primary, *verified, registry, validation);
+    const auto readBack = load(primary, *verified, registry, validation);
+    return readBack == ConfigurationStorageResult::Success
+        ? compareConfigurations(configuration, *verified)
+        : readBack;
 }
 
 #if DIAGNOSTICS_LEVEL >= 1

@@ -18,6 +18,7 @@
 
 #include "LedMatrixDriver.h"
 #include "BrightnessController.h"
+#include "TemporaryOverlay.h"
 #include "ViewRegistry.h"
 #include "DisplaySequence.h"
 
@@ -61,6 +62,12 @@ public:
     bool isModalViewActive(const View& view) const;
 
     void advanceToNextView();
+    void applyManualBrightness(uint8_t percent);
+    void applyAutomaticCorrection(uint8_t percent);
+    void setCalculatedAutomaticBrightness(uint8_t level);
+    void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
+                     uint32_t durationMs);
+    void dismissOverlay();
 
     bool configureManualViewTimeout(uint32_t timeoutMs);
 
@@ -80,6 +87,8 @@ private:
 
     DisplayMode _mode = DisplayMode::Sequence;
 
+    TemporaryOverlay _overlay;
+
     View* _modalView = nullptr;    
 
     size_t _activeSequenceIndex = 0;
@@ -96,6 +105,10 @@ private:
     bool _previousFrameValid = false;
 
     BrightnessController _brightnessController;
+    BrightnessMode _brightnessMode = BrightnessMode::Automatic;
+    uint8_t _automaticCorrectionPercent = 100;
+    uint8_t _calculatedAutomaticLevel = 0;
+    bool _hasCalculatedAutomaticLevel = false;
 
     std::atomic<uint8_t> _targetBrightness;
 

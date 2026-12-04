@@ -1,3 +1,4 @@
+#include "../display/BrightnessAdjustment.h"
 #include "ConfigurationValidator.h"
 #include "BoardConfig.h"
 #include <cstring>
@@ -229,8 +230,8 @@ namespace
         object["mode"] =
             serializeBrightnessMode(config.mode);
 
-        object["manualLevel"] =
-            config.manualLevel;
+        object["manualPercent"] = config.manualPercent;
+        object["automaticCorrectionPercent"] = config.automaticCorrectionPercent;
 
         object["minimumLevel"] =
             config.minimumLevel;
@@ -439,6 +440,10 @@ namespace
             object["brightness"].to<JsonObject>(),
             config.brightness
         );
+
+        auto overlay = object["brightnessOverlay"].to<JsonObject>();
+        overlay["durationMs"] = config.brightnessOverlay.durationMs;
+        serializeAppearance(overlay, config.brightnessOverlay.appearance);
 
         serializeDisplayPresence(
             object["presence"].to<JsonObject>(),
@@ -1647,6 +1652,7 @@ namespace
     // Brightness configuration deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeBrightness(
         JsonVariantConst value,
         const char* path,
@@ -1672,8 +1678,12 @@ namespace
             "curve"
         };
 
-        if (!validateProperties(
-                object, path, properties, result))
+        constexpr const char* currentProperties[] = {
+            "mode", "manualPercent", "automaticCorrectionPercent", "minimumLevel",
+            "maximumLevel", "fallbackLevel", "deadband", "transitionMs", "curve"
+        };
+        if (!(Legacy ? validateProperties(object, path, properties, result)
+                     : validateProperties(object, path, currentProperties, result)))
         {
             return false;
         }
@@ -1685,11 +1695,19 @@ namespace
             config.mode, result, readBrightnessMode
         );
 
-        valid &= readProperty(
-            object, path, "manualLevel",
-            config.manualLevel, result,
-            readUnsigned<uint8_t>
-        );
+        if (Legacy)
+        {
+            uint8_t level = 0;
+            valid &= readProperty(object, path, "manualLevel", level, result, readUnsigned<uint8_t>);
+            config.manualPercent = BrightnessAdjustment::manualPercent(level);
+        }
+        else
+        {
+            valid &= readProperty(object, path, "manualPercent", config.manualPercent,
+                                  result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "automaticCorrectionPercent",
+                                  config.automaticCorrectionPercent, result, readUnsigned<uint8_t>);
+        }
 
         valid &= readProperty(
             object, path, "minimumLevel",
@@ -2357,6 +2375,17 @@ namespace
     // Display configuration deserialization
     // --------------------------------------------------
 
+    bool deserializeBrightnessOverlay(JsonVariantConst value, const char* path,
+                                      BrightnessOverlayConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        if (!readObject(value, path, object, result) ||
+            !deserializeAppearance<5>(object, path, config.appearance, result, "durationMs"))
+            return false;
+
+        return readProperty(object, path, "durationMs", config.durationMs, result, readUnsigned<uint32_t>);
+    }
+
     bool deserializeDisplay(
         JsonVariantConst value,
         const char* path,
@@ -2384,9 +2413,14 @@ namespace
             "brightness", "presence", "sequence", "views", "manualViewTimeoutMs"
         };
 
+        constexpr const char* overlayProperties[] = {
+            "brightness", "presence", "sequence", "views", "manualViewTimeoutMs", "brightnessOverlay"
+        };
         const bool legacyTimeout = schemaVersion < 3;
+        const bool legacyBrightness = schemaVersion < 6;
         if (!(legacyTimeout ? validateProperties(object, path, properties, result)
-                     : validateProperties(object, path, currentProperties, result)))
+              : legacyBrightness ? validateProperties(object, path, currentProperties, result)
+              : validateProperties(object, path, overlayProperties, result)))
         {
             return false;
         }
@@ -2404,8 +2438,12 @@ namespace
         valid &= readProperty(
             object, path, "brightness",
             config.brightness, result,
-            deserializeBrightness
+            legacyBrightness ? deserializeBrightness<true> : deserializeBrightness<false>
         );
+
+        if (!legacyBrightness)
+            valid &= readProperty(object, path, "brightnessOverlay", config.brightnessOverlay,
+                                  result, deserializeBrightnessOverlay);
 
         valid &= readProperty(
             object, path, "presence",

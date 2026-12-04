@@ -416,6 +416,14 @@ void ConfigurationValidator::validateDisplayBrightness(
         );
     }
 
+    if (config.manualPercent < 5 || config.manualPercent > 100)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.manualPercent",
+                        "Manual brightness must be 5 to 100 percent");
+
+    if (config.automaticCorrectionPercent < 25 || config.automaticCorrectionPercent > 200)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.automaticCorrectionPercent",
+                        "Automatic correction must be 25 to 200 percent");
+
     if (config.minimumLevel > config.maximumLevel)
     {
         result.addError(
@@ -427,17 +435,6 @@ void ConfigurationValidator::validateDisplayBrightness(
     }
     else
     {
-        if (config.manualLevel < config.minimumLevel ||
-            config.manualLevel > config.maximumLevel)
-        {
-            result.addError(
-                ValidationErrorCode::ValueOutOfRange,
-                "display.brightness.manualLevel",
-                "Manual brightness must be within "
-                "configured brightness limits"
-            );
-        }
-
         if (config.fallbackLevel < config.minimumLevel ||
             config.fallbackLevel > config.maximumLevel)
         {
@@ -869,6 +866,9 @@ void ConfigurationValidator::validateDisplay(
 )
 {
     validatePositive(config.manualViewTimeoutMs, "display.manualViewTimeoutMs", result);
+
+    validatePositive(config.brightnessOverlay.durationMs, "display.brightnessOverlay.durationMs", result);
+    validatePresentation(config.brightnessOverlay.appearance.presentation, "display.brightnessOverlay", result);
 
     validateDisplayBrightness(
         config.brightness,

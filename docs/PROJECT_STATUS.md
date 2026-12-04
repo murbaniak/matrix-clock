@@ -1,9 +1,44 @@
 # Project status
 
-Step 26.3 is complete. Verification used `main` at `0e71758` plus the Step 26.3
-changes. Step 26.4 is next.
+Step 26.4 is complete. Verification used `main` at `495e0f5` plus the Step 26.4
+changes. The settings menu is next.
 The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
 See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+
+## Step 26.4 validation
+
+Production and Wokwi Basic passed using `pio run -e esp32dev` and
+`pio run -e esp32dev_wokwi`. Wokwi Extended passed compilation in
+`.pio/step241-extended` using `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`.
+Neither Extended nor Full diagnostics were executed. The normal firmware is Basic.
+
+| Firmware | Static RAM used and change from Step 26.3 | App Flash used and change from Step 26.3 |
+| --- | ---: | ---: |
+| Production Basic | 64,124 B (19.6%, +432 B) | 1,169,870 B (59.5%, +4,408 B) |
+| Wokwi Basic | 64,124 B (19.6%, +432 B) | 1,170,030 B (59.5%, +4,404 B) |
+| Wokwi Extended | 52,128 B (15.9%, +432 B) | 813,370 B (41.4%, +6,176 B) |
+
+Host checks passed for adjustment math, button gesture routing, overlay timing and
+rendering, deferred saves, retry and in-progress update handling, both deployable
+profiles, brightness round-trip serialization, and schema 5 migration. The isolated
+persistence regression also compiles a brightness patch and reload check.
+
+The user confirmed successful manual Wokwi validation of brightness adjustment, the
+feedback overlay, and persistence across AUX software reboots. Physical validation remains open. [Brightness feedback checks](DEVELOPMENT.md#brightness-feedback-checks)
+
+### Temporary AUX reboot
+
+Both Basic profiles rebuilt successfully with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+The focused host check passed for a single AUX long-press action, a held input across
+startup, and an unassigned short press. The temporary shortcut remains available for persistence checks.
+
+| Firmware | Static RAM | App Flash |
+| --- | ---: | ---: |
+| Production Basic | 64,124 B | 1,169,970 B |
+| Wokwi Basic | 64,124 B | 1,170,126 B |
+| Wokwi Extended | 52,128 B | 813,694 B |
 
 ## Step 26.3 validation
 

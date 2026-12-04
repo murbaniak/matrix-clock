@@ -614,7 +614,7 @@ namespace
         );
 
         fixture.destination.display
-            .brightness.manualLevel = 42;
+            .brightness.manualPercent = 42;
     }
 
     void testRejectedLoad(
@@ -718,7 +718,7 @@ namespace
         );
 
         fixture.source.display
-            .brightness.manualLevel = 100;
+            .brightness.manualPercent = 100;
 
         fixture.source.display
             .views.time.blinkColon = false;
@@ -1252,7 +1252,7 @@ namespace
         );
 
         fixture.source.display
-            .brightness.manualLevel = 100;
+            .brightness.manualPercent = 100;
 
         fixture.source.display
             .views.time.blinkColon = false;
@@ -1976,7 +1976,7 @@ namespace
 
         brightness.minimumLevel = 0;
         brightness.maximumLevel = 255;
-        brightness.manualLevel = 255;
+        brightness.manualPercent = 100;
         brightness.fallbackLevel = 255;
         brightness.deadband = 255;
         brightness.transitionMs = UINT32_MAX;

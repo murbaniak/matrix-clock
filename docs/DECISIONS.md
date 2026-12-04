@@ -35,12 +35,16 @@ across consumers. Legacy marquee speed and spacing map to generic loop configura
 during migration. All scrolling starts with the content's left edge visible and
 applies only when content overflows. Schema 5 uses one presentation model for all views.
 
+Step 26.4 keeps manual brightness and automatic correction independent. PLUS/MINUS
+use short press and repeat, with five- and ten-percentage-point increments respectively.
+The overlay freezes sequence timing without stopping event dispatch. The Arduino loop
+debounces persistence for five seconds after the last value change and applies a
+field-level patch through ConfigurationManager. A temporary AUX long press reboots
+the device so persistence can be verified in the same Wokwi session. The shortcut
+uses the normal save schedule and is slated for removal during final development.
+
 Agreed future behavior
 
-- PLUS/MINUS adjust manual brightness by five percentage points per adjustment.
-- The automatic brightness correction factor defaults to 100%, ranges from 25% to 200%,
-  and changes in steps of 10 percentage points.
-- Persist brightness changes five seconds after the last adjustment.
 - When presence has dimmed the display, restore brightness and execute the assigned action.
 - When presence has switched off the display, wake it and consume the entire initial gesture.
 - Settings mode overrides presence-based dimming and switch-off.

@@ -1,5 +1,7 @@
 
 #include <Arduino.h>
+#include <esp_timer.h>
+#include "config/BrightnessChanges.h"
 #include <memory>
 #include <new>
 #include <cstring>
@@ -131,7 +133,8 @@ OutdoorTemperatureView outdoorTemperatureView;
 
 ScrollingTextView scrollingTextView;
 SettingsView settingsView;
-InputController inputController(displayEngine, settingsView);
+BrightnessChanges brightnessChanges;
+InputController inputController(displayEngine, settingsView, brightnessChanges);
 
 // --------------------------------------------------
 // Hardware initialization
@@ -436,6 +439,7 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+    inputController.configureBrightness(config->display.brightness, config->display.brightnessOverlay);
     if (!displayEngine.configureBrightness(config->display.brightness))
     {
         Serial.println("[APP] Brightness configuration failed");
@@ -583,6 +587,20 @@ void loop()
         else
             Serial.printf("[LOCATION] Resolved location not committed (%u)\r\n",
                           static_cast<unsigned>(result));
+    }
+
+    const auto pending = brightnessChanges.ready(static_cast<uint64_t>(esp_timer_get_time()) / 1000);
+    if (pending.manualPercent || pending.automaticCorrectionPercent)
+    {
+        const auto previousRevision = configurationManager.getRevision();
+        const auto result = configurationManager.commitBrightness(pending, viewRegistry);
+        const bool saved = result == ConfigurationUpdateResult::Success;
+        brightnessChanges.finish(pending.generation, saved,
+                                 static_cast<uint64_t>(esp_timer_get_time()) / 1000);
+        if (!saved)
+            Serial.printf("[BRIGHTNESS] Save failed, retry scheduled (%u)\r\n", static_cast<unsigned>(result));
+        else if (configurationManager.getRevision() != previousRevision)
+            Serial.println("[BRIGHTNESS] Configuration saved");
     }
 #endif
     vTaskDelay(pdMS_TO_TICKS(1000));

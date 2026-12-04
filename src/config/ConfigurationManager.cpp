@@ -370,6 +370,30 @@ ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
     return replaceConfiguration(*candidate, expectedRevision, registry, *validation);
 }
 
+ConfigurationUpdateResult ConfigurationManager::commitBrightness(
+    const BrightnessChange& change, const ViewRegistry& registry)
+{
+    const auto status = checkUpdate(_revision);
+    if (status != ConfigurationUpdateResult::Success)
+        return status;
+
+    const auto& current = _config.display.brightness;
+    const uint8_t manual = change.manualPercent ? change.manualPercent : current.manualPercent;
+    const uint8_t automatic = change.automaticCorrectionPercent
+        ? change.automaticCorrectionPercent : current.automaticCorrectionPercent;
+    if (manual == current.manualPercent && automatic == current.automaticCorrectionPercent)
+        return ConfigurationUpdateResult::Success;
+
+    std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
+    std::unique_ptr<ValidationResult> validation(new (std::nothrow) ValidationResult{});
+    if (!candidate || !validation)
+        return ConfigurationUpdateResult::PersistenceFailed;
+
+    candidate->display.brightness.manualPercent = manual;
+    candidate->display.brightness.automaticCorrectionPercent = automatic;
+    return replaceConfiguration(*candidate, _revision, registry, *validation);
+}
+
 bool ConfigurationManager::hasWiFiCredentials() const
 {
     return _initialized && _wifiCredentials.ssid[0] != '\0';

@@ -1525,7 +1525,7 @@ bool ConfigurationStorage::testTemporaryConfiguration(
         "Temporary Configuration Test"
     );
 
-    fixture->source.display.brightness.manualLevel = 100;
+    fixture->source.display.brightness.manualPercent = 100;
 
     ConfigurationStorageResult result =
         prepareTemporaryConfiguration(
@@ -1575,7 +1575,7 @@ bool ConfigurationStorage::testTemporaryConfiguration(
 
     // Detect different configuration values.
 
-    fixture->restored.display.brightness.manualLevel = 101;
+    fixture->restored.display.brightness.manualPercent = 41;
 
     check(
         compareConfigurations(
@@ -1658,7 +1658,7 @@ bool ConfigurationStorage::testTemporaryConfiguration(
         "Updated Temporary Configuration"
     );
 
-    fixture->source.display.brightness.manualLevel = 150;
+    fixture->source.display.brightness.manualPercent = 60;
 
     result = prepareTemporaryConfiguration(
         *this,
@@ -2265,7 +2265,7 @@ bool ConfigurationStorage::testConfigurationRecovery(
             "Recovery Sentinel"
         );
 
-        fixture->destination.display.brightness.manualLevel = 42;
+        fixture->destination.display.brightness.manualPercent = 42;
 
         return loadConfigurationWithRecovery(
             *this,
@@ -2291,7 +2291,7 @@ bool ConfigurationStorage::testConfigurationRecovery(
     {
         return
             destinationMatches("Recovery Sentinel") &&
-            fixture->destination.display.brightness.manualLevel == 42;
+            fixture->destination.display.brightness.manualPercent == 42;
     };
 
     // ----------------------------------------
@@ -2591,7 +2591,7 @@ bool ConfigurationStorage::testConfigurationRecovery(
         "Recovery Sentinel"
     );
 
-    fixture->destination.display.brightness.manualLevel = 42;
+    fixture->destination.display.brightness.manualPercent = 42;
 
     check(
         loadConfigurationWithRecovery(
@@ -3282,7 +3282,7 @@ bool ConfigurationStorage::testUnsupportedSchemaProtection(
             "Schema Recovery Sentinel"
         );
 
-        fixture->destination.display.brightness.manualLevel = 42;
+        fixture->destination.display.brightness.manualPercent = 42;
 
         const ConfigurationStorageResult loadResult =
             loadConfigurationWithRecovery(
@@ -3327,7 +3327,7 @@ bool ConfigurationStorage::testUnsupportedSchemaProtection(
                     fixture->destination.device.name,
                     "Schema Recovery Sentinel"
                 ) == 0 &&
-                fixture->destination.display.brightness.manualLevel == 42,
+                fixture->destination.display.brightness.manualPercent == 42,
                 "Failed recovery preserves destination"
             );
 
@@ -3792,7 +3792,7 @@ bool ConfigurationStorage::testConfigurationFailureScenarios(
         );
 
         fixture->destination.display
-            .brightness.manualLevel = 42;
+            .brightness.manualPercent = 42;
     };
 
     // ========================================

@@ -9,8 +9,13 @@ clipping, and once, loop, or bounce scrolling of oversized text and composite gl
 content. Schema 5 exposes speed, delays, and loop gap in both firmware profiles.
 [Configuration guide](docs/CONFIGURATION.md#content-presentation)
 
-Step 26.4 adds brightness adjustment, feedback, and deferred persistence. The settings
-menu comes before ambient light and presence integration. [Roadmap](docs/ROADMAP.md)
+Step 26.4 is complete and manually validated in Wokwi, including saved brightness
+restoration after an AUX software reboot. Manual brightness uses five-percentage-point
+steps from 5% to 100%. Automatic correction uses ten-percentage-point steps from 25% to
+200% and leaves LED output at the configured fallback until ambient light measurement
+and automatic brightness calculation are implemented. Schema 6 stores the two values
+independently, and the feedback overlay shows the selected value. The settings menu
+comes before ambient light and presence integration. [Roadmap](docs/ROADMAP.md)
 
 ## Project features and plans
 - 27 × 9 addressable RGBW LED matrix (243 pixels).

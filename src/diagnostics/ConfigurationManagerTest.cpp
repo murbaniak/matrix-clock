@@ -144,6 +144,10 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        legacy["display"].remove("brightnessOverlay");
+        legacy["display"]["brightness"].remove("manualPercent");
+        legacy["display"]["brightness"].remove("automaticCorrectionPercent");
+        legacy["display"]["brightness"]["manualLevel"] = 255;
         legacy["display"]["views"]["scrolling"]["pixelsPerSecond"] = 15;
         for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
         {
@@ -186,7 +190,8 @@ namespace
               fixture.snapshot.schemaVersion == ConfigurationLimits::SchemaVersion &&
               std::strcmp(fixture.snapshot.device.name, "Schema One Clock") == 0 &&
               !fixture.snapshot.device.location.resolved &&
-              fixture.snapshot.display.manualViewTimeoutMs == 5000,
+              fixture.snapshot.display.manualViewTimeoutMs == 5000 &&
+              fixture.snapshot.display.brightness.manualPercent == 100,
               "Migration retains the old device name and adds unresolved location");
 
         bool migratedOnRead = true;
@@ -194,7 +199,7 @@ namespace
                                       fixture.validation, &migratedOnRead) ==
                           ConfigurationStorageResult::Success && !migratedOnRead &&
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
-              "Migration persists v5 primary and retains original backup");
+              "Migration persists v6 primary and retains original backup");
 
         LocationConfig resolved = fixture.snapshot.device.location;
         std::strcpy(resolved.name, "Fixture");
@@ -229,6 +234,18 @@ namespace
                           std::strcmp(fixture.snapshot.device.location.name, "Fixture") == 0 &&
                           std::strcmp(fixture.snapshot.device.name, "Schema One Clock") == 0,
               "Commit resolved zero coordinates together with the location name");
+
+        const uint32_t beforeBrightness = manager->getRevision();
+        check(statistics, manager->commitBrightness({75, 0}, registry) == UpdateResult::Success &&
+                          manager->commitBrightness({75, 0}, registry) == UpdateResult::Success &&
+                          manager->getRevision() == beforeBrightness + 1 &&
+                          manager->commitBrightness({0, 140}, registry) == UpdateResult::Success &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                          ConfigurationStorageResult::Success &&
+                          fixture.snapshot.display.brightness.manualPercent == 75 &&
+                          fixture.snapshot.display.brightness.automaticCorrectionPercent == 140 &&
+                          fixture.snapshot.device.location.resolved,
+              "Brightness patches survive reload, preserve location and skip unchanged writes");
 
         WiFiCredentials restored{};
         check(statistics, credentials.loadWiFiCredentials(restored) == CredentialResult::Success &&

@@ -307,7 +307,7 @@ namespace
             "UNRESTORED"
         );
 
-        fixture.restored.display.brightness.manualLevel = 0;
+        fixture.restored.display.brightness.manualPercent = 0;
 
         fixture.originalJson.rewind();
 
@@ -466,7 +466,7 @@ namespace
         auto& brightness = config.display.brightness;
 
         brightness.mode = BrightnessMode::Manual;
-        brightness.manualLevel = 100;
+        brightness.manualPercent = 100;
         brightness.minimumLevel = 0;
         brightness.maximumLevel = 200;
         brightness.fallbackLevel = 80;
@@ -617,7 +617,7 @@ namespace
 
         brightness.minimumLevel = 0;
         brightness.maximumLevel = 255;
-        brightness.manualLevel = 255;
+        brightness.manualPercent = 100;
         brightness.fallbackLevel = 255;
         brightness.deadband = 255;
 
@@ -1075,6 +1075,9 @@ namespace
     {
         ConfigurationDefaults::apply(fixture.restored, ConfigurationProfile::Production);
         fixture.restored.display.manualViewTimeoutMs = 7400;
+        fixture.restored.display.brightness.manualPercent = 80;
+        fixture.restored.display.brightness.automaticCorrectionPercent = 170;
+        fixture.restored.display.brightnessOverlay.durationMs = 4500;
         auto& appearance = fixture.restored.display.views.time.appearance;
         appearance.foregroundColor = MatrixColor(9, 8, 7, 6);
         appearance.foregroundBrightness = 130;
@@ -1102,14 +1105,18 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 5 round-trips manual timeout and manual-only entry");
+              "Schema 6 round-trips manual timeout and manual-only entry");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 5 round-trips foreground and background appearance");
+              "Schema 6 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 5 round-trips presentation");
+              "Schema 6 round-trips presentation");
+        check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
+              fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
+              fixture.restored.display.brightnessOverlay.durationMs == 4500,
+              "Schema 6 round-trips brightness settings and overlay");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1117,6 +1124,19 @@ namespace
             check(statistics, false, "Prepare schema 2 fixture");
             return;
         }
+
+        legacy["schemaVersion"] = 5;
+        legacy["display"].remove("brightnessOverlay");
+        legacy["display"]["brightness"].remove("manualPercent");
+        legacy["display"]["brightness"].remove("automaticCorrectionPercent");
+        legacy["display"]["brightness"]["manualLevel"] = 64;
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
+              migrated && fixture.restored.display.brightness.manualPercent == 25 &&
+              fixture.restored.display.brightness.automaticCorrectionPercent == 100 &&
+              fixture.restored.display.brightnessOverlay.durationMs == 3000 &&
+              fixture.restored.display.brightnessOverlay.appearance.presentation.scrollStartDelayMs == 500,
+              "Schema 5 brightness migration preserves level and adds correction and overlay defaults");
 
         legacy["schemaVersion"] = 4;
         legacy["display"]["views"]["scrolling"]["pixelsPerSecond"] = 23;
@@ -1424,11 +1444,11 @@ namespace
             "Boolean instead of integer",
             [](JsonDocument& doc)
             {
-                doc["display"]["brightness"]["manualLevel"] =
+                doc["display"]["brightness"]["manualPercent"] =
                     true;
             },
             Code::InvalidType,
-            "display.brightness.manualLevel"
+            "display.brightness.manualPercent"
         );
 
         testModifiedJson(
@@ -1437,11 +1457,11 @@ namespace
             "String instead of integer",
             [](JsonDocument& doc)
             {
-                doc["display"]["brightness"]["manualLevel"] =
+                doc["display"]["brightness"]["manualPercent"] =
                     "64";
             },
             Code::InvalidType,
-            "display.brightness.manualLevel"
+            "display.brightness.manualPercent"
         );
 
         testModifiedJson(
@@ -1450,11 +1470,11 @@ namespace
             "Fractional integer value",
             [](JsonDocument& doc)
             {
-                doc["display"]["brightness"]["manualLevel"] =
+                doc["display"]["brightness"]["manualPercent"] =
                     64.5;
             },
             Code::InvalidType,
-            "display.brightness.manualLevel"
+            "display.brightness.manualPercent"
         );
 
         testModifiedJson(
@@ -1463,11 +1483,11 @@ namespace
             "Negative unsigned integer",
             [](JsonDocument& doc)
             {
-                doc["display"]["brightness"]["manualLevel"] =
+                doc["display"]["brightness"]["manualPercent"] =
                     -1;
             },
             Code::ValueOutOfRange,
-            "display.brightness.manualLevel"
+            "display.brightness.manualPercent"
         );
 
         testModifiedJson(
@@ -1476,11 +1496,11 @@ namespace
             "Unsigned 8-bit overflow",
             [](JsonDocument& doc)
             {
-                doc["display"]["brightness"]["manualLevel"] =
+                doc["display"]["brightness"]["manualPercent"] =
                     256;
             },
             Code::ValueOutOfRange,
-            "display.brightness.manualLevel"
+            "display.brightness.manualPercent"
         );
 
         testModifiedJson(
@@ -2175,7 +2195,7 @@ namespace
             statistics,
             config.display.brightness.mode ==
                 BrightnessMode::Manual &&
-            config.display.brightness.manualLevel == 100,
+            config.display.brightness.manualPercent == 100,
             "Brightness settings restored"
         );
 
@@ -2931,7 +2951,7 @@ namespace
             "Memory Buffer Test"
         );
 
-        fixture.source.display.brightness.manualLevel = 100;
+        fixture.source.display.brightness.manualPercent = 100;
 
         fixture.originalJson.clear();
 
@@ -3042,7 +3062,7 @@ namespace
                 "MEMORY BUFFER SENTINEL"
             );
 
-            fixture.restored.display.brightness.manualLevel = 42;
+            fixture.restored.display.brightness.manualPercent = 42;
         };
 
         const auto testAccepted =

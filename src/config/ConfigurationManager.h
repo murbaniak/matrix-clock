@@ -9,6 +9,7 @@
 #include "ConfigurationUpdateResult.h"
 #include "ValidationResult.h"
 #include "WiFiCredentials.h"
+#include "BrightnessSaveState.h"
 
 class ViewRegistry;
 class ConfigurationStorage;
@@ -63,6 +64,9 @@ public:
     ConfigurationUpdateResult commitResolvedLocation(
         const LocationConfig& location, uint32_t expectedRevision, const ViewRegistry& registry
     );
+
+    ConfigurationUpdateResult commitBrightness(
+        const BrightnessChange& change, const ViewRegistry& registry);
 
     bool hasWiFiCredentials() const;
 

@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -54,7 +54,8 @@
     "manualViewTimeoutMs": 5000,
     "brightness": {
       "mode": "automatic",
-      "manualLevel": 64,
+      "manualPercent": 25,
+      "automaticCorrectionPercent": 100,
       "minimumLevel": 2,
       "maximumLevel": 255,
       "fallbackLevel": 64,
@@ -69,6 +70,20 @@
         { "lux": 1000, "level": 160 },
         { "lux": 2000, "level": 255 }
       ]
+    },
+    "brightnessOverlay": {
+      "durationMs": 3000,
+      "foregroundColor": "#000000FF",
+      "foregroundBrightness": 255,
+      "backgroundColor": "#00000000",
+      "backgroundBrightness": 0,
+      "alignment": "center",
+      "overflow": "scroll",
+      "scrollMode": "bounce",
+      "scrollSpeed": 10,
+      "scrollStartDelayMs": 500,
+      "scrollEndDelayMs": 500,
+      "scrollGapPixels": 5
     },
     "presence": {
       "enabled": true,

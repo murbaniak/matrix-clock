@@ -74,6 +74,32 @@ enable the scrolling sequence entry for at least 10 seconds and set its text to
 Compare `clip` and `scroll` with bounce selected. Restore the normal configuration
 afterward. [Presentation properties](CONFIGURATION.md#content-presentation)
 
+### Brightness feedback checks
+
+Use a temporary Wokwi Basic configuration and a fresh simulator tab. Test both brightness
+modes. In manual mode, tap and hold PLUS/MINUS, checking 5-point steps and both 5% and 100%
+limits. Automatic mode uses 10-point steps between 25% and 200%. Check that fallback
+output stays steady while the correction changes because ambient light measurement and
+automatic brightness calculation are pending. Release after a hold and check that
+there is no extra adjustment. At a limit, verify that the overlay still appears.
+
+Check both overlay symbols, centered short values, and the scroll of an oversized
+percentage such as 200%. Lower overlay scroll speed to verify it stays visible through
+the endpoint delay. Let it expire during cycling and during manual navigation, checking
+the underlying view and remaining time. Try SELECT short and long presses and SET
+while the overlay is active. PLUS and MINUS have no global effect in settings.
+
+Use several rapid adjustments and look for one `[BRIGHTNESS] Configuration saved`
+line after five seconds of inactivity. Repeated gestures at the limit should not
+produce another save.
+
+To verify persistence, wait for the save line, then hold **AUX** for about three seconds
+without closing the Wokwi tab. The temporary shortcut prints
+`[APP] AUX long press: restarting ESP32` and calls `ESP.restart()`. Verify that the
+startup logs reappear and the saved percentage is restored in the same mode.
+AUX short press stays unassigned. The shortcut works in both Basic profiles and leaves
+deferred saving on its normal schedule. Restore the normal configuration after testing.
+
 ## Diagnostics
 
 | Level | Coverage |

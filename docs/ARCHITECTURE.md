@@ -35,7 +35,10 @@ modal dismissal restart automatic cycling at its first eligible entry. SELECT lo
 ends manual navigation and opens the temporary settings modal, which displays centered `SET`.
 While a modal is active, sequence advancement is suspended.
 The settings view is supplied directly as a modal and remains outside the configuration view
-registry. Other button actions are unassigned.
+registry. PLUS and MINUS adjust brightness on short press and repeat outside modals. SELECT
+keeps its navigation action and dismisses feedback as part of that action. SET dismisses
+feedback. AUX long press temporarily restarts the ESP32 for persistence validation.
+AUX short press remains unassigned.
 
 ## Display
 
@@ -59,6 +62,20 @@ on entry. Changes to the glyph sequence, viewport width or presentation restart 
 blinking glyph keeps its place in the measured sequence. ScrollingTextView uses the
 same presentation path as other text views. Overlays can use the same graphics and
 scroller APIs independently of the view registry.
+
+The display task renders a modal first, then an active temporary overlay, then the
+sequence view. The overlay owns copied content and its own scrolling state. Behind it,
+automatic cycling and the manual timeout pause, while event dispatch continues. Dismissal
+releases the pause without re-entering the underlying view. Brightness feedback uses its
+own colors, relative brightness, alignment and scrolling, with the same global brightness
+and power limiter as the rest of the display. Short content aligns statically. Oversized
+content scrolls, and the timeout extends through the forward traversal and endpoint
+delay. A new adjustment refreshes the timeout.
+
+Brightness input publishes changed percentages through a small synchronized handoff.
+The Arduino loop waits for five seconds of inactivity and asks ConfigurationManager to
+patch the latest configuration. A generation check protects newer adjustments during
+a save, and failures retry after five seconds. LittleFS remains on the configuration owner.
 
 [OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) listens for retained
 `WeatherChanged` events, including while inactive. [IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp)

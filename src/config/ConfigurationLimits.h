@@ -6,7 +6,7 @@
 namespace ConfigurationLimits
 {
     // Configuration schema
-    constexpr uint16_t SchemaVersion = 5;
+    constexpr uint16_t SchemaVersion = 6;
     constexpr size_t MaxPostalCodeLength = 16;
     constexpr size_t MaxLocationNameLength = 63;
 

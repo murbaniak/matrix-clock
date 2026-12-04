@@ -512,12 +512,12 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
 
     reset();
 
-    brightness.manualLevel = 0;
+    brightness.manualPercent = 0;
 
     expect(
         "Manual brightness outside limits",
         invalid(
-            "display.brightness.manualLevel",
+            "display.brightness.manualPercent",
             ValidationErrorCode::ValueOutOfRange
         )
     );
@@ -536,12 +536,11 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
         )
     );
 
-    // Test 6: Zero brightness permitted.
+    // Test 6: Zero automatic fallback permitted.
 
     reset();
 
     brightness.minimumLevel = 0;
-    brightness.manualLevel = 0;
     brightness.fallbackLevel = 0;
 
     expect("Zero brightness permitted", valid());
@@ -1894,21 +1893,21 @@ void testConfigurationManager(
     expect(
         "Production defaults",
         !snapshot.services.wifi.enabled &&
-        snapshot.display.brightness.manualLevel == 64 &&
+        snapshot.display.brightness.manualPercent == 25 &&
         snapshot.display.brightness.fallbackLevel == 64
     );
 
     // Test 8: Snapshot independence.
 
     snapshot.device.name[0] = '\0';
-    snapshot.display.brightness.manualLevel = 10;
+    snapshot.display.brightness.manualPercent = 10;
     snapshot.display.sequence.entryCount = 0;
 
     expect(
         "Snapshot independence",
         manager.getSnapshot(snapshot, revision) &&
         snapshot.device.name[0] != '\0' &&
-        snapshot.display.brightness.manualLevel == 64 &&
+        snapshot.display.brightness.manualPercent == 25 &&
         snapshot.display.sequence.entryCount == 5 &&
         revision == 1
     );
@@ -1933,7 +1932,7 @@ void testConfigurationManager(
         "Active configuration preserved",
         manager.getSnapshot(snapshot, revision) &&
         !snapshot.services.wifi.enabled &&
-        snapshot.display.brightness.manualLevel == 64 &&
+        snapshot.display.brightness.manualPercent == 25 &&
         revision == 1
     );
 
@@ -1962,7 +1961,7 @@ void testConfigurationManager(
             "Wokwi-GUEST"
         ) == 0 &&
         snapshot.services.wifi.channel == 6 &&
-        snapshot.display.brightness.manualLevel == 255 &&
+        snapshot.display.brightness.manualPercent == 100 &&
         snapshot.display.brightness.fallbackLevel == 255 &&
         revision == 1
     );
@@ -1973,7 +1972,7 @@ void testConfigurationManager(
         "Independent manager instances",
         manager.getSnapshot(snapshot, revision) &&
         !snapshot.services.wifi.enabled &&
-        snapshot.display.brightness.manualLevel == 64 &&
+        snapshot.display.brightness.manualPercent == 25 &&
         revision == 1
     );
 
@@ -2070,7 +2069,7 @@ void testConfigurationTransactions(
 
     // Test 4: Successful replacement.
 
-    candidate.display.brightness.manualLevel = 100;
+    candidate.display.brightness.manualPercent = 100;
 
     expect(
         "Successful replacement",
@@ -2084,18 +2083,18 @@ void testConfigurationTransactions(
     expect(
         "Committed configuration",
         manager.getSnapshot(snapshot, revision) &&
-        snapshot.display.brightness.manualLevel == 100 &&
+        snapshot.display.brightness.manualPercent == 100 &&
         revision == 2
     );
 
     // Test 6: Candidate independence.
 
-    candidate.display.brightness.manualLevel = 150;
+    candidate.display.brightness.manualPercent = 60;
 
     expect(
         "Candidate independence",
         manager.getSnapshot(snapshot, revision) &&
-        snapshot.display.brightness.manualLevel == 100 &&
+        snapshot.display.brightness.manualPercent == 100 &&
         revision == 2
     );
 
@@ -2129,14 +2128,14 @@ void testConfigurationTransactions(
     expect(
         "Configuration preserved after conflict",
         manager.getSnapshot(snapshot, revision) &&
-        snapshot.display.brightness.manualLevel == 100 &&
+        snapshot.display.brightness.manualPercent == 100 &&
         revision == 2
     );
 
     // Test 11: Invalid candidate.
 
     candidate = snapshot;
-    candidate.display.brightness.manualLevel = 0;
+    candidate.display.brightness.manualPercent = 0;
 
     expect(
         "Invalid candidate rejected",
@@ -2157,7 +2156,7 @@ void testConfigurationTransactions(
             ValidationErrorCode::ValueOutOfRange &&
         std::strcmp(
             error->path,
-            "display.brightness.manualLevel"
+            "display.brightness.manualPercent"
         ) == 0
     );
 
@@ -2166,7 +2165,7 @@ void testConfigurationTransactions(
     expect(
         "Configuration preserved after validation failure",
         manager.getSnapshot(snapshot, revision) &&
-        snapshot.display.brightness.manualLevel == 100 &&
+        snapshot.display.brightness.manualPercent == 100 &&
         revision == 2
     );
 
@@ -2215,7 +2214,7 @@ void testConfigurationTransactions(
 
     candidate = snapshot;
 
-    candidate.display.brightness.manualLevel = 150;
+    candidate.display.brightness.manualPercent = 60;
 
     expect(
         "Corrected candidate accepted",
@@ -2234,7 +2233,7 @@ void testConfigurationTransactions(
         "Kitchen Clock"
     );
 
-    candidate.display.brightness.manualLevel = 200;
+    candidate.display.brightness.manualPercent = 80;
     candidate.display.sequence.entries[0].durationMs = 15000;
     candidate.display.views.time.blinkColon = false;
 
@@ -2254,7 +2253,7 @@ void testConfigurationTransactions(
             snapshot.device.name,
             "Kitchen Clock"
         ) == 0 &&
-        snapshot.display.brightness.manualLevel == 200 &&
+        snapshot.display.brightness.manualPercent == 80 &&
         snapshot.display.sequence.entries[0].durationMs ==
             15000 &&
         !snapshot.display.views.time.blinkColon &&
@@ -2270,7 +2269,7 @@ void testConfigurationTransactions(
         "Invalid Clock"
     );
 
-    candidate.display.brightness.manualLevel = 220;
+    candidate.display.brightness.manualPercent = 86;
     candidate.display.manualViewTimeoutMs = 0;
 
     expect(
@@ -2288,7 +2287,7 @@ void testConfigurationTransactions(
             snapshot.device.name,
             "Kitchen Clock"
         ) == 0 &&
-        snapshot.display.brightness.manualLevel == 200 &&
+        snapshot.display.brightness.manualPercent == 80 &&
         snapshot.display.sequence.entries[0].durationMs ==
             15000 &&
         !snapshot.display.views.time.blinkColon &&
@@ -2328,7 +2327,7 @@ void testConfigurationTransactions(
             snapshot.device.name,
             "Matrix Clock"
         ) == 0 &&
-        snapshot.display.brightness.manualLevel == 64 &&
+        snapshot.display.brightness.manualPercent == 25 &&
         snapshot.display.sequence.entries[0].durationMs ==
             10000 &&
         snapshot.display.views.time.blinkColon &&
@@ -2378,7 +2377,7 @@ void testDefaults(ApplicationConfig& applicationConfig)
 
     applicationConfig.services.wifi.ssid[0] = '\0';
 
-    applicationConfig.display.brightness.manualLevel = 10;
+    applicationConfig.display.brightness.manualPercent = 10;
 
     applicationConfig.display.sequence.entryCount = 0;
 

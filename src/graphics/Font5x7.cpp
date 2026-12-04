@@ -293,6 +293,11 @@ namespace
     };
 
     // Width: 1
+    constexpr uint8_t Sun[7] =
+    {
+        0b00100, 0b10101, 0b01110, 0b11111, 0b01110, 0b10101, 0b00100
+    };
+
     constexpr uint8_t Colon[7] =
     {
         0, 0, 1, 0, 0, 1, 0
@@ -477,6 +482,7 @@ Glyph Font5x7::getGlyph(
         case 0x00B0: return {3, Degree};
 
         // Custom pictograms
+        case FontSymbols::Sun:   return {5, Sun};
         case FontSymbols::House: return {5, House};
         case FontSymbols::Tree:  return {5, Tree};        
 

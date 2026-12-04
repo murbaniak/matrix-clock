@@ -19,7 +19,8 @@ struct BrightnessConfig
 {
     BrightnessMode mode = BrightnessMode::Automatic;
 
-    uint8_t manualLevel = 64;
+    uint8_t manualPercent = 25;
+    uint8_t automaticCorrectionPercent = 100;
 
     uint8_t minimumLevel = 2;
     uint8_t maximumLevel = 255;

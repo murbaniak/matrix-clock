@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 5 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 6 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -101,7 +101,7 @@ foreground color at 255 and black background at 0.
 The renderer scales foreground and background independently. Foreground pixels replace
 background pixels. Global brightness then applies to the complete frame under the existing
 power limit. To test an off display with a static configuration, set global brightness mode
-to `manual` and set both `minimumLevel` and `manualLevel` to 0.
+to `automatic` and set both `minimumLevel` and `fallbackLevel` to 0.
 
 ## Content presentation
 
@@ -127,15 +127,34 @@ Centered, clipped temperature views use their established split icon and right-a
 value layout. A different alignment or scroll overflow presents the icon and value as
 one measured run inside the one-pixel margins.
 
-The scrolling text view uses these same settings. Schema 5 uses `scrollSpeed` and
+The scrolling text view uses these same settings. Schemas 5 and 6 use `scrollSpeed` and
 rejects `pixelsPerSecond`. The `legacyMarquee` runtime flag was removed. Compatibility
 with older scrolling configurations is handled during schema migration.
 
+## Global brightness and feedback
+
+`display.brightness.mode` selects `manual` or `automatic`. `manualPercent` ranges
+from 5 to 100 and changes in steps of five percentage points. The firmware converts it
+to 0?255 at the display boundary. `automaticCorrectionPercent` ranges from 25 to 200,
+defaults to 100 and changes in steps of ten percentage points. Automatic correction
+currently has no effect on actual LED brightness because ambient light measurement
+and the automatic brightness algorithm are pending. Automatic mode uses the configured
+fallback. The two percentages are stored independently.
+
+`display.brightnessOverlay` has a positive `durationMs` (default 3000) plus the flat
+appearance and presentation fields used by views. Its defaults are white on black,
+foreground/background brightness 255/0, center alignment, scroll overflow, bounce mode,
+10 pixels per second, 500 ms at each endpoint, and a five-pixel loop gap. The timeout can
+extend to cover the latest forward traversal and endpoint delay. The overlay uses global
+brightness and power limiting.
+
 ## Schema migration
 
-Versions 1 through 4 use their respective property and type rules and migrate to version 5.
-Migration adds the presentation defaults, centered alignment and clipping. For the
-scrolling text view it maps legacy `pixelsPerSecond` to `scrollSpeed` and selects left
+Versions 1 through 5 use their respective property and type rules and migrate to version 6.
+The old `manualLevel` maps to its nearest percentage, with a floor of 5%. Migration also
+adds automatic correction at 100% and the default overlay. Schemas before 5 receive
+presentation defaults.
+For the scrolling text view, migration from schemas before 5 maps legacy `pixelsPerSecond` to `scrollSpeed` and selects left
 alignment, scroll overflow, loop mode, zero delays, and a display-width gap. This keeps
 the speed and spacing of the former marquee. With generic presentation, oversized
 text starts at its left edge and text that fits stays static. Version 4 appearance

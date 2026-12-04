@@ -14,12 +14,18 @@
 - Step 26.2 added configurable view colors and relative brightness with schema 4 migration.
 - Step 26.3 completed generic content alignment and automatic scrolling with schema 5 migration and manual Wokwi validation.
 
+- Step 26.4 completed button brightness adjustment, feedback overlays, and deferred persistence with schema 6 migration. Manual Wokwi validation confirmed persistence across AUX software reboots.
+
 ## Next work
 
-1. **Step 26.4** adds manual brightness adjustment in five-percentage-point steps, a visual feedback overlay, and deferred persistence. Automatic brightness correction uses ten-percentage-point steps when implemented. See the [input decisions](DECISIONS.md#step-26-input-decisions).
-2. **Subsequent increments** complete the settings menu.
-3. **After the settings menu is functional**, integrate ambient light and presence sensing.
-4. **Other backlog work** includes an OpenWeather adapter, runtime location and provider selection, evaluation of a local web configuration interface, and Google Calendar integration. Physical commissioning remains open.
+1. **Settings menu.** Complete the interactive settings menu.
+2. **After the settings menu is functional**, integrate ambient light and presence sensing.
+3. **Other backlog work** includes an OpenWeather adapter, runtime location and provider selection, evaluation of a local web configuration interface, and Google Calendar integration. Physical commissioning remains open.
+
+## Final development tasks
+
+- Remove the temporary AUX long-press reboot shortcut after persistence validation and
+  before final release.
 
 ## Weather and indoor display backlog
 

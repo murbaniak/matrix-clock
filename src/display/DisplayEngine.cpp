@@ -1,4 +1,5 @@
 #include "DisplayEngine.h"
+#include "BrightnessAdjustment.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -272,6 +273,8 @@ bool DisplayEngine::activateModalView(View& view)
     const uint64_t nowMs =
         monotonicMs();
 
+    _viewStartMs += _overlay.dismiss(nowMs);
+
     // Deactivate the current sequence view.
 
     View* currentView = getActiveView();
@@ -359,7 +362,7 @@ void DisplayEngine::updateActiveView(
 {
     // Suspend automatic cycling in modal mode.
 
-    if (_mode == DisplayMode::Modal)
+    if (_mode == DisplayMode::Modal || _overlay.active())
     {
         return;
     }
@@ -402,6 +405,7 @@ void DisplayEngine::advanceToNextView()
     if (!isDisplayTaskContext() || isModalViewActive())
         return;
 
+    dismissOverlay();
     size_t nextIndex = 0;
     if (_displaySequence.findNextEnabledEntry(
             _activeSequenceIndex + 1, SequenceSelection::Manual, nextIndex))
@@ -475,6 +479,48 @@ void DisplayEngine::saveFrame()
 // Brightness control
 // --------------------------------------------------
 
+void DisplayEngine::applyManualBrightness(uint8_t percent)
+{
+    if (!isDisplayTaskContext())
+        return;
+    const auto level = BrightnessAdjustment::manualLevel(percent);
+    _targetBrightness.store(level, std::memory_order_relaxed);
+    _brightnessController.setImmediate(level);
+}
+
+void DisplayEngine::applyAutomaticCorrection(uint8_t percent)
+{
+    if (!isDisplayTaskContext())
+        return;
+
+    _automaticCorrectionPercent = percent;
+    if (_brightnessMode == BrightnessMode::Automatic && _hasCalculatedAutomaticLevel)
+        setTargetBrightness(BrightnessAdjustment::correctedLevel(_calculatedAutomaticLevel, percent));
+}
+
+void DisplayEngine::setCalculatedAutomaticBrightness(uint8_t level)
+{
+    if (!isDisplayTaskContext())
+        return;
+
+    _calculatedAutomaticLevel = level;
+    _hasCalculatedAutomaticLevel = true;
+    applyAutomaticCorrection(_automaticCorrectionPercent);
+}
+
+void DisplayEngine::showOverlay(const ContentRun* runs, size_t count,
+                                const ViewAppearanceConfig& appearance, uint32_t durationMs)
+{
+    if (isDisplayTaskContext() && !isModalViewActive())
+        _overlay.show(_graphics, runs, count, appearance, durationMs, monotonicMs());
+}
+
+void DisplayEngine::dismissOverlay()
+{
+    if (isDisplayTaskContext())
+        _viewStartMs += _overlay.dismiss(monotonicMs());
+}
+
 void DisplayEngine::setTargetBrightness(
     uint8_t brightness
 )
@@ -507,9 +553,11 @@ bool DisplayEngine::configureBrightness(
 
     const uint8_t initialBrightness =
         config.mode == BrightnessMode::Manual
-            ? config.manualLevel
+            ? BrightnessAdjustment::manualLevel(config.manualPercent)
             : config.fallbackLevel;
 
+    _brightnessMode = config.mode;
+    _automaticCorrectionPercent = config.automaticCorrectionPercent;
     _brightnessTransitionMs = config.transitionMs;
 
     _targetBrightness.store(
@@ -642,17 +690,20 @@ void DisplayEngine::run()
 
         // Change active view if required.
 
+        if (_overlay.expired(nowMs))
+            _viewStartMs += _overlay.dismiss(nowMs);
         updateActiveView(nowMs);
 
-        View* activeView = getActiveView();
-        _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
-
-        if (activeView != nullptr)
+        if (_overlay.active() && !isModalViewActive())
         {
-            activeView->render(
-                _graphics,
-                nowMs
-            );
+            _overlay.render(_graphics, nowMs);
+        }
+        else
+        {
+            View* activeView = getActiveView();
+            _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
+            if (activeView)
+                activeView->render(_graphics, nowMs);
         }
 
         renderedFrames++;

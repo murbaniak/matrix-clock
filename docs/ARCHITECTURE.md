@@ -26,19 +26,40 @@ inputs every 10 ms and debounces each input for 30 ms using monotonic time. It p
 typed `ButtonInput` events through the FIFO queue with no retention. The event carries
 the button ID and action. A full queue drops new button events without retry.
 
-[InputController](../src/app/InputController.cpp) receives these events through the existing
-dispatcher on the display task. SELECT short press advances to the next enabled entry and
-restarts the configured one-shot manual timeout. Enabled zero-duration entries are available
-during manual navigation. Automatic cycling considers enabled positive-duration entries and
-leaves a lone automatic entry active without repeated lifecycle calls. Timeout expiry and
-modal dismissal restart automatic cycling at its first eligible entry. SELECT long press
-ends manual navigation and opens the temporary settings modal, which displays centered `SET`.
-While a modal is active, sequence advancement is suspended.
-The settings view is supplied directly as a modal and remains outside the configuration view
-registry. PLUS and MINUS adjust brightness on short press and repeat outside modals. SELECT
-keeps its navigation action and dismisses feedback as part of that action. SET dismisses
-feedback. AUX long press temporarily restarts the ESP32 for persistence validation.
-AUX short press remains unassigned.
+[InputController](../src/app/InputController.cpp) receives button events on the display
+task. Outside settings, SELECT short press advances through enabled sequence entries,
+including manual-only entries, and restarts the manual timeout. SELECT long press or SET
+short press opens settings. A SET press that dismisses a brightness overlay consumes that
+gesture. PLUS and MINUS adjust brightness outside modals. AUX long press temporarily
+restarts the ESP32, and AUX short press remains unassigned.
+
+## Physical settings menu
+
+[MenuNavigation](../src/menu/MenuNavigation.h) traverses static definitions using a four-level
+stack and preserves each parent's selection. [SettingsView](../src/views/SettingsView.cpp)
+uses the existing modal path outside the view registry. It renders one selected label with
+independent appearance and scroll state. PLUS and MINUS select the previous and next item
+on taps or repeats. SET enters a submenu or activates the selected item. SELECT backs out
+one level or exits at the root, and SELECT long press exits from any level. The display
+task associates each gesture with its original modal context so a held button cannot act
+in the next context. The menu dismisses after 60 seconds by default, counting from entry
+or the last navigation action.
+
+The root contains Display, Views, Time and System. Navigation and the System Exit action
+are active. Other leaf entries show `NOT AVAILABLE` on selection.
+
+The menu has priority over the temporary overlay and sequence. Opening it dismisses
+brightness feedback and pauses the active entry's duration, manual timeout and scrolling
+state. Dismissal resumes the same entry without an exit and re-entry. Events still reach
+normal views, services continue, and the Arduino loop continues pending saves. Labels that
+fit are centered by default and longer labels use the shared scroller. The power limiter
+still sees the complete frame.
+
+The physical menu will contain essential operational settings. Reusable value editors and
+configuration transactions are planned for Step 27.2. Advanced configuration belongs to
+the planned embedded web interface, which will use a versioned REST API. Physical menu
+and API clients will share ConfigurationManager and application services. The API is also
+intended for potential mobile and home automation clients.
 
 ## Display
 
@@ -50,7 +71,7 @@ The display task resolves the active view after dispatch and sequence updates, t
 entire framebuffer to that view's effective background. Configurable views compose shared
 appearance settings. Local brightness scales the foreground and background independently,
 and drawing replaces foreground pixels directly. A hidden clock colon uses the background
-color. Settings keeps its white text and black background. The driver combines global
+color. Settings has its own configurable appearance. The driver combines global
 brightness with the existing power limit using the complete frame. Global brightness zero
 sends black pixels while rendering, event dispatch and services continue.
 
@@ -79,7 +100,7 @@ a save, and failures retry after five seconds. LittleFS remains on the configura
 
 [OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) listens for retained
 `WeatherChanged` events, including while inactive. [IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp)
-uses the existing simulated reading of 23 °C until the indoor sensor service in Step 31.
+uses the existing simulated reading of 23 °C until the indoor sensor service is implemented.
 The existing `indoor` and `outdoor` registry IDs still select the two views. Their shared
 [TemperatureView](../src/views/TemperatureView.cpp) handles formatting, units, unavailable data
 and drawing. It reserves one pixel at each edge and leaves at least one blank column between

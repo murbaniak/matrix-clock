@@ -32,17 +32,24 @@ void InputController::onEvent(const Event& event)
     if (event.id() != AppEvents::ButtonInput || !event.getPayload(button))
         return;
 
-    switch (inputAction(button, _displayEngine.isModalViewActive()))
+    const bool modalActive = _displayEngine.isModalViewActive();
+    const bool settingsActive = _displayEngine.isModalViewActive(_settingsView);
+    const bool consumePress = button.id == ButtonId::Set && _displayEngine.isOverlayActive();
+    if (!_gestures.accepts(button, _displayEngine.modalGeneration(), consumePress))
+        return;
+
+    switch (inputAction(button, modalActive, settingsActive))
     {
         case InputAction::AdvanceView:
             _displayEngine.advanceToNextView();
             break;
 
+        case InputAction::OpenSettings:
         case InputAction::ToggleSettings:
             if (_displayEngine.isModalViewActive(_settingsView))
                 _displayEngine.dismissModalView();
             else if (!_displayEngine.isModalViewActive())
-                _displayEngine.activateModalView(_settingsView);
+                _displayEngine.activateModalView(_settingsView, ModalExitBehavior::ResumeSequence);
             break;
 
         case InputAction::DismissOverlay:
@@ -57,6 +64,19 @@ void InputController::onEvent(const Event& event)
             adjustBrightness(false);
             break;
 
+        case InputAction::MenuPrevious:
+            interactWithMenu(MenuCommand::Previous);
+            break;
+        case InputAction::MenuNext:
+            interactWithMenu(MenuCommand::Next);
+            break;
+        case InputAction::MenuEnter:
+            interactWithMenu(MenuCommand::Enter);
+            break;
+        case InputAction::MenuBack:
+            interactWithMenu(MenuCommand::Back);
+            break;
+
         case InputAction::TemporaryRestart:
             // Temporary: reboot in place for persistence validation.
             Serial.println("[APP] AUX long press: restarting ESP32");
@@ -67,6 +87,13 @@ void InputController::onEvent(const Event& event)
         case InputAction::None:
             break;
     }
+}
+
+void InputController::interactWithMenu(MenuCommand command)
+{
+    const uint64_t nowMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+    if (_settingsView.interact(command, nowMs) == MenuResult::Exit)
+        _displayEngine.dismissModalView();
 }
 
 void InputController::adjustBrightness(bool increase)

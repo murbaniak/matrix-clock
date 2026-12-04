@@ -76,6 +76,7 @@ namespace ViewAppearanceTest
         }
 
         SettingsView settings;
+        settings.onEnter(0);
         render(settings, 0);
         return buffer.getPixel(0, 0) == MatrixColors::Black;
     }

@@ -18,12 +18,12 @@ These entries describe the checked-in design unless marked as planned.
 ## Step 26 input decisions
 
 InputController maps gestures on the display task through the existing dispatcher. Manual and
-automatic advancement share a transition. The placeholder settings view uses the existing
-exclusive modal lifecycle, with dismissal restarting at the first automatic entry.
+automatic advancement share a transition. The original placeholder used the exclusive modal lifecycle, with dismissal restarting
+at the first automatic entry. Step 27.1 replaces that settings-specific behavior.
 
 Step 26.1 keeps automatic and manual eligibility in one ordered sequence. Enabled entries
 with zero duration are manual-only. Any manual selection uses the display-level one-shot
-timeout. Expiry and modal dismissal restart automatic cycling at the first enabled entry
+timeout. Manual timeout expiry restarts automatic cycling at the first enabled entry
 with a positive duration.
 
 Step 26.2 composes RGBW appearance and two relative brightness levels into each view's
@@ -42,6 +42,25 @@ debounces persistence for five seconds after the last value change and applies a
 field-level patch through ConfigurationManager. A temporary AUX long press reboots
 the device so persistence can be verified in the same Wokwi session. The shortcut
 uses the normal save schedule and is slated for removal during final development.
+
+## Step 27.1 and planned settings work
+
+The physical menu uses static definitions, bounded navigation, and the existing display
+modal and scrolling infrastructure. It resumes the suspended view and timing on exit.
+Only navigation and Exit are active in Step 27.1. Other leaves show `NOT AVAILABLE`
+when selected. Editors will submit configuration changes through ConfigurationManager
+in Step 27.2. Menu navigation, rendering and display restoration passed manual Wokwi validation.
+
+The physical menu focuses on essential operational settings. Advanced settings will
+use an API-first design with application services and a versioned REST API. The embedded
+HTML, CSS and vanilla JavaScript client will use the same API available to potential
+mobile and home automation clients.
+
+For Step 27.3, factory reset will restore application defaults, clear stored Wi-Fi
+credentials, discard pending configuration changes, and restart the device. The reset
+will preserve the LittleFS partition and web assets. The planned confirmation uses a
+separate screen with Cancel selected by default. Confirmation requires an explicit
+selection and a fresh SET long press. SELECT or inactivity cancels the operation.
 
 Agreed future behavior
 

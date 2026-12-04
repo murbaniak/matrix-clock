@@ -5,6 +5,7 @@
 #include "DisplaySequenceConfig.h"
 #include "ViewsConfig.h"
 #include "BrightnessOverlayConfig.h"
+#include "SettingsMenuConfig.h"
 
 struct DisplayConfig
 {
@@ -13,6 +14,7 @@ struct DisplayConfig
     BrightnessConfig brightness;
 
     BrightnessOverlayConfig brightnessOverlay;
+    SettingsMenuConfig settingsMenu;
 
     DisplayPresenceConfig presence;
 

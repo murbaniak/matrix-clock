@@ -16,11 +16,29 @@
 
 - Step 26.4 completed button brightness adjustment, feedback overlays, and deferred persistence with schema 6 migration. Manual Wokwi validation confirmed persistence across AUX software reboots.
 
+- Step 27.1 completed the core physical settings menu engine and schema 7 migration. Manual Wokwi validation passed.
+
 ## Next work
 
-1. **Settings menu.** Complete the interactive settings menu.
-2. **After the settings menu is functional**, integrate ambient light and presence sensing.
-3. **Other backlog work** includes an OpenWeather adapter, runtime location and provider selection, evaluation of a local web configuration interface, and Google Calendar integration. Physical commissioning remains open.
+| Step | Scope |
+| --- | --- |
+| 27.2 | Reusable value editors and configuration transactions |
+| 27.3 | Physical menu settings, confirmed Restart and Factory Reset |
+| 27.4 | Physical menu integration and validation |
+| 27.5 | Named colors in JSON configuration |
+| 28 | BH1750 ambient light sensor |
+| 29 | Automatic brightness calculation |
+| 30 | Presence detection |
+| 31 | Application services and versioned REST API for web, mobile and home automation clients |
+| 32 | Lightweight embedded web interface using HTML, CSS and vanilla JavaScript |
+| 33 | Wi-Fi provisioning and recovery |
+
+The physical menu and REST API will share application services and configuration
+transactions. Factory reset remains a confirmed operation. See the
+[planned safeguards](DECISIONS.md#step-271-and-planned-settings-work).
+
+Other backlog work includes an OpenWeather adapter, runtime location and provider
+selection, and Google Calendar integration. Physical commissioning remains open.
 
 ## Final development tasks
 
@@ -33,7 +51,7 @@
 - Apparent temperature view.
 - Wind speed view.
 - Weather condition view with weather icons and day/night variants.
-- Indoor humidity view after the Step 31 indoor sensor service.
+- Indoor humidity view after the indoor sensor service is implemented.
 - Evaluate shared rendering for the indoor and outdoor humidity views.
 
 Use existing service events wherever possible. These views should require no additional API requests or background tasks.

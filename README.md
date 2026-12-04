@@ -17,6 +17,14 @@ and automatic brightness calculation are implemented. Schema 6 stores the two va
 independently, and the feedback overlay shows the selected value. The settings menu
 comes before ambient light and presence integration. [Roadmap](docs/ROADMAP.md)
 
+Step 27.1 is complete and manually validated in Wokwi. The physical settings menu
+covers Display, Views, Time and System. Open it with SELECT long press or SET short
+press when brightness feedback is clear. Schema 7 adds menu appearance and inactivity
+settings. Navigation and Exit are active. Other entries are placeholders for subsequent
+steps. Advanced configuration is planned for an embedded web interface backed by a
+versioned REST API.
+[Menu controls](docs/DEVELOPMENT.md#settings-menu-checks)
+
 ## Project features and plans
 - 27 × 9 addressable RGBW LED matrix (243 pixels).
 - Custom 5 × 7 bitmap fonts, scrolling text and display animations.

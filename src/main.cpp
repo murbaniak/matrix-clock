@@ -439,6 +439,7 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+    settingsView.configure(config->display.settingsMenu);
     inputController.configureBrightness(config->display.brightness, config->display.brightnessOverlay);
     if (!displayEngine.configureBrightness(config->display.brightness))
     {

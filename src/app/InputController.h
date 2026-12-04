@@ -1,12 +1,14 @@
 #pragma once
 
 #include "../events/EventListener.h"
+#include "InputGestures.h"
 #include "../config/BrightnessConfig.h"
 #include "../config/BrightnessOverlayConfig.h"
 
 class BrightnessChanges;
 class DisplayEngine;
 class SettingsView;
+enum class MenuCommand : uint8_t;
 
 class InputController : public EventListener
 {
@@ -24,5 +26,8 @@ private:
     uint8_t _automaticCorrectionPercent = 100;
     BrightnessOverlayConfig _brightnessOverlay;
 
+    InputGestures _gestures;
+
     void adjustBrightness(bool increase);
+    void interactWithMenu(MenuCommand command);
 };

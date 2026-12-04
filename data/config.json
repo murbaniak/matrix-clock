@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -84,6 +84,22 @@
       "scrollStartDelayMs": 500,
       "scrollEndDelayMs": 500,
       "scrollGapPixels": 5
+    },
+    "settingsMenu": {
+      "inactivityTimeoutMs": 60000,
+      "appearance": {
+        "foregroundColor": "#00FFFF00",
+        "foregroundBrightness": 255,
+        "backgroundColor": "#00000000",
+        "backgroundBrightness": 0,
+        "alignment": "center",
+        "overflow": "scroll",
+        "scrollMode": "bounce",
+        "scrollSpeed": 10,
+        "scrollStartDelayMs": 500,
+        "scrollEndDelayMs": 500,
+        "scrollGapPixels": 5
+      }
     },
     "presence": {
       "enabled": true,

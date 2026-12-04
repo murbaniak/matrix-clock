@@ -100,6 +100,26 @@ startup logs reappear and the saved percentage is restored in the same mode.
 AUX short press stays unassigned. The shortcut works in both Basic profiles and leaves
 deferred saving on its normal schedule. Restore the normal configuration after testing.
 
+### Settings menu checks
+
+Step 27.1 passed manual Wokwi validation. Use this checklist for future changes.
+
+Use Wokwi Basic with schema 7. Open settings by holding SELECT or tapping SET when
+brightness feedback is clear. Check that PLUS moves backward and MINUS moves forward,
+with wraparound and repeat on a hold. SET enters a submenu. SELECT short press backs
+out and restores the parent selection. At the root it exits. SELECT long press exits
+from anywhere. In System, select Exit and press SET to verify explicit dismissal.
+Other leaves should show `NOT AVAILABLE` and leave configuration untouched.
+
+Enter from both automatic cycling and a manually selected view. Check that the menu
+dismisses any brightness overlay, holds the underlying view and timer, and resumes
+both when dismissed. Hold PLUS or MINUS across a dismissal to check that brightness
+does not change until a new gesture. Adjust brightness just before opening settings
+and verify that the pending save still completes. Observe a long menu label scrolling
+and a short label staying centered. For faster timeout testing, use a temporary
+shorter `display.settingsMenu.inactivityTimeoutMs`; confirm navigation extends it and
+scrolling alone does not. Restore the normal configuration afterwards.
+
 ## Diagnostics
 
 | Level | Coverage |

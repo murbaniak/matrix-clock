@@ -1,9 +1,29 @@
 # Project status
 
-Step 26.4 is complete. Verification used `main` at `495e0f5` plus the Step 26.4
-changes. The settings menu is next.
+Step 27.1 is complete. Verification used `main` at `2056b75` plus the Step 27.1 changes. Step 27.2 is next.
 The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
 See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+
+## Step 27.1 validation
+
+Schema 7 LittleFS images were built with `pio run -e <environment> -t buildfs`.
+Production and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+Extended and Full diagnostics were not executed. The default firmware artifacts are Basic.
+
+| Firmware | Static RAM used and change from Step 26.4 | App Flash used and change from Step 26.4 |
+| --- | ---: | ---: |
+| Production Basic | 64,300 B (19.6%, +176 B) | 1,173,706 B (59.7%, +3,736 B) |
+| Wokwi Basic | 64,300 B (19.6%, +176 B) | 1,173,866 B (59.7%, +3,740 B) |
+| Wokwi Extended | 52,320 B (16.0%, +192 B) | 821,286 B (41.8%, +7,592 B) |
+
+Host checks passed for menu navigation and stack bounds, contextual gesture routing,
+rendering and scrolling, timeout and rollover, explicit Exit, both deployable profiles,
+menu configuration round-trip, timeout validation, and schema 6 migration. The host
+used the production navigation, settings view, rendering and serializer code.
+
+The user confirmed successful manual Wokwi validation of Step 27.1. Physical ESP32 validation remains open. [Settings menu checks](DEVELOPMENT.md#settings-menu-checks)
 
 ## Step 26.4 validation
 
@@ -208,7 +228,7 @@ Extended compiled without execution. The default build directories contain Basic
 with the new layout. Wokwi runtime and physical migration validation remain manual.
 
 The temperature view separation on `main` at `914a379` keeps the renderer shared. Outdoor
-listens for `WeatherChanged`, and indoor uses the simulated 23 °C value until Step 31.
+listens for `WeatherChanged`, and indoor uses the simulated 23 °C value until the indoor sensor service is implemented.
 Production and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`. Both used
 63,060 bytes of static RAM, with 1,156,302 and 1,156,462 bytes of Flash respectively.
 Wokwi Extended also compiled in the isolated build directory with `DIAGNOSTICS_LEVEL=1`,

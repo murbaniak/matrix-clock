@@ -29,6 +29,8 @@ enum class DisplayMode : uint8_t
     Modal
 };
 
+enum class ModalExitBehavior : uint8_t { RestartSequence, ResumeSequence };
+
 class DisplayEngine
 {
 public:
@@ -54,12 +56,14 @@ public:
     uint8_t getTargetBrightness() const;
 
     bool activateModalView(const char* viewId);
-    bool activateModalView(View& view);
+    bool activateModalView(View& view, ModalExitBehavior exit = ModalExitBehavior::RestartSequence);
 
     bool dismissModalView();
 
     bool isModalViewActive() const;
     bool isModalViewActive(const View& view) const;
+    bool isOverlayActive() const { return _overlay.active(); }
+    uint32_t modalGeneration() const { return _modalGeneration; }
 
     void advanceToNextView();
     void applyManualBrightness(uint8_t percent);
@@ -89,6 +93,10 @@ private:
 
     TemporaryOverlay _overlay;
 
+    DisplayMode _suspendedMode = DisplayMode::Sequence;
+    ModalExitBehavior _modalExit = ModalExitBehavior::RestartSequence;
+    uint32_t _modalGeneration = 0;
+    uint64_t _modalStartedMs = 0;
     View* _modalView = nullptr;    
 
     size_t _activeSequenceIndex = 0;

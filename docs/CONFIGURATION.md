@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 6 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 7 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -127,7 +127,7 @@ Centered, clipped temperature views use their established split icon and right-a
 value layout. A different alignment or scroll overflow presents the icon and value as
 one measured run inside the one-pixel margins.
 
-The scrolling text view uses these same settings. Schemas 5 and 6 use `scrollSpeed` and
+The scrolling text view uses these same settings. Schemas 5 and later use `scrollSpeed` and
 rejects `pixelsPerSecond`. The `legacyMarquee` runtime flag was removed. Compatibility
 with older scrolling configurations is handled during schema migration.
 
@@ -135,7 +135,7 @@ with older scrolling configurations is handled during schema migration.
 
 `display.brightness.mode` selects `manual` or `automatic`. `manualPercent` ranges
 from 5 to 100 and changes in steps of five percentage points. The firmware converts it
-to 0?255 at the display boundary. `automaticCorrectionPercent` ranges from 25 to 200,
+to the 0?255 range at the display boundary. `automaticCorrectionPercent` ranges from 25 to 200,
 defaults to 100 and changes in steps of ten percentage points. Automatic correction
 currently has no effect on actual LED brightness because ambient light measurement
 and the automatic brightness algorithm are pending. Automatic mode uses the configured
@@ -148,9 +148,23 @@ foreground/background brightness 255/0, center alignment, scroll overflow, bounc
 extend to cover the latest forward traversal and endpoint delay. The overlay uses global
 brightness and power limiting.
 
+## Physical settings menu
+
+`display.settingsMenu.inactivityTimeoutMs` is a positive integer and defaults to
+60000. Its nested `appearance` object uses the same color, relative brightness and
+presentation properties as the views. Defaults are cyan (`#00FFFF00`) at brightness
+255 on black at 0, centered alignment, scroll overflow, bounce mode, 10 pixels per
+second, 500 ms start and end delays, and a five-pixel loop gap.
+Hex RGBW colors are supported. Named colors are planned for Step 27.5. Menu navigation
+and Exit leave configuration values unchanged.
+Amber is reserved as the default editing foreground for Step 27.2.
+
 ## Schema migration
 
-Versions 1 through 5 use their respective property and type rules and migrate to version 6.
+Versions 1 through 6 use their respective property and type rules and migrate to version 7.
+Migration adds default menu configuration and preserves the settings already present in
+schema 6, including brightness and overlay values. Versions before 6 also receive
+brightness conversion and feedback defaults.
 The old `manualLevel` maps to its nearest percentage, with a floor of 5%. Migration also
 adds automatic correction at 100% and the default overlay. Schemas before 5 receive
 presentation defaults.

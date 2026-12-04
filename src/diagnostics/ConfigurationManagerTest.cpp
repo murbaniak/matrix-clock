@@ -144,6 +144,7 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        legacy["display"].remove("settingsMenu");
         legacy["display"].remove("brightnessOverlay");
         legacy["display"]["brightness"].remove("manualPercent");
         legacy["display"]["brightness"].remove("automaticCorrectionPercent");
@@ -199,7 +200,7 @@ namespace
                                       fixture.validation, &migratedOnRead) ==
                           ConfigurationStorageResult::Success && !migratedOnRead &&
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
-              "Migration persists v6 primary and retains original backup");
+              "Migration persists v7 primary and retains original backup");
 
         LocationConfig resolved = fixture.snapshot.device.location;
         std::strcpy(resolved.name, "Fixture");

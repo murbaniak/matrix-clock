@@ -445,6 +445,10 @@ namespace
         overlay["durationMs"] = config.brightnessOverlay.durationMs;
         serializeAppearance(overlay, config.brightnessOverlay.appearance);
 
+        auto settingsMenu = object["settingsMenu"].to<JsonObject>();
+        settingsMenu["inactivityTimeoutMs"] = config.settingsMenu.inactivityTimeoutMs;
+        serializeAppearance(settingsMenu["appearance"].to<JsonObject>(), config.settingsMenu.appearance);
+
         serializeDisplayPresence(
             object["presence"].to<JsonObject>(),
             config.presence
@@ -2386,6 +2390,28 @@ namespace
         return readProperty(object, path, "durationMs", config.durationMs, result, readUnsigned<uint32_t>);
     }
 
+    bool deserializeSettingsMenu(JsonVariantConst value, const char* path,
+                                 SettingsMenuConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* properties[] = {"inactivityTimeoutMs", "appearance"};
+        if (!readObject(value, path, object, result) ||
+            !validateProperties(object, path, properties, result))
+            return false;
+
+        bool valid = readProperty(object, path, "inactivityTimeoutMs", config.inactivityTimeoutMs,
+                                  result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "appearance", config.appearance, result,
+            [](JsonVariantConst appearance, const char* appearancePath,
+               ViewAppearanceConfig& output, ValidationResult& validation)
+            {
+                JsonObjectConst fields;
+                return readObject(appearance, appearancePath, fields, validation) &&
+                       deserializeAppearance<5>(fields, appearancePath, output, validation);
+            });
+        return valid;
+    }
+
     bool deserializeDisplay(
         JsonVariantConst value,
         const char* path,
@@ -2416,11 +2442,17 @@ namespace
         constexpr const char* overlayProperties[] = {
             "brightness", "presence", "sequence", "views", "manualViewTimeoutMs", "brightnessOverlay"
         };
+        constexpr const char* menuProperties[] = {
+            "brightness", "presence", "sequence", "views", "manualViewTimeoutMs", "brightnessOverlay",
+            "settingsMenu"
+        };
         const bool legacyTimeout = schemaVersion < 3;
+        const bool legacyMenu = schemaVersion < 7;
         const bool legacyBrightness = schemaVersion < 6;
         if (!(legacyTimeout ? validateProperties(object, path, properties, result)
               : legacyBrightness ? validateProperties(object, path, currentProperties, result)
-              : validateProperties(object, path, overlayProperties, result)))
+              : legacyMenu ? validateProperties(object, path, overlayProperties, result)
+              : validateProperties(object, path, menuProperties, result)))
         {
             return false;
         }
@@ -2444,6 +2476,10 @@ namespace
         if (!legacyBrightness)
             valid &= readProperty(object, path, "brightnessOverlay", config.brightnessOverlay,
                                   result, deserializeBrightnessOverlay);
+
+        if (!legacyMenu)
+            valid &= readProperty(object, path, "settingsMenu", config.settingsMenu,
+                                  result, deserializeSettingsMenu);
 
         valid &= readProperty(
             object, path, "presence",

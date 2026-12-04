@@ -867,6 +867,8 @@ void ConfigurationValidator::validateDisplay(
 {
     validatePositive(config.manualViewTimeoutMs, "display.manualViewTimeoutMs", result);
 
+    validatePositive(config.settingsMenu.inactivityTimeoutMs, "display.settingsMenu.inactivityTimeoutMs", result);
+    validatePresentation(config.settingsMenu.appearance.presentation, "display.settingsMenu.appearance", result);
     validatePositive(config.brightnessOverlay.durationMs, "display.brightnessOverlay.durationMs", result);
     validatePresentation(config.brightnessOverlay.appearance.presentation, "display.brightnessOverlay", result);
 

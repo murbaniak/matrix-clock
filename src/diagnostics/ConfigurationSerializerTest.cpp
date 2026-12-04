@@ -1078,6 +1078,8 @@ namespace
         fixture.restored.display.brightness.manualPercent = 80;
         fixture.restored.display.brightness.automaticCorrectionPercent = 170;
         fixture.restored.display.brightnessOverlay.durationMs = 4500;
+        fixture.restored.display.settingsMenu.inactivityTimeoutMs = 12345;
+        fixture.restored.display.settingsMenu.appearance.foregroundColor = MatrixColors::Green;
         auto& appearance = fixture.restored.display.views.time.appearance;
         appearance.foregroundColor = MatrixColor(9, 8, 7, 6);
         appearance.foregroundBrightness = 130;
@@ -1105,18 +1107,21 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 6 round-trips manual timeout and manual-only entry");
+              "Schema 7 round-trips manual timeout and manual-only entry");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 6 round-trips foreground and background appearance");
+              "Schema 7 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 6 round-trips presentation");
+              "Schema 7 round-trips presentation");
         check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
               fixture.restored.display.brightnessOverlay.durationMs == 4500,
-              "Schema 6 round-trips brightness settings and overlay");
+              "Schema 7 round-trips brightness settings and overlay");
+        check(statistics, fixture.restored.display.settingsMenu.inactivityTimeoutMs == 12345 &&
+              fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Green,
+              "Schema 7 round-trips menu appearance and timeout");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1124,6 +1129,16 @@ namespace
             check(statistics, false, "Prepare schema 2 fixture");
             return;
         }
+
+        legacy["schemaVersion"] = 6;
+        legacy["display"].remove("settingsMenu");
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
+              fixture.restored.display.settingsMenu.inactivityTimeoutMs == 60000 &&
+              fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Cyan &&
+              fixture.restored.display.brightnessOverlay.durationMs == 4500 &&
+              fixture.restored.display.brightness.automaticCorrectionPercent == 170,
+              "Schema 6 migration defaults the menu and preserves brightness");
 
         legacy["schemaVersion"] = 5;
         legacy["display"].remove("brightnessOverlay");

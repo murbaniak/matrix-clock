@@ -246,7 +246,7 @@ bool DisplayEngine::activateModalView(
     return activateModalView(*view);
 }
 
-bool DisplayEngine::activateModalView(View& view)
+bool DisplayEngine::activateModalView(View& view, ModalExitBehavior exit)
 {
     if (!isDisplayTaskContext())
         return false;
@@ -275,17 +275,16 @@ bool DisplayEngine::activateModalView(View& view)
 
     _viewStartMs += _overlay.dismiss(nowMs);
 
-    // Deactivate the current sequence view.
-
-    View* currentView = getActiveView();
-
-    if (currentView != nullptr)
+    if (exit == ModalExitBehavior::RestartSequence)
     {
-        currentView->onExit(nowMs);
+        if (View* current = getActiveView())
+            current->onExit(nowMs);
     }
 
-    // Switch to modal mode.
-
+    _suspendedMode = _mode;
+    _modalExit = exit;
+    _modalStartedMs = nowMs;
+    ++_modalGeneration;
     _modalView = &view;
     _mode = DisplayMode::Modal;
 
@@ -322,7 +321,8 @@ bool DisplayEngine::dismissModalView()
 
     size_t firstIndex = 0;
 
-    if (!_displaySequence.findNextEnabledEntry(0, SequenceSelection::Automatic, firstIndex))
+    if (_modalExit == ModalExitBehavior::RestartSequence &&
+        !_displaySequence.findNextEnabledEntry(0, SequenceSelection::Automatic, firstIndex))
     {
         Serial.println(
             "[DISPLAY] Modal dismissal rejected: "
@@ -343,11 +343,20 @@ bool DisplayEngine::dismissModalView()
     );
 
     _modalView = nullptr;
-    _mode = DisplayMode::Sequence;
-
-    // Restart the normal display sequence.
-
-    activateView(firstIndex, nowMs);
+    ++_modalGeneration;
+    if (_modalExit == ModalExitBehavior::ResumeSequence)
+    {
+        _mode = _suspendedMode;
+        const uint64_t pausedMs = nowMs - _modalStartedMs;
+        _viewStartMs += pausedMs;
+        if (View* resumed = getActiveView())
+            resumed->resumeAfterPause(pausedMs);
+    }
+    else
+    {
+        _mode = DisplayMode::Sequence;
+        activateView(firstIndex, nowMs);
+    }
 
     return true;
 }
@@ -659,6 +668,9 @@ void DisplayEngine::run()
 
     for (;;)
     {
+        if (_modalView && _modalView->modalExpired(monotonicMs()))
+            dismissModalView();
+
         // Deliver events to all subscribed listeners.
 
         _eventDispatcher.dispatchPending();

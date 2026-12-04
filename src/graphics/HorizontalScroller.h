@@ -12,6 +12,7 @@ class HorizontalScroller
 {
 public:
     void activate(uint64_t nowMs);
+    void delay(uint64_t durationMs) { _startMs += durationMs; }
     ContentPosition position(int32_t width, int16_t viewportWidth, uint64_t contentKey,
                              const ContentPresentationConfig& config, uint64_t nowMs);
 

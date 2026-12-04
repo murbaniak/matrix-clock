@@ -10,14 +10,39 @@ enum class InputAction : uint8_t
     DismissOverlay,
     MoreBrightness,
     LessBrightness,
-    TemporaryRestart
+    TemporaryRestart,
+    OpenSettings,
+    MenuPrevious,
+    MenuNext,
+    MenuEnter,
+    MenuBack
 };
 
-inline InputAction inputAction(const ButtonEvent& button, bool modalActive)
+inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool settingsActive = false)
 {
     // Temporary persistence validation gesture. Remove during final development.
     if (button.id == ButtonId::Aux && button.action == ButtonAction::LongPress)
         return InputAction::TemporaryRestart;
+
+    if (settingsActive)
+    {
+        const bool shortPress = button.action == ButtonAction::ShortPress;
+        const bool navigation = shortPress || button.action == ButtonAction::Repeat;
+        if (button.id == ButtonId::Select)
+        {
+            if (shortPress)
+                return InputAction::MenuBack;
+            if (button.action == ButtonAction::LongPress)
+                return InputAction::ToggleSettings;
+        }
+        if (button.id == ButtonId::Set && shortPress)
+            return InputAction::MenuEnter;
+        if (button.id == ButtonId::Plus && navigation)
+            return InputAction::MenuPrevious;
+        if (button.id == ButtonId::Minus && navigation)
+            return InputAction::MenuNext;
+        return InputAction::None;
+    }
 
     if (button.id == ButtonId::Select)
     {
@@ -26,9 +51,12 @@ inline InputAction inputAction(const ButtonEvent& button, bool modalActive)
         if (button.action == ButtonAction::LongPress)
             return InputAction::ToggleSettings;
     }
-    else if (button.id == ButtonId::Set && button.action == ButtonAction::Pressed)
+    else if (button.id == ButtonId::Set)
     {
-        return InputAction::DismissOverlay;
+        if (button.action == ButtonAction::Pressed)
+            return InputAction::DismissOverlay;
+        if (!modalActive && button.action == ButtonAction::ShortPress)
+            return InputAction::OpenSettings;
     }
     else if (!modalActive &&
              (button.action == ButtonAction::ShortPress || button.action == ButtonAction::Repeat))

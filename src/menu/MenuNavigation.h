@@ -1,0 +1,54 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+enum class MenuItemType : uint8_t
+{
+    Submenu, Boolean, Enumeration, Numeric, Information, Action, ConfirmedAction
+};
+
+enum class MenuAction : uint8_t { None, Exit };
+enum class MenuResult : uint8_t { Unchanged, Changed, Unavailable, Exit };
+
+struct MenuDefinition;
+
+struct MenuItem
+{
+    const char* id;
+    const char* label;
+    MenuItemType type;
+    const MenuDefinition* submenu = nullptr;
+    MenuAction action = MenuAction::None;
+    bool (*available)() = nullptr;
+};
+
+struct MenuDefinition
+{
+    const MenuItem* items;
+    size_t count;
+};
+
+class MenuNavigation
+{
+public:
+    static constexpr size_t MaxDepth = 4;
+
+    void reset(const MenuDefinition& root);
+    const MenuItem* selected() const;
+    MenuResult move(bool previous);
+    MenuResult activate();
+    MenuResult back();
+
+private:
+    struct Level
+    {
+        const MenuDefinition* menu = nullptr;
+        size_t selection = 0;
+    };
+
+    static bool selectable(const MenuItem& item);
+    static size_t firstAvailable(const MenuDefinition& menu);
+    Level _levels[MaxDepth]{};
+    size_t _depth = 0;
+};

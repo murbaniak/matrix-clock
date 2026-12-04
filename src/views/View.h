@@ -12,6 +12,7 @@ public:
     virtual ~View() = default;
 
     virtual const char* name() const = 0;
+    virtual bool modalExpired(uint64_t) const { return false; }
 
     MatrixColor backgroundColor() const
     {
@@ -24,6 +25,8 @@ public:
     {
         _scroller.activate(nowMs);
     }
+
+    void resumeAfterPause(uint64_t pausedMs) { _scroller.delay(pausedMs); }
 
     virtual void onExit(uint64_t nowMs)
     {

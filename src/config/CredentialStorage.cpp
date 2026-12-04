@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Preferences.h>
+#include <nvs.h>
 #include <string.h>
 
 #include "CredentialStorage.h"
@@ -240,4 +241,40 @@ CredentialStorage::clearWiFiCredentials()
     return removed
         ? CredentialStorageResult::Success
         : CredentialStorageResult::RemoveFailed;
+}
+
+ResetMarker CredentialStorage::resetMarker() const
+{
+    nvs_handle_t handle;
+    if (!_available)
+        return ResetMarker::Unavailable;
+    const auto opened = nvs_open(_namespace, NVS_READONLY, &handle);
+    if (opened == ESP_ERR_NVS_NOT_FOUND)
+        return ResetMarker::Clear;
+    if (opened != ESP_OK)
+        return ResetMarker::Unavailable;
+
+    uint8_t value = 0;
+    const auto result = nvs_get_u8(handle, ResetMarkerKey, &value);
+    nvs_close(handle);
+    if (result == ESP_ERR_NVS_NOT_FOUND)
+        return ResetMarker::Clear;
+    return result == ESP_OK && value == 1 ? ResetMarker::Pending : ResetMarker::Unavailable;
+}
+
+bool CredentialStorage::setResetMarker(bool pending)
+{
+    nvs_handle_t handle;
+    if (!_available || nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
+        return false;
+
+    auto result = pending ? nvs_set_u8(handle, ResetMarkerKey, 1)
+                          : nvs_erase_key(handle, ResetMarkerKey);
+    if (!pending && result == ESP_ERR_NVS_NOT_FOUND)
+        result = ESP_OK;
+    if (result == ESP_OK)
+        result = nvs_commit(handle);
+    nvs_close(handle);
+
+    return result == ESP_OK && resetMarker() == (pending ? ResetMarker::Pending : ResetMarker::Clear);
 }

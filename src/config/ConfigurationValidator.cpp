@@ -95,6 +95,14 @@ bool ConfigurationValidator::validate(
         result
     );
 
+    const auto modes = config.display.views.modes();
+    bool available = false;
+    for (size_t i = 0; i < NormalViewCount; ++i)
+        available |= modes[i] != ViewMode::Off && viewRegistry.findView(NormalViewIds[i]);
+    if (!available)
+        result.addError(ValidationErrorCode::UnknownReference, "display.views",
+                        "At least one available normal view must be registered");
+
     return result.isValid();
 }
 
@@ -588,8 +596,6 @@ void ConfigurationValidator::validateDisplaySequence(
         return;
     }
 
-    size_t automaticCount = 0;
-
     for (size_t i = 0;
          i < config.entryCount;
          ++i)
@@ -615,20 +621,6 @@ void ConfigurationValidator::validateDisplaySequence(
             result
         );
 
-        if (entry.enabled && entry.durationMs > 0)
-        {
-            ++automaticCount;
-        }
-    }
-
-    if (automaticCount == 0)
-    {
-        result.addError(
-            ValidationErrorCode::ConflictingValues,
-            "display.sequence",
-            "At least one enabled display sequence entry "
-            "must have a positive duration"
-        );
     }
 }
 
@@ -651,6 +643,17 @@ void ConfigurationValidator::validateViews(
     ValidationResult& result
 )
 {
+    bool available = false;
+    for (const auto mode : config.modes())
+    {
+        if (!validViewMode(mode))
+            result.addError(ValidationErrorCode::InvalidEnumValue, "display.views", "Unknown view mode");
+        available |= validViewMode(mode) && mode != ViewMode::Off;
+    }
+    if (!available)
+        result.addError(ValidationErrorCode::ConflictingValues, "display.views",
+                        "At least one normal view must be available");
+
     validatePresentation(config.time.appearance.presentation, "display.views.time", result);
     validatePresentation(config.date.appearance.presentation, "display.views.date", result);
     validatePresentation(config.indoor.appearance.presentation, "display.views.indoor", result);
@@ -887,10 +890,29 @@ void ConfigurationValidator::validateDisplay(
         result
     );
 
-    validateViews(
-        config.views,
-        result
-    );
+    validateViews(config.views, result);
+
+    const auto modes = config.views.modes();
+    for (size_t i = 0; i < NormalViewCount; ++i)
+    {
+        if (modes[i] != ViewMode::Auto)
+            continue;
+        bool found = false;
+        for (size_t j = 0; j < config.sequence.entryCount &&
+                           j < ConfigurationLimits::MaxDisplaySequenceEntries; ++j)
+        {
+            const auto& entry = config.sequence.entries[j];
+            found |= entry.durationMs > 0 &&
+                     std::strncmp(entry.id, NormalViewIds[i], sizeof(entry.id)) == 0;
+        }
+        if (!found)
+        {
+            char path[ConfigurationLimits::MaxValidationPathLength + 1];
+            std::snprintf(path, sizeof(path), "display.views.%s.mode", NormalViewIds[i]);
+            result.addError(ValidationErrorCode::ConflictingValues, path,
+                            "Auto view requires a sequence entry with positive duration");
+        }
+    }
 }
 
 void ConfigurationValidator::validateViewReferences(

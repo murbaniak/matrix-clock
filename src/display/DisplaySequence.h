@@ -5,12 +5,11 @@
 
 #include "ViewRegistry.h"
 
-#include "../config/ConfigurationLimits.h"
+#include "../config/DisplaySequenceConfig.h"
 
 struct DisplaySequenceEntry
 {
     View* view = nullptr;
-    bool enabled = true;
     uint32_t durationMs = 0;
 };
 
@@ -27,25 +26,25 @@ public:
 
     bool addEntry(
         const char* viewId,
-        uint32_t durationMs,
-        bool enabled = true);
+        uint32_t durationMs);
 
     const DisplaySequenceEntry* getEntry(
         size_t index) const;
 
-    bool findNextEnabledEntry(
+    bool findNextAvailableEntry(
         size_t startIndex, SequenceSelection selection, size_t& resultIndex
     ) const;
 
     size_t count() const;
 
-    size_t enabledCount() const;
+    size_t availableCount() const;
 
     uint64_t totalDurationMs() const;
 
     bool isValid() const;
 
     void clear();
+    void refreshManualFallbacks();
 
     static constexpr size_t capacity()
     {
@@ -58,4 +57,5 @@ private:
     DisplaySequenceEntry _entries[MaxEntries]{};
 
     size_t _count = 0;
+    DisplaySequenceEntry _manualFallbacks[NormalViewCount]{};
 };

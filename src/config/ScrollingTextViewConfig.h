@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ViewMode.h"
+
 #include <cstdint>
 #include "ConfigurationLimits.h"
 #include "ViewAppearanceConfig.h"
@@ -11,4 +13,5 @@ struct ScrollingTextViewConfig
     ] = "MATRIX CLOCK";
 
     ViewAppearanceConfig appearance{MatrixColors::Green};
+    ViewMode mode = ViewMode::Auto;
 };

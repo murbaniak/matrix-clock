@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ViewMode.h"
+
 #include <cstdint>
 #include "ViewAppearanceConfig.h"
 
@@ -16,4 +18,5 @@ struct TemperatureViewConfig
     TemperatureUnit unit = TemperatureUnit::Celsius;
 
     bool showIcon = true;
+    ViewMode mode = ViewMode::Auto;
 };

@@ -335,8 +335,7 @@ bool initializeDisplaySequence(
 
         if (!displaySequence.addEntry(
                 entry.id,
-                entry.durationMs,
-                entry.enabled))
+                entry.durationMs))
         {
             Serial.printf(
                 "[APP] Failed to add sequence entry %u\r\n",
@@ -443,7 +442,9 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+    displayEngine.setViewAvailability(views.modes());
     settingsView.configure(config->display.settingsMenu, EditableSettings::from(*config), &settingsMailbox);
+    settingsView.setAddressProvider([] { return wifiService.localAddress(); });
     inputController.configureBrightness(config->display.brightness, config->display.brightnessOverlay);
     if (!displayEngine.configureBrightness(config->display.brightness))
     {
@@ -595,23 +596,62 @@ void loop()
     }
 
     static SettingsResult pendingResult;
+    static bool systemResult = false;
     SettingsRequest request;
     if (!pendingResult.id && settingsMailbox.take(request))
     {
-        const auto status = configurationManager.applySetting(
-            request.change, static_cast<uint64_t>(esp_timer_get_time()) / 1000, viewRegistry);
-        pendingResult = {request.id, status, configurationManager.editableSettings()};
+        const auto requestTime = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+        auto status = ConfigurationUpdateResult::Success;
+        systemResult = request.operation != SystemOperation::None;
+        uint8_t appendedView = NormalViewCount;
+        if (!systemResult)
+        {
+            status = configurationManager.applySetting(request.change, requestTime, viewRegistry, &appendedView);
+        }
+        else
+        {
+            const auto pendingBrightness = brightnessChanges.freeze();
+            if (request.operation == SystemOperation::Restart)
+            {
+                status = configurationManager.flushForRestart(requestTime, viewRegistry, pendingBrightness);
+            }
+            else
+            {
+                auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});
+                status = validation ? configurationManager.factoryReset(viewRegistry, *validation)
+                                    : ConfigurationUpdateResult::PersistenceFailed;
+                if (configurationManager.resetLocked() || status == ConfigurationUpdateResult::Success)
+                    brightnessChanges.discard();
+            }
+
+            if (status == ConfigurationUpdateResult::Success)
+            {
+                Serial.println("[SYSTEM] Operation complete; restarting");
+                Serial.flush();
+                ESP.restart();
+                return;
+            }
+            if (!configurationManager.resetLocked())
+                brightnessChanges.resume();
+        }
+
+        pendingResult = {request.id, status, configurationManager.editableSettings(), appendedView};
         Serial.printf("[SETTINGS] Request %lu result %u\r\n",
                       static_cast<unsigned long>(request.id), static_cast<unsigned>(status));
     }
     if (pendingResult.id &&
         eventQueue.publish(AppEvents::createSettingsUpdated(pendingResult)) == PublishResult::Enqueued)
+    {
         pendingResult = {};
+        if (systemResult)
+            settingsMailbox.releaseSystemOperation();
+    }
 
     const auto nowMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
     const auto pending = brightnessChanges.ready(nowMs);
     const bool saveSettings = configurationManager.settingsSaveReady(nowMs);
-    if (saveSettings || pending.manualPercent || pending.automaticCorrectionPercent)
+    if (!configurationManager.resetLocked() &&
+        (saveSettings || pending.manualPercent || pending.automaticCorrectionPercent))
     {
         const auto previousRevision = configurationManager.getRevision();
         const auto result = saveSettings

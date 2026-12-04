@@ -94,11 +94,13 @@ const char* ValueEditor::label(char* output, size_t size) const
 
 bool ActionConfirmation::confirm(bool longPress)
 {
-    if (!_binding || !_yes || longPress != _binding->requireLongSet || !_binding->execute)
+    if (!_binding || !_yes || longPress != _binding->requireLongSet ||
+        (!_binding->execute && _binding->operation == SystemOperation::None))
         return false;
 
     const auto execute = _binding->execute;
     cancel();
-    execute();
+    if (execute)
+        execute();
     return true;
 }

@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 7,
+  "schemaVersion": 9,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -117,32 +117,28 @@
     "sequence": [
       {
         "id": "time",
-        "enabled": true,
         "durationMs": 6000
       },
       {
         "id": "date",
-        "enabled": true,
         "durationMs": 3000
       },
       {
         "id": "indoor",
-        "enabled": true,
         "durationMs": 3000
       },
       {
         "id": "outdoor",
-        "enabled": true,
         "durationMs": 3000
       },
       {
         "id": "scrolling",
-        "enabled": false,
         "durationMs": 7000
       }
     ],
     "views": {
       "time": {
+        "mode": "auto",
         "foregroundColor": "#000000FF",
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
@@ -158,6 +154,7 @@
         "blinkColon": true
       },
       "date": {
+        "mode": "auto",
         "foregroundColor": "#000000FF",
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
@@ -172,6 +169,7 @@
         "format": "dayMonth"
       },
       "indoor": {
+        "mode": "auto",
         "foregroundColor": "#FFBD6000",
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
@@ -187,6 +185,7 @@
         "showIcon": true
       },
       "outdoor": {
+        "mode": "auto",
         "foregroundColor": "#59BAFF00",
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
@@ -202,13 +201,14 @@
         "showIcon": true
       },
       "scrolling": {
+        "mode": "manual",
         "text": "MATRIX CLOCK",
         "foregroundColor": "#00FF0000",
         "foregroundBrightness": 255,
         "backgroundColor": "#00000000",
         "backgroundBrightness": 0,
-        "alignment": "center",
-        "overflow": "clip",
+        "alignment": "left",
+        "overflow": "scroll",
         "scrollMode": "bounce",
         "scrollSpeed": 10,
         "scrollStartDelayMs": 1000,

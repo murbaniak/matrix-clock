@@ -5,7 +5,13 @@
 #include "ApplicationConfig.h"
 #include "ConfigurationUpdateResult.h"
 
-enum class SettingProperty : uint8_t { BrightnessMode, ManualViewTimeout, BlinkColon };
+enum class SettingProperty : uint8_t
+{
+    BrightnessMode, ManualViewTimeout, BlinkColon, TimeFormat,
+    ClockMode, DateMode, IndoorMode, OutdoorMode, ScrollingMode
+};
+
+enum class SystemOperation : uint8_t { None, Restart, FactoryReset };
 
 struct ChoiceValue
 {
@@ -21,6 +27,8 @@ struct EditableSettings
     BrightnessMode brightnessMode = BrightnessMode::Automatic;
     uint32_t manualViewTimeoutMs = 5000;
     bool blinkColon = true;
+    bool use24HourFormat = true;
+    ViewModes viewModes{};
 
     static EditableSettings from(const ApplicationConfig& config);
     SettingValue get(SettingProperty property) const;
@@ -40,6 +48,7 @@ struct SettingsRequest
 {
     uint32_t id = 0;
     SettingChange change;
+    SystemOperation operation = SystemOperation::None;
 };
 
 struct SettingsResult
@@ -47,4 +56,5 @@ struct SettingsResult
     uint32_t id = 0;
     ConfigurationUpdateResult status = ConfigurationUpdateResult::Success;
     EditableSettings values;
+    uint8_t appendedView = NormalViewCount;
 };

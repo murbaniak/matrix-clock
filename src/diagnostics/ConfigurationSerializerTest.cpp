@@ -499,12 +499,13 @@ namespace
 
         sequence.entryCount = 6;
 
-        sequence.entries[0] = {"time", true, 12000};
-        sequence.entries[1] = {"date", false, 5000};
-        sequence.entries[2] = {"indoor", true, 6000};
-        sequence.entries[3] = {"time", true, 8000};
-        sequence.entries[4] = {"outdoor", true, 6000};
-        sequence.entries[5] = {"scrolling", true, 15000};
+        sequence.entries[0] = {"time", 12000};
+        sequence.entries[1] = {"date", 5000};
+        config.display.views.date.mode = ViewMode::Manual;
+        sequence.entries[2] = {"indoor", 6000};
+        sequence.entries[3] = {"time", 8000};
+        sequence.entries[4] = {"outdoor", 6000};
+        sequence.entries[5] = {"scrolling", 15000};
 
         // Time view
 
@@ -643,6 +644,8 @@ namespace
 
         auto& sequence = config.display.sequence;
 
+        config.display.views.setModes({ViewMode::Auto, ViewMode::Manual, ViewMode::Manual,
+                                             ViewMode::Manual, ViewMode::Manual});
         sequence.entryCount =
             ConfigurationLimits::MaxDisplaySequenceEntries;
 
@@ -655,7 +658,6 @@ namespace
                 "time"
             );
 
-            sequence.entries[i].enabled = true;
 
             sequence.entries[i].durationMs =
                 std::numeric_limits<uint32_t>::max();
@@ -1075,6 +1077,7 @@ namespace
     {
         ConfigurationDefaults::apply(fixture.restored, ConfigurationProfile::Production);
         fixture.restored.display.manualViewTimeoutMs = 7400;
+        fixture.restored.display.views.date.mode = ViewMode::Off;
         fixture.restored.display.brightness.manualPercent = 80;
         fixture.restored.display.brightness.automaticCorrectionPercent = 170;
         fixture.restored.display.brightnessOverlay.durationMs = 4500;
@@ -1089,6 +1092,7 @@ namespace
         appearance.presentation = {ContentAlignment::Right, ContentOverflow::Scroll,
                                    ScrollMode::Once, 13, 1400, 800, 9};
         fixture.restored.display.sequence.entries[0].durationMs = 0;
+        fixture.restored.display.views.time.mode = ViewMode::Manual;
         fixture.originalJson.clear();
 
         bool migrated = true;
@@ -1108,36 +1112,84 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 7 round-trips manual timeout and manual-only entry");
+              "Schema 9 round-trips manual timeout and manual-only entry");
+        check(statistics, fixture.restored.display.views.date.mode == ViewMode::Off,
+              "Schema 9 preserves disabled view availability");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 7 round-trips foreground and background appearance");
+              "Schema 9 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 7 round-trips presentation");
+              "Schema 9 round-trips presentation");
         check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
               fixture.restored.display.brightnessOverlay.durationMs == 4500,
-              "Schema 7 round-trips brightness settings and overlay");
+              "Schema 9 round-trips brightness settings and overlay");
         check(statistics, fixture.restored.display.settingsMenu.inactivityTimeoutMs == 12345 &&
               fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Green,
-              "Schema 7 round-trips menu appearance and timeout");
+              "Schema 9 round-trips menu appearance and timeout");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
         {
-            check(statistics, false, "Prepare schema 2 fixture");
+            check(statistics, false, "Prepare legacy schema fixtures");
             return;
         }
 
         check(statistics, fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Yellow,
-              "Schema 7 round-trips the editing color");
+              "Schema 9 round-trips the editing color");
         legacy["display"]["settingsMenu"].remove("editingForegroundColor");
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && !migrated &&
               fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColor(255, 191, 0, 0),
-              "Original schema 7 configuration defaults the optional editing color");
+              "Schema 9 defaults the optional editing color");
+
+        legacy["schemaVersion"] = 8;
+        auto legacyViews = legacy["display"]["views"];
+        for (JsonPair pair : legacyViews.as<JsonObject>())
+        {
+            pair.value().as<JsonObject>().remove("mode");
+            pair.value()["enabled"] = true;
+        }
+        auto legacySequence = legacy["display"]["sequence"].as<JsonArray>();
+        for (auto entry : legacySequence)
+            entry["enabled"] = true;
+        legacyViews["indoor"]["enabled"] = false;
+        legacyViews["outdoor"]["enabled"] = false;
+        legacySequence[1]["enabled"] = false;
+        legacySequence[3]["enabled"] = false;
+        legacySequence.remove(4);
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
+              fixture.restored.display.views.modes() == ViewModes{
+                    ViewMode::Manual, ViewMode::Manual, ViewMode::Off, ViewMode::Off, ViewMode::Manual} &&
+              fixture.restored.display.sequence.entryCount == 4 &&
+              std::strcmp(fixture.restored.display.sequence.entries[3].id, "outdoor") == 0,
+              "Schema 8 preserves positions and resolves zero-duration, disabled and absent views");
+
+        legacyViews["scrolling"]["enabled"] = false;
+        legacyViews["outdoor"]["enabled"] = true;
+        legacySequence[3]["enabled"] = true;
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
+              fixture.restored.display.views.outdoor.mode == ViewMode::Auto &&
+              fixture.restored.display.views.scrolling.mode == ViewMode::Off,
+              "Schema 8 migrates enabled positive slots and absent disabled views");
+
+        JsonObject scrolling = legacySequence.add<JsonObject>();
+        scrolling["id"] = "scrolling";
+        scrolling["durationMs"] = 7000;
+        scrolling["enabled"] = true;
+        legacySequence[1]["enabled"] = true;
+        legacy["schemaVersion"] = 7;
+        for (JsonPair pair : legacyViews.as<JsonObject>())
+            pair.value().as<JsonObject>().remove("enabled");
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
+              fixture.restored.display.views.time.mode == ViewMode::Manual &&
+              fixture.restored.display.views.date.mode == ViewMode::Auto,
+              "Older schemas use their sequence flags and zero-duration semantics");
 
         legacy["schemaVersion"] = 6;
         legacy["display"].remove("settingsMenu");
@@ -1915,13 +1967,19 @@ namespace
                     }
 
                     entry["id"] = "time";
-                    entry["enabled"] = true;
                     entry["durationMs"] = 10000;
                 }
             },
             Code::InvalidArrayCount,
             "display.sequence"
         );
+
+        testModifiedJson(fixture, statistics, "Reject obsolete sequence field",
+            [](JsonDocument& doc) { doc["display"]["sequence"][0]["enabled"] = true; },
+            Code::UnknownProperty, "display.sequence[0].enabled");
+        testModifiedJson(fixture, statistics, "Reject unknown view mode",
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["mode"] = "unknown"; },
+            Code::InvalidEnumValue, "display.views.time.mode");
 
         testModifiedJson(
             fixture,
@@ -2241,7 +2299,7 @@ namespace
         check(
             statistics,
             config.display.sequence.entryCount == 6 &&
-            !config.display.sequence.entries[1].enabled &&
+            config.display.views.date.mode == ViewMode::Manual &&
             strcmp(
                 config.display.sequence.entries[3].id,
                 "time"

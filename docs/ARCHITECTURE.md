@@ -27,7 +27,7 @@ typed `ButtonInput` events through the FIFO queue with no retention. The event c
 the button ID and action. A full queue drops new button events without retry.
 
 [InputController](../src/app/InputController.cpp) receives button events on the display
-task. Outside settings, SELECT short press advances through enabled sequence entries,
+task. Outside settings, SELECT short press advances through available views in sequence order,
 including manual-only entries, and restarts the manual timeout. SELECT long press or SET
 short press opens settings. A SET press that dismisses a brightness overlay consumes that
 gesture. PLUS and MINUS adjust brightness outside modals. AUX long press temporarily
@@ -45,16 +45,23 @@ task associates each gesture with its original modal context so a held button ca
 in the next context. The menu dismisses after 60 seconds by default, counting from entry
 or the last navigation action.
 
-The root contains Display, Views, Time and System. Static bindings supply Boolean,
-enumeration and unsigned numeric editors, information providers, immediate actions
-and short- or long-SET confirmation actions. Editor state is separate from the navigation
+| Submenu | Items |
+| --- | --- |
+| Display | Brightness Mode, Manual View Timeout |
+| Views | Clock, Date, Indoor Temperature, Outdoor Temperature, Scrolling Text |
+| Time | Time Format |
+| System | IP Address, Restart, Factory Reset, Exit |
+
+Production bindings reuse enumeration and unsigned numeric editors, read-only
+information providers, immediate actions, and short- or long-SET confirmations.
+The reusable engine also supports Boolean editors. Editor state is separate from the navigation
 stack. Input generations keep held actions from crossing into a new editor or confirmation.
 PLUS and MINUS change the draft. SET submits it, and SELECT cancels it. SELECT long
 press or inactivity exits the menu and discards any unconfirmed draft.
 
 The menu has priority over the temporary overlay and sequence. Opening it dismisses
 brightness feedback and pauses the active entry's duration, manual timeout and scrolling
-state. Dismissal resumes the same entry without an exit and re-entry. Events still reach
+state. Dismissal resumes the same entry without an exit and re-entry when it remains available. Events still reach
 normal views, services continue, and the Arduino loop continues pending saves. Labels that
 fit are centered by default and longer labels use the shared scroller. The power limiter
 still sees the complete frame.
@@ -76,7 +83,33 @@ It writes the latest configuration and can include due brightness changes in the
 save. Independent immediate transactions keep deferred menu fields off flash unless
 they explicitly change those fields. Failed writes retry on the owner task. The menu's
 preview hook is optional and restores the latest authoritative value; the initial
-bindings use draft-only editing.
+production bindings use draft-only editing.
+
+Display edits brightness mode and the manual view timeout. Views uses enumeration
+editors for one availability mode per normal view. Time switches between stationary
+numeric 24-hour and 12-hour presentation using the same layout and separator animation.
+System displays the local IPv4 snapshot maintained by the Wi-Fi task.
+
+The sequence stores order and duration and can repeat a view. AUTO participates in
+automatic cycling through positive-duration slots and in SELECT navigation. MANUAL
+participates in SELECT navigation. OFF is skipped in both and cannot be activated
+explicitly. Registration and event delivery are unchanged by availability. Settings,
+overlays and POST are outside the normal sequence.
+
+The Arduino loop validates mode changes and appends a factory-duration slot when an
+absent view becomes AUTO. The settings result carries the appended view ID index so
+the display task can update its sequence alongside availability. A MANUAL view with
+no configured slot appears after the sequence in stable view ID order. The display
+keeps an available active view while automatic cycling is suspended and prefers an
+automatic replacement if the underlying view becomes OFF. Settings and overlays
+retain their priority during reconciliation.
+
+Restart and Factory Reset use the same bounded mailbox as editor requests. The Arduino
+loop serializes them with storage operations. Restart flushes confirmed settings and
+queued brightness changes before rebooting. Factory Reset uses an NVS reset marker to
+recover changes spanning LittleFS and NVS, discards pending saves and restores validated
+compiled profile defaults. The display task only submits the confirmed requests and
+shows pending or failure feedback. [Reset recovery](CONFIGURATION.md#factory-reset-and-restart)
 
 The physical menu contains essential operational settings. Advanced configuration belongs to
 the planned embedded web interface, which will use a versioned REST API. Physical menu

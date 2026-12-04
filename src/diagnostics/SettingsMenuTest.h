@@ -3,6 +3,9 @@
 #include <cstring>
 #include "../app/InputGestures.h"
 #include "../display/PowerLimiter.h"
+#include "../display/DisplaySequence.h"
+#include "../services/LocalAddress.h"
+#include "../views/ClockHour.h"
 #include "../graphics/Font5x7.h"
 #include "../views/SettingsView.h"
 
@@ -87,13 +90,13 @@ namespace SettingsMenuTest
         config.appearance.backgroundBrightness = 64;
         settings.configure(config);
         settings.onEnter(0);
-        const auto compare = [&](const char* label, int16_t x, uint64_t now)
+        const auto compare = [&](const char* label, int16_t x, uint64_t now, MatrixColor color = MatrixColors::Cyan)
         {
             const MatrixColor background(64, 0, 0, 0);
             graphics.clear(settings.backgroundColor());
             settings.render(graphics, now);
             reference.clear(background);
-            reference.drawText(x, 1, label, MatrixColors::Cyan);
+            reference.drawText(x, 1, label, color);
             for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
                 if (buffer.data()[i] != expected.data()[i])
                     return false;
@@ -113,8 +116,10 @@ namespace SettingsMenuTest
             !compare("Date", (FrameBuffer::Width - reference.measureText("Date")) / 2, 910))
             return false;
 
-        if (settings.interact(MenuCommand::Enter, 920) != MenuResult::Unavailable ||
-            !compare("NOT AVAILABLE", 0, 920) ||
+        if (settings.interact(MenuCommand::Enter, 920) != MenuResult::Changed ||
+            !compare("Date: AUTO", 0, 920,
+                     config.editingForegroundColor) ||
+            settings.interact(MenuCommand::Back, 925) != MenuResult::Changed ||
             settings.interact(MenuCommand::Back, 930) != MenuResult::Changed ||
             !compare("Views", 0, 930) ||
             settings.interact(MenuCommand::Back, 940) != MenuResult::Exit)
@@ -136,8 +141,54 @@ namespace SettingsMenuTest
         return PowerLimiter(power).evaluate(buffer, 255).effectiveBrightness < 255;
     }
 
+    inline bool productionBindings()
+    {
+        if (clockHour(0, false) != 12 || clockHour(12, false) != 12 ||
+            clockHour(9, false) != 9 || clockHour(13, false) != 1 ||
+            clockHour(21, false) != 9 || clockHour(23, false) != 11 ||
+            clockHour(0, true) != 0 || clockHour(23, true) != 23)
+            return false;
+
+        char address[16];
+        formatLocalAddress(0, address, sizeof(address));
+        if (std::strcmp(address, "DISCONNECTED"))
+            return false;
+        formatLocalAddress(0xC0A801FE, address, sizeof(address));
+        if (std::strcmp(address, "192.168.1.254"))
+            return false;
+        formatLocalAddress(0x0A000101, address, sizeof(address));
+        if (std::strcmp(address, "10.0.1.1"))
+            return false;
+
+        const ConfirmationBinding reset{"RESET", true, nullptr, SystemOperation::FactoryReset};
+        ActionConfirmation confirmation;
+        confirmation.begin(reset);
+        if (confirmation.selectedYes() || confirmation.confirm(true))
+            return false;
+        confirmation.select(true);
+        if (confirmation.confirm(false) || !confirmation.confirm(true) || confirmation.confirm(true))
+            return false;
+
+        SettingsView clock;
+        SettingsView date;
+        ViewRegistry registry;
+        DisplaySequence sequence(registry);
+        if (!registry.registerView("time", clock) || !registry.registerView("date", date) ||
+            !sequence.addEntry("time", 1000) || !sequence.addEntry("date", 0))
+            return false;
+        size_t index = 0;
+        static_cast<View&>(clock).setMode(ViewMode::Off);
+        static_cast<View&>(date).setMode(ViewMode::Manual);
+        if (!sequence.isValid() || sequence.findNextAvailableEntry(0, SequenceSelection::Automatic, index) ||
+            !sequence.findNextAvailableEntry(0, SequenceSelection::Manual, index) || index != 1 ||
+            sequence.getEntry(0)->durationMs != 1000 || registry.findView("time") != &clock)
+            return false;
+        static_cast<View&>(clock).setMode(ViewMode::Auto);
+        return sequence.findNextAvailableEntry(0, SequenceSelection::Automatic, index) && index == 0;
+    }
+
     inline bool run()
     {
-        return navigation() && routing() && view();
+        return navigation() && routing() && view() && productionBindings();
     }
 }

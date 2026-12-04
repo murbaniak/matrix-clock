@@ -40,7 +40,7 @@ public:
         LedMatrixDriver& driver,
         EventDispatcher& eventDispatcher,
         const ViewRegistry& viewRegistry,
-        const DisplaySequence& displaySequence
+        DisplaySequence& displaySequence
     );
 
     DisplayEngine(const DisplayEngine&) = delete;
@@ -66,6 +66,7 @@ public:
     uint32_t modalGeneration() const { return _modalGeneration; }
 
     void advanceToNextView();
+    void setViewAvailability(const ViewModes& modes, uint8_t appendedView = NormalViewCount);
     void applyManualBrightness(uint8_t percent);
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
     void applyAutomaticCorrection(uint8_t percent);
@@ -88,7 +89,7 @@ private:
     EventDispatcher& _eventDispatcher;
 
     const ViewRegistry& _viewRegistry;
-    const DisplaySequence& _displaySequence;
+    DisplaySequence& _displaySequence;
 
     DisplayMode _mode = DisplayMode::Sequence;
 
@@ -143,6 +144,8 @@ private:
     );
 
     void selectSequenceEntry(size_t index, uint64_t nowMs);
+    void startAvailableView(uint64_t nowMs);
+    void reconcileAvailability(uint64_t nowMs);
 
     bool frameChanged() const;
 

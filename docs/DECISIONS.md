@@ -22,7 +22,7 @@ automatic advancement share a transition. The original placeholder used the excl
 at the first automatic entry. Step 27.1 replaces that settings-specific behavior.
 
 Step 26.1 keeps automatic and manual eligibility in one ordered sequence. Enabled entries
-with zero duration are manual-only. Any manual selection uses the display-level one-shot
+with zero duration were manual-only under schema 3. Any manual selection uses the display-level one-shot
 timeout. Manual timeout expiry restarts automatic cycling at the first enabled entry
 with a positive duration.
 
@@ -43,7 +43,7 @@ field-level patch through ConfigurationManager. A temporary AUX long press reboo
 the device so persistence can be verified in the same Wokwi session. The shortcut
 uses the normal save schedule and is slated for removal during final development.
 
-## Step 27.1 and planned settings work
+## Physical settings menu and system operations
 
 The physical menu uses static definitions, bounded navigation, and the existing display
 modal and scrolling infrastructure. It resumes the suspended view and timing on exit.
@@ -56,18 +56,31 @@ use an API-first design with application services and a versioned REST API. The 
 HTML, CSS and vanilla JavaScript client will use the same API available to potential
 mobile and home automation clients.
 
-For Step 27.3, factory reset will restore application defaults, clear stored Wi-Fi
-credentials, discard pending configuration changes, and restart the device. The reset
-will preserve the LittleFS partition and web assets. The planned confirmation uses a
-separate screen with Cancel selected by default. Confirmation requires an explicit
-selection and a fresh SET long press. SELECT or inactivity cancels the operation.
+Step 27.3.1 replaces schema 8's two enablement flags with a schema 9 mode per view.
+All 19 manual checks of these changes passed.
+This gives the physical menu and future REST API one availability setting. A
+targeted AUTO change appends a missing slot with its compiled default duration and
+defers the slot and the mode together. Existing sequence order, durations, and
+repetitions are preserved. Registered views continue receiving events in every mode.
+A disabled legacy view becomes OFF. An enabled legacy view with no enabled positive
+slot becomes MANUAL. Repeated legacy slots with mixed flags share the migrated mode.
+
+Both clock formats use the same stationary numeric layout. 12-hour conversion is
+presentation-only and retains the separator animation.
+
+Restart and Factory Reset run on the configuration owner task for reuse by future
+application interfaces. Restart flushes confirmed writes. Factory Reset confirms on
+a fresh SET hold with YES selected, then uses a durable NVS marker so boot can
+finish interrupted cleanup before stale configuration or credentials are used.
+Compiled profile defaults remain authoritative. Reset preserves unrelated storage
+and blocks normal writes until partial cleanup is complete.
 
 ## Step 27.2 editor decisions
 
 Static bindings supply editor constraints and optional reversible display-task previews.
-The validation bindings use draft-only editing. Confirmation defaults to NO and
-dispatches its action only after the configured SET gesture. The temporary checks
-write a diagnostic line and never perform Restart or Factory Reset.
+The production bindings use draft-only editing. Confirmation defaults to NO and
+dispatches its action only after the configured SET gesture. Step 27.3 replaced
+the temporary validation bindings with production menu items.
 
 ConfigurationManager applies typed patches using a compare against the original
 property value. Unrelated changes remain intact. The Arduino loop owns validation,

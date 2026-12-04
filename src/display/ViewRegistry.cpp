@@ -74,3 +74,11 @@ size_t ViewRegistry::count() const
 {
     return _count;
 }
+
+View* ViewRegistry::firstAvailableView() const
+{
+    for (size_t i = 0; i < _count; ++i)
+        if (_entries[i].view && _entries[i].view->mode() != ViewMode::Off)
+            return _entries[i].view;
+    return nullptr;
+}

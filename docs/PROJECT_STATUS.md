@@ -1,8 +1,87 @@
 # Project status
 
-Step 27.2 is complete. Verification used `main` at `cc9f2c3` plus the Step 27.2 changes. Step 27.3 is next.
-The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
-See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
+(23 for Step 27.3 and 19 for Step 27.3.1). Final review used `main` at
+`81d4f46` with both increments applied. Step 27.4 remains next.
+
+## Step 27.3.1 clock presentation and availability
+
+Both clock formats use the same stationary numeric HH:MM layout. Schema 9 uses
+one AUTO, MANUAL or OFF mode per view. The sequence retains ordering and duration.
+Setting an unlisted view to AUTO appends its compiled default slot through the
+same transaction. Wokwi's scrolling text is MANUAL, and the compiled reset defaults
+retain their Step 27.3 behavior.
+
+The 19 passing Step 27.3.1 checks cover mode changes and persistence, fallback selection while settings
+or an overlay is active, and stationary clock rendering around noon and midnight.
+[Menu checks](DEVELOPMENT.md#settings-menu-checks)
+
+### Comparison with earlier releases
+
+| Firmware | RAM vs. Step 27.2 | Flash vs. Step 27.2 | RAM vs. final Step 26.4 | Flash vs. final Step 26.4 |
+| --- | ---: | ---: | ---: | ---: |
+| Production Basic | -160 B | +9,796 B | +216 B | +19,676 B |
+| Wokwi Basic | -160 B | +9,804 B | +216 B | +19,684 B |
+| Wokwi Extended | -168 B | +19,416 B | +168 B | +34,584 B |
+
+The Step 26.4 baseline includes the temporary AUX reboot change.
+
+### Step 27.3.1 validation
+
+The firmware profiles used schema 9 LittleFS images built with
+`pio run -e esp32dev -t buildfs` and `pio run -e esp32dev_wokwi -t buildfs`.
+Both Basic targets passed `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi`, using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in the isolated
+`.pio/step241-extended` build directory. Extended and Full diagnostics were not
+executed. The normal Wokwi flash manifest points to Basic and no overrides remain.
+
+| Firmware | Static RAM | App Flash | Change from Step 27.3 |
+| --- | ---: | ---: | --- |
+| Production Basic | 64,340 B (19.6%) | 1,189,646 B (60.5%) | RAM ?200 B, Flash +3,232 B |
+| Wokwi Basic | 64,340 B (19.6%) | 1,189,810 B (60.5%) | RAM ?200 B, Flash +3,252 B |
+| Wokwi Extended | 52,296 B (16.0%) | 848,278 B (43.1%) | RAM ?200 B, Flash +7,388 B |
+
+The targeted host check passed both deployable JSON profiles, schema 8 migration,
+mode serialization and rejection of unknown modes, manual fallback selection and
+clock hour conversion. The Extended fixtures also cover frame rendering and
+atomic insertion with deferred persistence. Source review and `git diff --check` passed.
+
+## Step 27.3 production menu
+
+Step 27.3 introduced production Display, Views, Time and System settings along
+with Restart and protected Factory Reset. Step 27.3.1 superseded its clock
+presentation and availability model. The schema 8 build figures below are retained
+for historical comparison.
+
+Restart flushes confirmed settings and pending brightness changes before rebooting.
+The temporary AUX reboot still bypasses this flush. Factory Reset restores compiled
+profile defaults, clears application Wi-Fi credentials and discards deferred saves.
+A durable NVS marker allows boot to complete an interrupted reset before normal
+configuration or networking starts. Physical provisioning remains deferred.
+
+### Step 27.3 validation
+
+Both schema 8 LittleFS images built with `pio run -e <environment> -t buildfs`.
+Production and Wokwi Basic built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+Extended and Full diagnostics were not executed. Normal firmware is Basic.
+
+| Firmware | Static RAM | App Flash |
+| --- | ---: | ---: |
+| Production Basic | 64,540 B (19.7%) | 1,186,414 B (60.3%) |
+| Wokwi Basic | 64,540 B (19.7%) | 1,186,558 B (60.4%) |
+| Wokwi Extended | 52,496 B (16.0%) | 840,890 B (42.8%) |
+
+Targeted host checks passed for settings bindings, midnight and noon formatting,
+IPv4 rendering values, and confirmation gestures. Both profile JSON files were
+compared against the baseline to verify all existing values were preserved.
+Source review and `git diff --check` passed.
+
+All 23 manual Wokwi validation items passed. Physical ESP32 validation remains outstanding.
+[Menu checks](DEVELOPMENT.md#settings-menu-checks)
+[Reset recovery](CONFIGURATION.md#factory-reset-and-restart)
 
 ## Step 27.2 validation
 
@@ -173,7 +252,7 @@ Host checks passed for the two deployable profiles, v1 and v2 migration, manual 
 validation, and automatic versus manual sequence selection. Extended regression tests
 were compiled without execution.
 
-Manual Wokwi validation remains open. In a test copy of the configuration, set one
+Historical schema 3 manual procedure. In a test copy of that configuration, set one
 enabled entry's duration to zero, leave one entry disabled and retain an enabled entry
 with a positive duration. Verify automatic skip, SELECT access, wraparound and timeout
 restart after repeated taps. Check that expiry returns to the first automatic entry,

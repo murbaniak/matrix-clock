@@ -102,18 +102,20 @@ deferred saving on its normal schedule. Restore the normal configuration after t
 
 ### Settings menu checks
 
+All 23 Step 27.3 and 19 Step 27.3.1 manual Wokwi checks passed. Use the
+following checks when changing menu behavior.
+
 Step 27.1 passed manual Wokwi validation. Use this checklist for future changes.
 
-Use Wokwi Basic with schema 7. Open settings by holding SELECT or tapping SET when
+Use Wokwi Basic with schema 9. Open settings by holding SELECT or tapping SET when
 brightness feedback is clear. Check that PLUS moves backward and MINUS moves forward,
 with wraparound and repeat on a hold. SET enters a submenu. SELECT short press backs
 out and restores the parent selection. At the root it exits. SELECT long press exits
 from anywhere. In System, select Exit and press SET to verify explicit dismissal.
-Other leaves should show `NOT AVAILABLE` and leave configuration untouched.
 
 Enter from both automatic cycling and a manually selected view. Check that the menu
 dismisses any brightness overlay, holds the underlying view and timer, and resumes
-both when dismissed. Hold PLUS or MINUS across a dismissal to check that brightness
+both when dismissed if the underlying view is still enabled. Hold PLUS or MINUS across a dismissal to check that brightness
 does not change until a new gesture. Adjust brightness just before opening settings
 and verify that the pending save still completes. Observe a long menu label scrolling
 and a short label staying centered. For faster timeout testing, use a temporary
@@ -122,26 +124,37 @@ scrolling alone does not. Restore the normal configuration afterwards.
 
 ### Settings editor checks
 
-Step 27.2 passed manual validation. Use this checklist for future changes.
+Use Wokwi Basic with a fresh simulator tab. In **Display**, edit Brightness Mode
+and verify the two brightness values remain independent. Change Manual View Timeout
+while a manual view is paused by the menu, then verify the new timeout after dismissal.
+Confirm an unchanged draft and verify no save occurs. Use SELECT or inactivity to
+cancel an unconfirmed draft.
 
-Use Wokwi Basic in a fresh tab. In **Display**, edit Brightness Mode with PLUS/MINUS
-and check both wrap directions. Edit Manual View Timeout and hold PLUS or MINUS to
-exercise repeat in 1000 ms increments. In **Time**, open Blink Colon. A tap toggles
-it; held repeats should leave the draft alone. Confirm with SET or cancel with SELECT.
-Confirm an unchanged draft and check that no update or save is logged. Leave an edit
-with SELECT long press or inactivity to check draft cancellation.
+Under **Views**, check that AUTO cycles and is SELECT-selectable, MANUAL is
+SELECT-selectable, and OFF is skipped. Change the underlying view to OFF while the
+menu is open and verify dismissal selects an automatic replacement when one exists.
+Set every available view to MANUAL and verify manual navigation and timeout retain a
+view. Restore an AUTO view and check cycling resumes. Try setting the last available
+view to OFF. Confirm that an absent view set to AUTO is appended with its default
+duration once, and that subsequent mode changes preserve ordering and duration.
+Verify draft cancellation with SELECT and inactivity, and verify saved modes after
+Restart. Under **Time**, verify the same stationary HH:MM layout and blinking
+separator in both formats. Check 00:45 maps to 12:45 and 13:15 maps to 01:15.
+Under **System**, check the IP address while connected and disconnected, then use
+SELECT to return from the read-only screen.
 
-In **System**, Schema is read-only. Confirm Check and Hold Check are temporary
-diagnostic actions. Each opens at NO. Select YES with PLUS. Confirm Check uses SET
-short press. Hold Check requires SET long press. Watch for a single confirmation
-diagnostic, and try SELECT to cancel without running it.
+Check that confirmed edits apply before the five-second persistence deadline and
+survive an AUX reboot after the save finishes. To test permanent Restart, confirm a
+change and select Restart before that deadline. The firmware must save the change
+before rebooting. AUX long press skips this forced save.
 
-An accepted edit shows APPLIED. Check that its runtime behavior changes before
-`[SETTINGS] Configuration saved` appears. Confirm several edits within five seconds
-and check that they coalesce. Exercise brightness adjustment before menu entry and
-verify its pending save survives. After the save line, hold AUX in the same simulator
-tab to reboot and confirm the edited values were restored. Restore the normal profile
-after testing.
+For Factory Reset, use a disposable simulator configuration and synthetic credentials.
+Verify the default NO, SELECT cancellation, inactivity cancellation, and that short
+SET on YES leaves the confirmation pending. Hold SET on YES and verify one reset,
+compiled profile defaults and absent stored credentials after reboot. Production
+can run offline until credentials are provisioned. Use isolated regression fixtures
+for interrupted resets and injected write failures. Restore the normal firmware and
+profile after manual validation.
 
 ## Diagnostics
 

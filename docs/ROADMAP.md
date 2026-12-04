@@ -21,23 +21,29 @@
 - Step 27.2 completed reusable draft editors, read-only entries, confirmed actions and
   targeted deferred configuration transactions. Manual validation passed.
 
+- Step 27.3 implemented production physical settings, Restart and protected Factory Reset,
+  with schema 8 migration. All 23 manual validation items passed.
+- Step 27.3.1 restores stationary numeric clock presentation and introduces schema 9
+  view modes. All 19 manual validation items passed.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 27.3 | Complete physical menu settings, replace temporary validation entries, and implement confirmed Restart and Factory Reset |
 | 27.4 | Physical menu integration and validation |
 | 27.5 | Named colors in JSON configuration |
 | 28 | BH1750 ambient light sensor |
 | 29 | Automatic brightness calculation |
 | 30 | Presence detection |
-| 31 | Application services and versioned REST API for web, mobile and home automation clients |
+| 31 | Application services and comprehensive versioned REST API |
 | 32 | Lightweight embedded web interface using HTML, CSS and vanilla JavaScript |
 | 33 | Wi-Fi provisioning and recovery |
 
+Future client work includes a mobile application and home automation integration.
+
 The physical menu and REST API will share application services and configuration
 transactions. Factory reset remains a confirmed operation. See the
-[planned safeguards](DECISIONS.md#step-271-and-planned-settings-work).
+[reset safeguards](CONFIGURATION.md#factory-reset-and-restart).
 
 Other backlog work includes an OpenWeather adapter, runtime location and provider
 selection, and Google Calendar integration. Physical commissioning remains open.

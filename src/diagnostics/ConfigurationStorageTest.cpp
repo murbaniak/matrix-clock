@@ -2004,6 +2004,8 @@ namespace
         auto& sequence =
             configuration.display.sequence;
 
+        configuration.display.views.setModes({ViewMode::Auto, ViewMode::Manual, ViewMode::Manual,
+                                             ViewMode::Manual, ViewMode::Manual});
         sequence.entryCount =
             ConfigurationLimits::
                 MaxDisplaySequenceEntries;
@@ -2016,7 +2018,6 @@ namespace
         {
             strcpy(sequence.entries[i].id, "time");
 
-            sequence.entries[i].enabled = true;
             sequence.entries[i].durationMs =
                 UINT32_MAX;
         }

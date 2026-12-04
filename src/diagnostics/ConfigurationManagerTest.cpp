@@ -11,6 +11,7 @@
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <Preferences.h>
 #include <ArduinoJson.h>
 #include <StreamString.h>
 
@@ -144,6 +145,8 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        for (auto entry : legacy["display"]["sequence"].as<JsonArray>())
+            entry["enabled"] = true;
         legacy["display"].remove("settingsMenu");
         legacy["display"].remove("brightnessOverlay");
         legacy["display"]["brightness"].remove("manualPercent");
@@ -154,6 +157,7 @@ namespace
         {
             JsonObject view = pair.value().as<JsonObject>();
             view["color"] = view["foregroundColor"];
+            view.remove("mode");
             view.remove("foregroundColor");
             view.remove("foregroundBrightness");
             view.remove("backgroundColor");
@@ -200,7 +204,7 @@ namespace
                                       fixture.validation, &migratedOnRead) ==
                           ConfigurationStorageResult::Success && !migratedOnRead &&
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
-              "Migration persists v7 primary and retains original backup");
+              "Migration persists current-schema primary and retains original backup");
 
         LocationConfig resolved = fixture.snapshot.device.location;
         std::strcpy(resolved.name, "Fixture");
@@ -291,6 +295,130 @@ namespace
         check(statistics, credentials.loadWiFiCredentials(restored) == CredentialResult::Success &&
                           credentialsMatch(restored, expectedCredentials),
               "Migration and resolved-location persistence preserve test credentials");
+
+        const auto settings = manager->editableSettings();
+        const SettingChange format{SettingProperty::TimeFormat, ChoiceValue{static_cast<uint8_t>(settings.use24HourFormat)},
+                                   ChoiceValue{static_cast<uint8_t>(!settings.use24HourFormat)}};
+        check(statistics, manager->applySetting(format, 11000, registry) == UpdateResult::Success &&
+                          LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath),
+              "Stage confirmed edit and block the Restart write");
+        check(statistics, manager->flushForRestart(11001, registry, {65, 0}) == UpdateResult::PersistenceFailed,
+              "Restart flush reports the blocked write without dropping the confirmed edit");
+        if (!LittleFS.rmdir(ConfigurationStorage::TestTemporaryPath))
+        {
+            check(statistics, false, "Remove blocked Restart staging path");
+            return;
+        }
+        check(statistics, manager->flushForRestart(11002, registry, {65, 0}) == UpdateResult::Success &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                              ConfigurationStorageResult::Success &&
+                          fixture.snapshot.display.views.time.use24HourFormat != settings.use24HourFormat &&
+                          fixture.snapshot.display.brightness.manualPercent == 65,
+              "Restart flushes confirmed settings and pending brightness before the deadline");
+
+        auto& sequence = fixture.snapshot.display.sequence;
+        sequence.entryCount = 4;
+        fixture.snapshot.display.views.scrolling.mode = ViewMode::Manual;
+        const SettingChange makeAuto{SettingProperty::ScrollingMode, ChoiceValue{1}, ChoiceValue{0}};
+        uint8_t appended = NormalViewCount;
+        check(statistics, manager->replaceConfiguration(fixture.snapshot, manager->getRevision(),
+                                                         registry, fixture.validation) == UpdateResult::Success &&
+                          manager->applySetting(makeAuto, 11020, registry, &appended) == UpdateResult::Success &&
+                          appended == normalViewIndex("scrolling") &&
+                          manager->applySetting(makeAuto, 11021, registry) == UpdateResult::RevisionConflict &&
+                          manager->getSnapshot(fixture.snapshot, revision) && sequence.entryCount == 5 &&
+                          std::strcmp(sequence.entries[4].id, "scrolling") == 0 &&
+                          sequence.entries[4].durationMs == DisplaySequenceConfig::DefaultDurationsMs[4],
+              "Enabling an absent auto view appends its factory slot once");
+
+        check(statistics, manager->commitBrightness({70, 0}, registry) == UpdateResult::Success &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                              ConfigurationStorageResult::Success &&
+                          sequence.entryCount == 4 && fixture.snapshot.display.views.scrolling.mode == ViewMode::Manual &&
+                          manager->persistSettings(16020, registry, {75, 0}) == UpdateResult::Success &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                              ConfigurationStorageResult::Success &&
+                          sequence.entryCount == 5 && fixture.snapshot.display.views.scrolling.mode == ViewMode::Auto &&
+                          fixture.snapshot.display.brightness.manualPercent == 75,
+              "Availability and appended slot defer together and can save with brightness");
+
+        fixture.snapshot.display.views.scrolling.mode = ViewMode::Manual;
+        for (size_t i = 4; i < ConfigurationLimits::MaxDisplaySequenceEntries; ++i)
+            sequence.entries[i] = sequence.entries[0];
+        sequence.entryCount = ConfigurationLimits::MaxDisplaySequenceEntries;
+        check(statistics, manager->replaceConfiguration(fixture.snapshot, manager->getRevision(),
+                                                         registry, fixture.validation) == UpdateResult::Success &&
+                          manager->applySetting(makeAuto, 16021, registry) == UpdateResult::ValidationFailed &&
+                          manager->editableSettings().viewModes[4] == ViewMode::Manual &&
+                          manager->getSnapshot(fixture.snapshot, revision) &&
+                          sequence.entryCount == ConfigurationLimits::MaxDisplaySequenceEntries,
+              "Full sequence rejects append and auto mode atomically");
+
+        const auto views = manager->editableSettings();
+        auto lastView = views;
+        lastView.viewModes = {ViewMode::Auto, ViewMode::Off, ViewMode::Off, ViewMode::Off, ViewMode::Off};
+        lastView.apply(fixture.snapshot);
+        check(statistics, manager->replaceConfiguration(fixture.snapshot, manager->getRevision(),
+                                                        registry, fixture.validation) == UpdateResult::Success &&
+                          manager->applySetting({SettingProperty::ClockMode, ChoiceValue{0}, ChoiceValue{2}}, 11002, registry) ==
+                              UpdateResult::ValidationFailed,
+              "Configuration owner rejects disabling the last normal view");
+
+        if (!LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath))
+        {
+            check(statistics, false, "Block isolated reset staging");
+            return;
+        }
+        check(statistics, manager->factoryReset(registry, fixture.validation) == UpdateResult::ResetPending &&
+                          credentials.resetMarker() == ResetMarker::Pending && manager->resetLocked() &&
+                          manager->applySetting(blink, 12000, registry) == UpdateResult::ResetPending,
+              "Interrupted reset keeps its marker and blocks configuration writes");
+        if (!LittleFS.rmdir(ConfigurationStorage::TestTemporaryPath))
+        {
+            check(statistics, false, "Remove blocked reset staging path");
+            return;
+        }
+
+        constexpr char AssetPath[] = "/step273ResetAsset.test";
+        bool ownsAsset = false;
+        if (!LittleFS.exists(AssetPath))
+        {
+            File asset = LittleFS.open(AssetPath, FILE_WRITE);
+            ownsAsset = static_cast<bool>(asset);
+            check(statistics, ownsAsset && asset.write(uint8_t{61}) == 1,
+                  "Seed an unrelated fixture asset");
+        }
+        Preferences preferences;
+        const bool namespaceOpened = preferences.begin("credentialsTest", false);
+        const bool ownsSentinel = namespaceOpened && !preferences.isKey("resetSentinel") &&
+                                  preferences.putUChar("resetSentinel", 61) == 1;
+        check(statistics, ownsSentinel, "Seed an unrelated diagnostic NVS key");
+
+        manager.reset(new (std::nothrow) ConfigurationManager(storage, credentials));
+        check(statistics, manager && manager->begin(ConfigurationProfile::Production, registry, fixture.validation) &&
+                          manager->getSnapshot(fixture.snapshot, revision) &&
+                          std::strcmp(fixture.snapshot.device.name, "Schema One Clock") != 0 &&
+                          fixture.snapshot.display.views.modes() == ViewModes{} &&
+                          credentials.resetMarker() == ResetMarker::Clear &&
+                          credentials.loadWiFiCredentials(restored) == CredentialResult::CredentialsNotFound &&
+                          !LittleFS.exists(ConfigurationStorage::TestBackupPath) &&
+                          !LittleFS.exists(ConfigurationStorage::TestTemporaryPath),
+              "Boot completes an interrupted reset using defaults and removes stale config and credentials");
+        if (ownsAsset)
+        {
+            File asset = LittleFS.open(AssetPath, FILE_READ);
+            check(statistics, asset && asset.read() == 61, "Reset preserves unrelated LittleFS data");
+            asset.close();
+            check(statistics, LittleFS.remove(AssetPath), "Remove the unrelated fixture asset");
+        }
+        if (ownsSentinel)
+        {
+            check(statistics, preferences.getUChar("resetSentinel") == 61,
+                  "Reset preserves unrelated NVS data");
+            check(statistics, preferences.remove("resetSentinel"), "Remove the diagnostic NVS key");
+        }
+        if (namespaceOpened)
+            preferences.end();
     }
 
     void runIntegrationTests(

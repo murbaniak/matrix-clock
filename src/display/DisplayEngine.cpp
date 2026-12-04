@@ -1,5 +1,6 @@
 #include "DisplayEngine.h"
 #include "BrightnessAdjustment.h"
+#include "../config/ViewsConfig.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -25,7 +26,7 @@ DisplayEngine::DisplayEngine(
     LedMatrixDriver& driver,
     EventDispatcher& eventDispatcher,
     const ViewRegistry& viewRegistry,
-    const DisplaySequence& displaySequence
+    DisplaySequence& displaySequence
 )
     : _frameBuffer(frameBuffer),
       _graphics(graphics),
@@ -62,19 +63,8 @@ bool DisplayEngine::begin()
         return false;
     }
 
-    // Resolve the first enabled sequence entry.
-
-    if (!_displaySequence.findNextEnabledEntry(
-            0,
-            SequenceSelection::Automatic,
-            _activeSequenceIndex))
-    {
-        Serial.println(
-            "[DISPLAY] No enabled sequence entries"
-        );
-
+    if (!_viewRegistry.firstAvailableView())
         return false;
-    }
 
     _previousFrameValid = false;
     _lastTransmissionMs = 0;
@@ -144,8 +134,7 @@ void DisplayEngine::activateView(
         _displaySequence.getEntry(index);
 
     if (entry == nullptr ||
-        !entry->enabled ||
-        entry->view == nullptr)
+        entry->view == nullptr || entry->view->mode() == ViewMode::Off)
     {
         Serial.println(
             "[DISPLAY] Invalid sequence entry"
@@ -233,7 +222,7 @@ bool DisplayEngine::activateModalView(
     View* view =
         _viewRegistry.findView(viewId);
 
-    if (view == nullptr)
+    if (!view || view->mode() == ViewMode::Off)
     {
         Serial.println(
             "[DISPLAY] Modal activation rejected: "
@@ -248,7 +237,7 @@ bool DisplayEngine::activateModalView(
 
 bool DisplayEngine::activateModalView(View& view, ModalExitBehavior exit)
 {
-    if (!isDisplayTaskContext())
+    if (!isDisplayTaskContext() || view.mode() == ViewMode::Off)
         return false;
 
     // Nested modal views are not supported.
@@ -316,22 +305,6 @@ bool DisplayEngine::dismissModalView()
         return false;
     }
 
-    // Validate the sequence before dismissing
-    // the current modal view.
-
-    size_t firstIndex = 0;
-
-    if (_modalExit == ModalExitBehavior::RestartSequence &&
-        !_displaySequence.findNextEnabledEntry(0, SequenceSelection::Automatic, firstIndex))
-    {
-        Serial.println(
-            "[DISPLAY] Modal dismissal rejected: "
-            "no enabled sequence entries"
-        );
-
-        return false;
-    }
-
     const uint64_t nowMs =
         monotonicMs();
 
@@ -349,13 +322,14 @@ bool DisplayEngine::dismissModalView()
         _mode = _suspendedMode;
         const uint64_t pausedMs = nowMs - _modalStartedMs;
         _viewStartMs += pausedMs;
-        if (View* resumed = getActiveView())
+        if (View* resumed = getActiveView(); resumed && resumed->mode() != ViewMode::Off)
             resumed->resumeAfterPause(pausedMs);
+        reconcileAvailability(nowMs);
     }
     else
     {
         _mode = DisplayMode::Sequence;
-        activateView(firstIndex, nowMs);
+        startAvailableView(nowMs);
     }
 
     return true;
@@ -376,13 +350,15 @@ void DisplayEngine::updateActiveView(
         return;
     }
 
+    reconcileAvailability(nowMs);
+
     const uint64_t elapsed = nowMs - _viewStartMs;
     size_t nextIndex = 0;
 
     if (_mode == DisplayMode::Manual)
     {
         if (elapsed >= _manualViewTimeoutMs &&
-            _displaySequence.findNextEnabledEntry(0, SequenceSelection::Automatic, nextIndex))
+            _displaySequence.findNextAvailableEntry(0, SequenceSelection::Automatic, nextIndex))
         {
             _mode = DisplayMode::Sequence;
             selectSequenceEntry(nextIndex, nowMs);
@@ -391,8 +367,9 @@ void DisplayEngine::updateActiveView(
     }
 
     const auto* current = _displaySequence.getEntry(_activeSequenceIndex);
-    if (current != nullptr && elapsed >= current->durationMs &&
-        _displaySequence.findNextEnabledEntry(
+    if (current && current->view &&
+        (current->view->mode() != ViewMode::Auto || !current->durationMs || elapsed >= current->durationMs) &&
+        _displaySequence.findNextAvailableEntry(
             _activeSequenceIndex + 1, SequenceSelection::Automatic, nextIndex) &&
         nextIndex != _activeSequenceIndex)
     {
@@ -416,12 +393,54 @@ void DisplayEngine::advanceToNextView()
 
     dismissOverlay();
     size_t nextIndex = 0;
-    if (_displaySequence.findNextEnabledEntry(
+    if (_displaySequence.findNextAvailableEntry(
             _activeSequenceIndex + 1, SequenceSelection::Manual, nextIndex))
     {
         _mode = DisplayMode::Manual;
         selectSequenceEntry(nextIndex, monotonicMs());
     }
+}
+
+void DisplayEngine::setViewAvailability(const ViewModes& modes, uint8_t appendedView)
+{
+    if (_taskHandle && !isDisplayTaskContext())
+        return;
+
+    if (appendedView < NormalViewCount)
+    {
+        const auto* active = _displaySequence.getEntry(_activeSequenceIndex);
+        const bool moveActive = _activeSequenceIndex == DisplaySequence::MaxEntries + appendedView &&
+                                active && active->view;
+        const size_t newIndex = _displaySequence.count();
+        if (_displaySequence.addEntry(NormalViewIds[appendedView],
+                                      DisplaySequenceConfig::DefaultDurationsMs[appendedView]) && moveActive)
+            _activeSequenceIndex = newIndex;
+    }
+
+    for (size_t i = 0; i < NormalViewCount; ++i)
+        if (View* view = _viewRegistry.findView(NormalViewIds[i]))
+            view->setMode(modes[i]);
+    _displaySequence.refreshManualFallbacks();
+}
+
+void DisplayEngine::startAvailableView(uint64_t nowMs)
+{
+    size_t index = 0;
+    _mode = DisplayMode::Sequence;
+    if (_displaySequence.findNextAvailableEntry(0, SequenceSelection::Automatic, index) ||
+        _displaySequence.findNextAvailableEntry(0, SequenceSelection::Manual, index))
+        activateView(index, nowMs);
+}
+
+void DisplayEngine::reconcileAvailability(uint64_t nowMs)
+{
+    auto* current = getActiveView();
+    if (current && current->mode() != ViewMode::Off)
+        return;
+
+    if (current)
+        current->onExit(nowMs);
+    startAvailableView(nowMs);
 }
 
 void DisplayEngine::selectSequenceEntry(size_t index, uint64_t nowMs)
@@ -648,7 +667,7 @@ void DisplayEngine::run()
     Serial.printf(
         "[DISPLAY] Enabled entries: %u\r\n",
         static_cast<unsigned>(
-            _displaySequence.enabledCount()
+            _displaySequence.availableCount()
         )
     );
 
@@ -663,10 +682,7 @@ void DisplayEngine::run()
         _driver.getBrightness()
     );
 
-    activateView(
-        _activeSequenceIndex,
-        monotonicMs()
-    );
+    startAvailableView(monotonicMs());
 
     TickType_t lastWakeTime =
         xTaskGetTickCount();

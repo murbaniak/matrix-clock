@@ -1,9 +1,10 @@
 #include "SettingsView.h"
 
 #include <cstdio>
+#include <cstring>
 #include <Arduino.h>
 #include "../app/SettingsMailbox.h"
-#include "../config/ConfigurationLimits.h"
+#include "../services/LocalAddress.h"
 
 namespace
 {
@@ -16,19 +17,32 @@ namespace
     constexpr EditorBinding BrightnessEditor{
         SettingProperty::BrightnessMode, EditorType::Enumeration, BrightnessChoices, 2
     };
-    constexpr EditorBinding TimeoutEditor{
-        SettingProperty::ManualViewTimeout, EditorType::Numeric, nullptr, 0, 1, UINT32_MAX, 1000, "ms"
-    };
-    constexpr EditorBinding BlinkEditor{SettingProperty::BlinkColon, EditorType::Boolean};
-
-    void schemaInformation(char* output, size_t size)
+    void timeoutSeconds(uint32_t value, char* output, size_t size)
     {
-        std::snprintf(output, size, "%u", static_cast<unsigned>(ConfigurationLimits::SchemaVersion));
+        const unsigned long seconds = value / 1000;
+        const unsigned long fraction = value % 1000;
+        if (fraction)
+            std::snprintf(output, size, "%lu.%03lus", seconds, fraction);
+        else
+            std::snprintf(output, size, "%lus", seconds);
     }
 
-    void confirmCheck() { Serial.println("[SETTINGS] Confirmation check executed"); }
-    constexpr ConfirmationBinding Check{"RUN CHECK", false, confirmCheck};
-    constexpr ConfirmationBinding HoldCheck{"HOLD SET", true, confirmCheck};
+    constexpr EditorBinding TimeoutEditor{
+        SettingProperty::ManualViewTimeout, EditorType::Numeric, nullptr, 0, 1, UINT32_MAX, 1000,
+        "", "ON", "OFF", timeoutSeconds
+    };
+    constexpr EditorChoice TimeChoices[] = {{{0}, "12 HOUR"}, {{1}, "24 HOUR"}};
+    constexpr EditorBinding TimeEditor{SettingProperty::TimeFormat, EditorType::Enumeration, TimeChoices, 2};
+    constexpr EditorChoice ViewModeChoices[] = {{{0}, "AUTO"}, {{1}, "MANUAL"}, {{2}, "OFF"}};
+    constexpr EditorBinding ViewEditors[] = {
+        {SettingProperty::ClockMode, EditorType::Enumeration, ViewModeChoices, 3},
+        {SettingProperty::DateMode, EditorType::Enumeration, ViewModeChoices, 3},
+        {SettingProperty::IndoorMode, EditorType::Enumeration, ViewModeChoices, 3},
+        {SettingProperty::OutdoorMode, EditorType::Enumeration, ViewModeChoices, 3},
+        {SettingProperty::ScrollingMode, EditorType::Enumeration, ViewModeChoices, 3}
+    };
+    constexpr ConfirmationBinding Restart{"RESTART", false, nullptr, SystemOperation::Restart};
+    constexpr ConfirmationBinding Reset{"HOLD SET TO RESET", true, nullptr, SystemOperation::FactoryReset};
 
     constexpr MenuItem DisplayItems[] = {
         {"brightnessMode", "Brightness Mode", Type::Enumeration, nullptr, MenuAction::None,
@@ -37,28 +51,26 @@ namespace
          nullptr, &TimeoutEditor}
     };
     constexpr MenuItem ViewItems[] = {
-        {"time", "Clock", Type::Information},
-        {"date", "Date", Type::Information},
-        {"indoor", "Indoor Temperature", Type::Information},
-        {"outdoor", "Outdoor Temperature", Type::Information},
-        {"scrolling", "Scrolling Text", Type::Information}
+        {NormalViewIds[0], "Clock", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[0]},
+        {NormalViewIds[1], "Date", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[1]},
+        {NormalViewIds[2], "Indoor Temperature", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[2]},
+        {NormalViewIds[3], "Outdoor Temperature", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[3]},
+        {NormalViewIds[4], "Scrolling Text", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[4]}
     };
     constexpr MenuItem TimeItems[] = {
-        {"timeFormat", "Time Format", Type::Enumeration},
-        {"blinkColon", "Blink Colon", Type::Boolean, nullptr, MenuAction::None, nullptr, &BlinkEditor}
+        {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor}
     };
     constexpr MenuItem SystemItems[] = {
         {"ipAddress", "IP Address", Type::Information},
-        {"restart", "Restart", Type::ConfirmedAction},
-        {"factoryReset", "Factory Reset", Type::ConfirmedAction},
-        {"schema", "Schema", Type::Information, nullptr, MenuAction::None, nullptr, nullptr,
-         schemaInformation},
-        {"confirmCheck", "Confirm Check", Type::ConfirmedAction, nullptr, MenuAction::None,
-         nullptr, nullptr, nullptr, &Check},
-        {"holdCheck", "Hold Check", Type::ConfirmedAction, nullptr, MenuAction::None,
-         nullptr, nullptr, nullptr, &HoldCheck},
+        {"restart", "Restart", Type::ConfirmedAction, nullptr, MenuAction::None, nullptr, nullptr, nullptr, &Restart},
+        {"factoryReset", "Factory Reset", Type::ConfirmedAction, nullptr, MenuAction::None, nullptr, nullptr, nullptr, &Reset},
         {"exit", "Exit", Type::Action, nullptr, MenuAction::Exit}
     };
+
+    bool isIpItem(const MenuItem& item)
+    {
+        return std::strcmp(item.id, "ipAddress") == 0;
+    }
 
     template<size_t N>
     constexpr MenuDefinition menu(const MenuItem (&items)[N])
@@ -117,6 +129,7 @@ void SettingsView::setMode(Mode mode, uint64_t nowMs)
     {
         _binding = nullptr;
         _pendingRequest = 0;
+        _pendingOperation = SystemOperation::None;
     }
 }
 
@@ -157,7 +170,7 @@ MenuResult SettingsView::navigate(MenuCommand command, uint64_t nowMs)
                 setMode(Mode::Edit, nowMs);
                 return MenuResult::Changed;
             }
-            if (item && item->type == Type::Information && item->information)
+            if (item && item->type == Type::Information && (item->information || isIpItem(*item)))
             {
                 setMode(Mode::Information, nowMs);
                 return MenuResult::Changed;
@@ -190,18 +203,24 @@ void SettingsView::confirmEdit(uint64_t nowMs)
         return;
     }
 
+    submit({0, _editor.change()}, nowMs);
+}
+
+bool SettingsView::submit(SettingsRequest request, uint64_t nowMs)
+{
     if (++_nextRequest == 0)
         ++_nextRequest;
-
-    if (!_mailbox || !_mailbox->submit({_nextRequest, _editor.change()}))
+    request.id = _nextRequest;
+    if (!_mailbox || !_mailbox->submit(request))
     {
         feedback("BUSY", nowMs);
-        Serial.println("[SETTINGS] Could not submit configuration update");
-        return;
+        return false;
     }
 
-    _pendingRequest = _nextRequest;
+    _pendingRequest = request.id;
+    _pendingOperation = request.operation;
     setMode(Mode::Pending, nowMs);
+    return true;
 }
 
 MenuResult SettingsView::interact(MenuCommand command, uint64_t nowMs, bool repeated)
@@ -233,10 +252,15 @@ MenuResult SettingsView::interact(MenuCommand command, uint64_t nowMs, bool repe
                 _confirmation.cancel();
                 setMode(Mode::Navigate, nowMs);
             }
-            else if (_confirmation.confirm(command == MenuCommand::HoldEnter))
+            else
             {
-                setMode(Mode::Navigate, nowMs);
-                feedback("CHECK OK", nowMs);
+                const auto operation = _confirmation.operation();
+                if (_confirmation.confirm(command == MenuCommand::HoldEnter) &&
+                    !submit({0, {}, operation}, nowMs))
+                {
+                    setMode(Mode::Navigate, nowMs);
+                    feedback("BUSY", nowMs);
+                }
             }
         }
     }
@@ -263,6 +287,13 @@ void SettingsView::receive(const SettingsResult& result, uint64_t nowMs)
         return;
 
     _pendingRequest = 0;
+    if (_pendingOperation != SystemOperation::None)
+    {
+        setMode(Mode::Navigate, nowMs);
+        feedback(result.status == ConfigurationUpdateResult::ResetPending ? "RESET INCOMPLETE" :
+                 result.status == ConfigurationUpdateResult::Success ? "RESTARTING" : "SAVE FAILED", nowMs);
+        return;
+    }
     if (result.status == ConfigurationUpdateResult::Success)
     {
         cancelDraft();
@@ -296,13 +327,17 @@ void SettingsView::render(Graphics& graphics, uint64_t nowMs)
         else if (_mode == Mode::Confirm)
             std::snprintf(content, sizeof(content), "%s: %s", _confirmation.label(),
                           _confirmation.selectedYes() ? "YES" : "NO");
-        else if (_mode == Mode::Information && item && item->information)
+        else if (_mode == Mode::Information && item)
         {
-            item->information(value, sizeof(value));
+            if (isIpItem(*item))
+                formatLocalAddress(_localAddress ? _localAddress() : 0, value, sizeof(value));
+            else if (item->information)
+                item->information(value, sizeof(value));
             std::snprintf(content, sizeof(content), "%s: %s", label, value);
         }
         else if (_mode == Mode::Pending)
-            label = "APPLYING";
+            label = _pendingOperation == SystemOperation::FactoryReset ? "RESETTING" :
+                    _pendingOperation == SystemOperation::Restart ? "SAVING" : "APPLYING";
     }
 
     const auto& appearance = _config.appearance;

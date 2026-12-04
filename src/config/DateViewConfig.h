@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ViewMode.h"
+
 #include <cstdint>
 #include "ViewAppearanceConfig.h"
 
@@ -14,4 +16,5 @@ struct DateViewConfig
     ViewAppearanceConfig appearance;
 
     DateFormat format = DateFormat::DayMonth;
+    ViewMode mode = ViewMode::Auto;
 };

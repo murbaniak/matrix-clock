@@ -2,28 +2,29 @@
 
 #include <cstdint>
 #include "ConfigurationLimits.h"
+#include "ViewsConfig.h"
 
 struct DisplaySequenceEntryConfig
 {
     char id[ConfigurationLimits::MaxViewIdLength + 1]{};
-
-    bool enabled = true;
 
     uint32_t durationMs = 0;
 };
 
 struct DisplaySequenceConfig
 {
-    uint8_t entryCount = 5;
+    inline static constexpr uint32_t DefaultDurationsMs[] = {10000, 4000, 4000, 4000, 7000};
+    static_assert(sizeof(DefaultDurationsMs) / sizeof(DefaultDurationsMs[0]) == NormalViewCount);
+    uint8_t entryCount = NormalViewCount;
 
     DisplaySequenceEntryConfig entries[
         ConfigurationLimits::MaxDisplaySequenceEntries
     ] =
     {
-        { "time",      true, 10000 },
-        { "date",      true,  4000 },
-        { "indoor",    true,  4000 },
-        { "outdoor",   true,  4000 },
-        { "scrolling", true,  7000 }
+        { "time",      DefaultDurationsMs[0] },
+        { "date",      DefaultDurationsMs[1] },
+        { "indoor",    DefaultDurationsMs[2] },
+        { "outdoor",   DefaultDurationsMs[3] },
+        { "scrolling", DefaultDurationsMs[4] }
     };
 };

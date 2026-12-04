@@ -17,6 +17,8 @@ enum class CredentialStorageResult : uint8_t
     RemoveFailed
 };
 
+enum class ResetMarker : uint8_t { Clear, Pending, Unavailable };
+
 class CredentialStorage
 {
 public:
@@ -50,11 +52,14 @@ public:
     );
 
     CredentialStorageResult clearWiFiCredentials();
+    ResetMarker resetMarker() const;
+    bool setResetMarker(bool pending);
 
 private:
 
     static constexpr char Namespace[] = "credentials";
     static constexpr char WiFiCredentialsKey[] = "wifiCredentials";
+    static constexpr char ResetMarkerKey[] = "resetPending";
 
 #if DIAGNOSTICS_LEVEL >= 1
 

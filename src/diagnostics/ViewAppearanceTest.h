@@ -40,6 +40,34 @@ namespace ViewAppearanceTest
         if (buffer.getPixel(13, 3) != background)
             return false;
 
+        // Compare the actual 12-hour frame with the corresponding stationary numeric frame.
+        TimeView numeric;
+        numeric.configure(clock);
+        time.setMode(ViewMode::Off);
+        SettingsResult format{};
+        format.values.use24HourFormat = false;
+        time.onEvent(AppEvents::createSettingsUpdated(format));
+        FrameBuffer clockExpected;
+        Graphics clockReference(clockExpected);
+        clockReference.setFont(font);
+        const uint8_t hours[][2] = {{0, 12}, {9, 9}, {12, 12}, {13, 1}, {21, 9}, {23, 11}};
+        for (const auto& hour : hours)
+        {
+            dateTime.hour = hour[0];
+            time.onEvent(AppEvents::createDateTimeChanged(dateTime));
+            dateTime.hour = hour[1];
+            numeric.onEvent(AppEvents::createDateTimeChanged(dateTime));
+            for (const uint64_t now : {0ULL, 500ULL, 1800ULL})
+            {
+                render(time, now);
+                clockReference.clear(background);
+                numeric.render(clockReference, now);
+                for (size_t pixel = 0; pixel < FrameBuffer::PixelCount; ++pixel)
+                    if (buffer.data()[pixel] != clockExpected.data()[pixel])
+                        return false;
+            }
+        }
+
         ScrollingTextView scrolling;
         ScrollingTextViewConfig text;
         text.appearance = {MatrixColors::Blue, MatrixColors::White, 128, 32};

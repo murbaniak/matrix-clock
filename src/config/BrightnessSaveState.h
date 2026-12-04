@@ -21,6 +21,14 @@ public:
         _waitSince = nowMs;
     }
 
+    BrightnessChange pending() const { return _pending; }
+    void discard()
+    {
+        ++_pending.generation;
+        _pending.manualPercent = 0;
+        _pending.automaticCorrectionPercent = 0;
+    }
+
     BrightnessChange ready(uint64_t nowMs) const
     {
         const uint64_t elapsed = nowMs - _waitSince;

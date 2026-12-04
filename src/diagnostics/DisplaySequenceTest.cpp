@@ -45,7 +45,7 @@ namespace
         DisplaySequence sequence(registry);
 
         return sequence.count() == 0 &&
-               sequence.enabledCount() == 0 &&
+               sequence.availableCount() == 0 &&
                sequence.totalDurationMs() == 0 &&
                sequence.getEntry(0) == nullptr &&
                !sequence.isValid();
@@ -69,10 +69,9 @@ namespace
 
         return entry != nullptr &&
                entry->view == &view &&
-               entry->enabled &&
                entry->durationMs == 10000 &&
                sequence.count() == 1 &&
-               sequence.enabledCount() == 1 &&
+               sequence.availableCount() == 1 &&
                sequence.totalDurationMs() == 10000 &&
                sequence.isValid();
     }
@@ -135,65 +134,62 @@ namespace
     bool testDisabledEntry()
     {
         ViewRegistry registry;
-        TestView view;
-
-        registry.registerView("time", view);
+        TestView time, date;
+        registry.registerView("time", time);
+        registry.registerView("date", date);
+        date.setMode(ViewMode::Off);
 
         DisplaySequence sequence(registry);
-
-        if (!sequence.addEntry("time", 10000, true) ||
-            !sequence.addEntry("time", 5000, false))
-        {
-            return false;
-        }
-
-        return sequence.count() == 2 &&
-               sequence.enabledCount() == 1 &&
-               sequence.totalDurationMs() == 10000 &&
-               sequence.getEntry(0)->enabled &&
-               !sequence.getEntry(1)->enabled &&
-               sequence.isValid();
+        return sequence.addEntry("time", 10000) && sequence.addEntry("date", 5000) &&
+               sequence.count() == 2 && sequence.availableCount() == 1 &&
+               sequence.totalDurationMs() == 10000 && sequence.getEntry(1)->view == &date;
     }
 
     bool testAllDisabled()
     {
         ViewRegistry registry;
         TestView view;
-
         registry.registerView("time", view);
-
-        DisplaySequence sequence(registry);
-
-        return sequence.addEntry("time", 10000, false) &&
-               sequence.count() == 1 &&
-               sequence.enabledCount() == 0 &&
-               sequence.totalDurationMs() == 0 &&
-               !sequence.isValid();
-    }
-
-    bool testNextEnabledEntry()
-    {
-        ViewRegistry registry;
-        TestView view;
-        registry.registerView("time", view);
+        view.setMode(ViewMode::Off);
         DisplaySequence sequence(registry);
         size_t index = 0;
+        return sequence.addEntry("time", 10000) && sequence.availableCount() == 0 &&
+               !sequence.findNextAvailableEntry(0, SequenceSelection::Manual, index) &&
+               !sequence.findNextAvailableEntry(0, SequenceSelection::Automatic, index);
+    }
 
+    bool testNextAvailableEntry()
+    {
+        ViewRegistry registry;
+        TestView time, date, indoor;
+        registry.registerView("time", time);
+        registry.registerView("date", date);
+        registry.registerView("indoor", indoor);
+        indoor.setMode(ViewMode::Manual);
+        date.setMode(ViewMode::Off);
+        DisplaySequence sequence(registry);
+        size_t index = 0;
         constexpr auto automatic = SequenceSelection::Automatic;
         constexpr auto manual = SequenceSelection::Manual;
-        return !sequence.findNextEnabledEntry(0, manual, index) &&
-               sequence.addEntry("time", 1000, false) &&
-               sequence.addEntry("time", 0) &&
-               !sequence.isValid() &&
-               !sequence.findNextEnabledEntry(0, automatic, index) &&
-               sequence.findNextEnabledEntry(0, manual, index) && index == 1 &&
-               sequence.addEntry("time", 0, false) &&
-               sequence.addEntry("time", 4000) &&
-               sequence.isValid() &&
-               sequence.findNextEnabledEntry(0, automatic, index) && index == 3 &&
-               sequence.findNextEnabledEntry(2, manual, index) && index == 3 &&
-               sequence.findNextEnabledEntry(4, automatic, index) && index == 3 &&
-               sequence.findNextEnabledEntry(4, manual, index) && index == 1;
+        if (!sequence.addEntry("date", 1000) || !sequence.addEntry("time", 0) ||
+            !sequence.addEntry("time", 4000))
+            return false;
+        sequence.refreshManualFallbacks();
+        if (!sequence.findNextAvailableEntry(0, automatic, index) || index != 2 ||
+            !sequence.findNextAvailableEntry(0, manual, index) || index != 1 ||
+            !sequence.findNextAvailableEntry(3, manual, index) ||
+            sequence.getEntry(index)->view != &indoor)
+            return false;
+
+        time.setMode(ViewMode::Manual);
+        if (sequence.findNextAvailableEntry(0, automatic, index))
+            return false;
+        time.setMode(ViewMode::Off);
+        date.setMode(ViewMode::Manual);
+        if (!sequence.findNextAvailableEntry(0, manual, index) || index != 0)
+            return false;
+        date.setMode(ViewMode::Auto);
+        return sequence.findNextAvailableEntry(2, automatic, index) && index == 0;
     }
 
     bool testUnknownView()
@@ -281,7 +277,7 @@ namespace
         sequence.clear();
 
         if (sequence.count() != 0 ||
-            sequence.enabledCount() != 0 ||
+            sequence.availableCount() != 0 ||
             sequence.totalDurationMs() != 0 ||
             sequence.isValid() ||
             sequence.getEntry(0) != nullptr)
@@ -327,7 +323,7 @@ bool DisplaySequenceTest::run()
 
     passed &= report(
         "Manual and automatic eligibility",
-        testNextEnabledEntry());
+        testNextAvailableEntry());
 
     passed &= report(
         "Unknown view",

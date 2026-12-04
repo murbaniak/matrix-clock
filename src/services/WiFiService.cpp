@@ -113,6 +113,14 @@ void WiFiService::startConnection()
 void WiFiService::update(uint64_t nowMs)
 {
     const wl_status_t status = WiFi.status();
+    uint32_t address = 0;
+    if (status == WL_CONNECTED)
+    {
+        const auto ip = WiFi.localIP();
+        for (size_t i = 0; i < 4; ++i)
+            address = (address << 8) | ip[i];
+    }
+    _localAddress.store(address, std::memory_order_relaxed);
 
     switch (_state)
     {

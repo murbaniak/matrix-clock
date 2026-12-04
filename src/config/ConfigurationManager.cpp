@@ -49,6 +49,23 @@ bool ConfigurationManager::begin(
         return false;
     }
 
+    _profile = profile;
+    if (_credentialStorage)
+    {
+        const auto marker = _credentialStorage->resetMarker();
+        if (marker == ResetMarker::Unavailable)
+        {
+            Serial.println("[RESET] Cannot verify recovery marker; startup stopped");
+            return false;
+        }
+        if (marker == ResetMarker::Pending)
+        {
+            Serial.println("[RESET] Completing interrupted factory reset");
+            if (factoryReset(viewRegistry, result) != ConfigurationUpdateResult::Success)
+                return false;
+        }
+    }
+
     bool configurationLoaded = false;
     bool firstBoot = false;
     bool migrated = false;
@@ -266,6 +283,9 @@ ConfigurationManager::replaceConfiguration(
 {
     result.clear();
 
+    if (_resetLocked)
+        return ConfigurationUpdateResult::ResetPending;
+
     if (!_initialized)
     {
         return ConfigurationUpdateResult::NotInitialized;
@@ -310,6 +330,7 @@ ConfigurationManager::replaceConfiguration(
     // this transaction itself changes those fields.
     auto persisted = EditableSettings::from(candidate);
     std::unique_ptr<ApplicationConfig> saveCandidate;
+    uint8_t pendingAppends = 0;
     if (_settingsSave.pending())
     {
         const auto active = editableSettings();
@@ -319,13 +340,53 @@ ConfigurationManager::replaceConfiguration(
             persisted.manualViewTimeoutMs = _savedSettings.manualViewTimeoutMs;
         if (persisted.blinkColon == active.blinkColon)
             persisted.blinkColon = _savedSettings.blinkColon;
-        if (!(persisted == EditableSettings::from(candidate)))
+        if (persisted.use24HourFormat == active.use24HourFormat)
+            persisted.use24HourFormat = _savedSettings.use24HourFormat;
+        const auto requested = persisted.viewModes;
+        uint8_t deferAppends = 0;
+        for (size_t i = 0; i < NormalViewCount; ++i)
+        {
+            if (requested[i] == active.viewModes[i])
+            {
+                persisted.viewModes[i] = _savedSettings.viewModes[i];
+                if (_pendingSequenceAppends & (1U << i))
+                {
+                    // An independently modified slot belongs to this replacement.
+                    const auto& sequence = candidate.display.sequence;
+                    size_t occurrences = 0;
+                    bool originalDuration = false;
+                    for (size_t j = 0; j < sequence.entryCount; ++j)
+                    {
+                        if (std::strcmp(sequence.entries[j].id, NormalViewIds[i]) != 0)
+                            continue;
+                        ++occurrences;
+                        originalDuration = sequence.entries[j].durationMs ==
+                                           DisplaySequenceConfig::DefaultDurationsMs[i];
+                    }
+                    if (occurrences == 1 && originalDuration)
+                        deferAppends |= 1U << i;
+                    else if (occurrences)
+                        persisted.viewModes[i] = requested[i];
+                }
+            }
+        }
+        if (deferAppends || !(persisted == EditableSettings::from(candidate)))
         {
             saveCandidate.reset(new (std::nothrow) ApplicationConfig(candidate));
             if (!saveCandidate)
                 return ConfigurationUpdateResult::PersistenceFailed;
             persisted.apply(*saveCandidate);
+            auto& sequence = saveCandidate->display.sequence;
+            size_t write = 0;
+            for (size_t read = 0; read < sequence.entryCount; ++read)
+            {
+                const auto index = normalViewIndex(sequence.entries[read].id);
+                if (!(deferAppends & (1U << index)))
+                    sequence.entries[write++] = sequence.entries[read];
+            }
+            sequence.entryCount = write;
         }
+        pendingAppends = deferAppends;
     }
 
     if (_configurationStorage != nullptr)
@@ -350,7 +411,8 @@ ConfigurationManager::replaceConfiguration(
 
     _config = candidate;
     _savedSettings = persisted;
-    if (_savedSettings == editableSettings())
+    _pendingSequenceAppends = pendingAppends;
+    if (!_pendingSequenceAppends && _savedSettings == editableSettings())
         _settingsSave.clear();
 
     if (ssidChanged)
@@ -416,7 +478,7 @@ EditableSettings ConfigurationManager::editableSettings() const
 }
 
 ConfigurationUpdateResult ConfigurationManager::applySetting(
-    const SettingChange& change, uint64_t nowMs, const ViewRegistry& registry)
+    const SettingChange& change, uint64_t nowMs, const ViewRegistry& registry, uint8_t* appendedView)
 {
     const auto status = checkUpdate(_revision);
     if (status != ConfigurationUpdateResult::Success)
@@ -436,12 +498,36 @@ ConfigurationUpdateResult ConfigurationManager::applySetting(
         return ConfigurationUpdateResult::PersistenceFailed;
 
     values.apply(*candidate);
+    size_t inserted = NormalViewCount;
+    const auto view = static_cast<size_t>(change.property) - static_cast<size_t>(SettingProperty::ClockMode);
+    if (view < NormalViewCount && values.viewModes[view] == ViewMode::Auto)
+    {
+        auto& sequence = candidate->display.sequence;
+        bool present = false;
+        for (size_t i = 0; i < sequence.entryCount; ++i)
+            present |= std::strcmp(sequence.entries[i].id, NormalViewIds[view]) == 0;
+        if (!present)
+        {
+            if (sequence.entryCount >= ConfigurationLimits::MaxDisplaySequenceEntries)
+                return ConfigurationUpdateResult::ValidationFailed;
+            auto& entry = sequence.entries[sequence.entryCount++];
+            std::strcpy(entry.id, NormalViewIds[view]);
+            entry.durationMs = DisplaySequenceConfig::DefaultDurationsMs[view];
+            inserted = view;
+        }
+    }
     if (!ConfigurationValidator::validate(*candidate, registry, *validation))
         return ConfigurationUpdateResult::ValidationFailed;
 
     _config = *candidate;
     ++_revision;
-    if (values == _savedSettings)
+    if (inserted < NormalViewCount)
+    {
+        _pendingSequenceAppends |= 1U << inserted;
+        if (appendedView)
+            *appendedView = inserted;
+    }
+    if (!_pendingSequenceAppends && values == _savedSettings)
         _settingsSave.clear();
     else
         _settingsSave.schedule(nowMs);
@@ -490,8 +576,92 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     if (brightnessChanged)
         ++_revision;
     _savedSettings = editableSettings();
+    _pendingSequenceAppends = 0;
     _settingsSave.clear();
     return ConfigurationUpdateResult::Success;
+}
+
+ConfigurationUpdateResult ConfigurationManager::flushForRestart(
+    uint64_t nowMs, const ViewRegistry& registry, const BrightnessChange& brightness)
+{
+    if (_resetLocked)
+        return ConfigurationUpdateResult::ResetPending;
+    if (_settingsSave.pending())
+    {
+        _settingsSave.schedule(nowMs - ConfigurationSaveDelayMs);
+        return persistSettings(nowMs, registry, brightness);
+    }
+    return commitBrightness(brightness, registry);
+}
+
+ConfigurationUpdateResult ConfigurationManager::factoryReset(
+    const ViewRegistry& registry, ValidationResult& validation)
+{
+    using Result = ConfigurationUpdateResult;
+    if (!_credentialStorage)
+        return Result::PersistenceFailed;
+
+    const auto marker = _credentialStorage->resetMarker();
+    if (marker != ResetMarker::Clear)
+        _resetLocked = true;
+
+    const auto fail = [&]()
+    {
+        return _resetLocked ? Result::ResetPending : Result::PersistenceFailed;
+    };
+    if (marker == ResetMarker::Unavailable || !_configurationStorage ||
+        !_configurationStorage->isAvailable())
+    {
+        Serial.println("[RESET] Storage unavailable");
+        return fail();
+    }
+
+    std::unique_ptr<ApplicationConfig> defaults(new (std::nothrow) ApplicationConfig{});
+    if (!defaults)
+        return fail();
+    ConfigurationDefaults::apply(*defaults, _profile);
+    if (!ConfigurationValidator::validate(*defaults, registry, validation))
+        return fail();
+
+    if (marker == ResetMarker::Clear && !_credentialStorage->setResetMarker(true))
+    {
+        _resetLocked = _credentialStorage->resetMarker() != ResetMarker::Clear;
+        Serial.println("[RESET] Could not persist reset marker");
+        return fail();
+    }
+
+    _resetLocked = true;
+    _pendingSequenceAppends = 0;
+    _settingsSave.clear();
+    const auto stored = _configurationStorage->restoreFactoryConfiguration(*defaults, registry, validation);
+    if (stored != ConfigurationStorageResult::Success)
+    {
+        Serial.printf("[RESET] Default configuration write failed (%u)\r\n", static_cast<unsigned>(stored));
+        return Result::ResetPending;
+    }
+
+    if (_credentialStorage->clearWiFiCredentials() != CredentialStorageResult::Success)
+    {
+        Serial.println("[RESET] Credential removal failed");
+        return Result::ResetPending;
+    }
+    WiFiCredentials cleared{};
+    if (_credentialStorage->loadWiFiCredentials(cleared) != CredentialStorageResult::CredentialsNotFound ||
+        !_credentialStorage->setResetMarker(false))
+    {
+        Serial.println("[RESET] Could not verify credential removal or clear reset marker");
+        return Result::ResetPending;
+    }
+
+    _config = *defaults;
+    _savedSettings = editableSettings();
+    _wifiCredentials = {};
+    _resetLocked = false;
+    if (_revision < std::numeric_limits<uint32_t>::max())
+        ++_revision;
+
+    Serial.println("[RESET] Factory defaults restored");
+    return Result::Success;
 }
 
 bool ConfigurationManager::hasWiFiCredentials() const
@@ -502,6 +672,8 @@ bool ConfigurationManager::hasWiFiCredentials() const
 ConfigurationUpdateResult ConfigurationManager::checkUpdate(
     uint32_t expectedRevision) const
 {
+    if (_resetLocked)
+        return ConfigurationUpdateResult::ResetPending;
     if (!_initialized)
         return ConfigurationUpdateResult::NotInitialized;
 

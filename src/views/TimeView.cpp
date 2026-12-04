@@ -1,4 +1,5 @@
 #include "TimeView.h"
+#include "ClockHour.h"
 #include "../graphics/Graphics.h"
 
 void TimeView::configure(
@@ -18,7 +19,10 @@ void TimeView::onEvent(const Event& event)
     {
         SettingsResult result;
         if (event.getPayload(result))
+        {
             _config.blinkColon = result.values.blinkColon;
+            _config.use24HourFormat = result.values.use24HourFormat;
+        }
         return;
     }
 
@@ -56,18 +60,8 @@ void TimeView::render(
         return;
     }
 
-    uint8_t hour = _dateTime.hour;
+    const uint8_t hour = clockHour(_dateTime.hour, _config.use24HourFormat);
     const uint8_t minute = _dateTime.minute;
-
-    if (!_config.use24HourFormat)
-    {
-        hour %= 12;
-
-        if (hour == 0)
-        {
-            hour = 12;
-        }
-    }
 
     const char hours[] = {char('0' + hour / 10), char('0' + hour % 10), '\0'};
     const char minutes[] = {char('0' + minute / 10), char('0' + minute % 10), '\0'};

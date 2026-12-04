@@ -22,9 +22,10 @@ covers Display, Views, Time and System. Open it with SELECT long press or SET sh
 press when brightness feedback is clear. Schema 7 adds menu appearance and inactivity
 settings. Step 27.2 is complete and manually validated. It adds reusable draft editors,
 read-only information, and confirmed actions. Confirmed settings apply at runtime and save after five seconds of inactivity.
-The initial editors cover brightness mode, manual view timeout, and blink colon.
-Advanced configuration is planned for an embedded web interface backed by a versioned REST API.
-[Menu controls](docs/DEVELOPMENT.md#settings-menu-checks)
+Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed. The
+production settings menu includes Restart and protected Factory Reset. Schema 9
+uses one AUTO, MANUAL or OFF mode per view, and both clock formats use the same
+stationary numeric layout. [Menu controls](docs/DEVELOPMENT.md#settings-menu-checks)
 
 ## Project features and plans
 - 27 × 9 addressable RGBW LED matrix (243 pixels).

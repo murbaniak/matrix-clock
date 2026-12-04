@@ -39,6 +39,7 @@ void InputController::onEvent(const Event& event)
                 _displayEngine.applyBrightnessMode(_brightnessMode, _manualPercent);
             }
             _displayEngine.configureManualViewTimeout(result.values.manualViewTimeoutMs);
+            _displayEngine.setViewAvailability(result.values.viewModes, result.appendedView);
             _settingsView.receive(result, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
         }
         return;
@@ -124,12 +125,13 @@ void InputController::adjustBrightness(bool increase)
     const auto next = BrightnessAdjustment::adjust(_brightnessMode, current, increase);
     if (current != next)
     {
+        if (!_changes.change(manual, next, static_cast<uint64_t>(esp_timer_get_time()) / 1000))
+            return;
         current = next;
         if (manual)
             _displayEngine.applyManualBrightness(current);
         else
             _displayEngine.applyAutomaticCorrection(current);
-        _changes.change(manual, current, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
     }
 
     char percent[5];

@@ -49,7 +49,8 @@ struct ConfirmationBinding
 {
     const char* label;
     bool requireLongSet;
-    void (*execute)();
+    void (*execute)() = nullptr;
+    SystemOperation operation = SystemOperation::None;
 };
 
 class ActionConfirmation
@@ -60,6 +61,7 @@ public:
     bool select(bool yes) { const bool changed = _yes != yes; _yes = yes; return changed; }
     bool confirm(bool longPress);
     bool selectedYes() const { return _yes; }
+    SystemOperation operation() const { return _binding ? _binding->operation : SystemOperation::None; }
     const char* label() const { return _binding ? _binding->label : ""; }
 
 private:

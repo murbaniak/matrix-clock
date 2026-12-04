@@ -315,7 +315,6 @@ namespace
                 array.add<JsonObject>();
 
             object["id"] = entry.id;
-            object["enabled"] = entry.enabled;
             object["durationMs"] = entry.durationMs;
         }
     }
@@ -351,11 +350,19 @@ namespace
         object["scrollGapPixels"] = presentation.scrollGapPixels;
     }
 
+    constexpr const char* ViewModeNames[] = {"auto", "manual", "off"};
+
+    const char* serializeViewMode(ViewMode mode)
+    {
+        return validViewMode(mode) ? ViewModeNames[static_cast<uint8_t>(mode)] : nullptr;
+    }
+
     void serializeTimeView(
         JsonObject object,
         const TimeViewConfig& config)
     {
         serializeAppearance(object, config.appearance);
+        object["mode"] = serializeViewMode(config.mode);
 
         object["use24HourFormat"] =
             config.use24HourFormat;
@@ -369,6 +376,7 @@ namespace
         const DateViewConfig& config)
     {
         serializeAppearance(object, config.appearance);
+        object["mode"] = serializeViewMode(config.mode);
 
         object["format"] =
             serializeDateFormat(config.format);
@@ -379,6 +387,7 @@ namespace
         const TemperatureViewConfig& config)
     {
         serializeAppearance(object, config.appearance);
+        object["mode"] = serializeViewMode(config.mode);
 
         object["unit"] =
             serializeTemperatureUnit(config.unit);
@@ -394,6 +403,7 @@ namespace
         object["text"] = config.text;
 
         serializeAppearance(object, config.appearance);
+        object["mode"] = serializeViewMode(config.mode);
     }
 
     void serializeViews(
@@ -1955,6 +1965,7 @@ namespace
     // Display sequence entry deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeSequenceEntry(
         JsonVariantConst value,
         const char* path,
@@ -1968,18 +1979,11 @@ namespace
             return false;
         }
 
-        static constexpr const char* properties[] =
-        {
-            "id",
-            "enabled",
-            "durationMs"
-        };
-
-        if (!validateProperties(
-                object, path, properties, result))
-        {
+        constexpr const char* legacy[] = {"id", "durationMs", "enabled"};
+        constexpr const char* current[] = {"id", "durationMs"};
+        if (!(Legacy ? validateProperties(object, path, legacy, result) :
+                       validateProperties(object, path, current, result)))
             return false;
-        }
 
         bool valid = true;
 
@@ -1989,10 +1993,11 @@ namespace
             readString<sizeof(config.id)>
         );
 
-        valid &= readProperty(
-            object, path, "enabled",
-            config.enabled, result, readBoolean
-        );
+        if constexpr (Legacy)
+        {
+            bool enabled = false;
+            valid &= readProperty(object, path, "enabled", enabled, result, readBoolean);
+        }
 
         valid &= readProperty(
             object, path, "durationMs",
@@ -2007,6 +2012,7 @@ namespace
     // Display sequence deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeSequence(
         JsonVariantConst value,
         const char* path,
@@ -2051,7 +2057,7 @@ namespace
                 i
             );
 
-            valid &= deserializeSequenceEntry(
+            valid &= deserializeSequenceEntry<Legacy>(
                 array[i],
                 entryPath,
                 config.entries[i],
@@ -2148,6 +2154,32 @@ namespace
         return valid;
     }
 
+    template<uint8_t Version, typename... Properties>
+    bool deserializeViewAppearance(JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
+                                   ViewMode& mode, ValidationResult& result, Properties... properties)
+    {
+        if constexpr (Version < 8)
+        {
+            mode = ViewMode::Manual;
+            return deserializeAppearance<Version>(object, path, config, result, properties...);
+        }
+        else if constexpr (Version == 8)
+        {
+            bool enabled = false;
+            const bool valid = deserializeAppearance<Version>(object, path, config, result, properties..., "enabled") &&
+                               readProperty(object, path, "enabled", enabled, result, readBoolean);
+            mode = enabled ? ViewMode::Manual : ViewMode::Off;
+            return valid;
+        }
+        else
+        {
+            return deserializeAppearance<Version>(object, path, config, result, properties..., "mode") &&
+                   readProperty(object, path, "mode", mode, result,
+                       [](auto value, auto field, auto& output, auto& validation)
+                       { return readPresentationEnum(value, field, output, validation, ViewModeNames); });
+        }
+    }
+
     // --------------------------------------------------
     // Time view deserialization
     // --------------------------------------------------
@@ -2166,7 +2198,7 @@ namespace
             return false;
         }
 
-        if (!deserializeAppearance<Version>(object, path, config.appearance, result,
+        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result,
                                             "use24HourFormat", "blinkColon"))
         {
             return false;
@@ -2205,7 +2237,7 @@ namespace
             return false;
         }
 
-        if (!deserializeAppearance<Version>(object, path, config.appearance, result,
+        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result,
                                             "format"))
         {
             return false;
@@ -2239,7 +2271,7 @@ namespace
             return false;
         }
 
-        if (!deserializeAppearance<Version>(object, path, config.appearance, result,
+        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result,
                                             "unit", "showIcon"))
         {
             return false;
@@ -2279,8 +2311,8 @@ namespace
         }
 
         const bool appearanceValid = Version < 5
-            ? deserializeAppearance<Version>(object, path, config.appearance, result, "text", "pixelsPerSecond")
-            : deserializeAppearance<Version>(object, path, config.appearance, result, "text");
+            ? deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result, "text", "pixelsPerSecond")
+            : deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result, "text");
         if (!appearanceValid)
         {
             return false;
@@ -2501,15 +2533,32 @@ namespace
         valid &= readProperty(
             object, path, "sequence",
             config.sequence, result,
-            deserializeSequence
+            schemaVersion < 9 ? deserializeSequence<true> : deserializeSequence<false>
         );
 
         valid &= readProperty(
             object, path, "views",
             config.views, result,
             schemaVersion < 4 ? deserializeViews<3> :
-            schemaVersion < 5 ? deserializeViews<4> : deserializeViews<5>
+            schemaVersion < 5 ? deserializeViews<4> :
+            schemaVersion < 8 ? deserializeViews<5> :
+            schemaVersion == 8 ? deserializeViews<8> : deserializeViews<9>
         );
+
+        if (valid && schemaVersion < 9)
+        {
+            auto modes = config.views.modes();
+            const auto sequence = object["sequence"].as<JsonArrayConst>();
+            for (size_t i = 0; i < config.sequence.entryCount; ++i)
+            {
+                const auto& entry = config.sequence.entries[i];
+                const auto view = normalViewIndex(entry.id);
+                if (view < NormalViewCount && modes[view] != ViewMode::Off &&
+                    sequence[i]["enabled"].as<bool>() && entry.durationMs > 0)
+                    modes[view] = ViewMode::Auto;
+            }
+            config.views.setModes(modes);
+        }
 
         return valid;
     }

@@ -8,8 +8,7 @@ DisplaySequence::DisplaySequence(
 
 bool DisplaySequence::addEntry(
     const char* viewId,
-    uint32_t durationMs,
-    bool enabled)
+    uint32_t durationMs)
 {
     if (_count >= MaxEntries)
     {
@@ -26,7 +25,6 @@ bool DisplaySequence::addEntry(
     DisplaySequenceEntry& entry = _entries[_count];
 
     entry.view = view;
-    entry.enabled = enabled;
     entry.durationMs = durationMs;
 
     ++_count;
@@ -37,50 +35,39 @@ bool DisplaySequence::addEntry(
 const DisplaySequenceEntry* DisplaySequence::getEntry(
     size_t index) const
 {
-    if (index >= _count)
+    if (index < _count)
+        return &_entries[index];
+    if (index >= MaxEntries && index < MaxEntries + NormalViewCount)
     {
-        return nullptr;
+        const auto& entry = _manualFallbacks[index - MaxEntries];
+        return entry.view ? &entry : nullptr;
     }
-
-    return &_entries[index];
+    return nullptr;
 }
 
-bool DisplaySequence::findNextEnabledEntry(
+bool DisplaySequence::findNextAvailableEntry(
     size_t startIndex,
     SequenceSelection selection,
     size_t& resultIndex
 ) const
 {
-    const size_t count =
-        _count;
-
-    if (count == 0)
-    {
-        return false;
-    }
-
+    // Fallback indices stay stable when an actual entry is appended.
+    const size_t count = MaxEntries + NormalViewCount;
     size_t index = startIndex % count;
 
-    // Examine each sequence entry at most once.
-
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i, index = (index + 1) % count)
     {
-        const DisplaySequenceEntry* entry =
-            getEntry(index);
-
-        if (entry != nullptr &&
-            entry->enabled &&
-            entry->view != nullptr &&
-            (selection == SequenceSelection::Manual || entry->durationMs > 0))
+        const auto* entry = getEntry(index);
+        if (!entry || !entry->view || entry->view->mode() == ViewMode::Off ||
+            (index >= MaxEntries && entry->view->mode() != ViewMode::Manual))
+            continue;
+        if (selection == SequenceSelection::Manual ||
+            (entry->view->mode() == ViewMode::Auto && entry->durationMs > 0))
         {
             resultIndex = index;
-
             return true;
         }
-
-        index = (index + 1) % count;
     }
-
     return false;
 }
 
@@ -89,13 +76,13 @@ size_t DisplaySequence::count() const
     return _count;
 }
 
-size_t DisplaySequence::enabledCount() const
+size_t DisplaySequence::availableCount() const
 {
     size_t result = 0;
 
     for (size_t i = 0; i < _count; ++i)
     {
-        if (_entries[i].enabled)
+        if (_entries[i].view->mode() != ViewMode::Off)
         {
             ++result;
         }
@@ -110,7 +97,7 @@ uint64_t DisplaySequence::totalDurationMs() const
 
     for (size_t i = 0; i < _count; ++i)
     {
-        if (_entries[i].enabled)
+        if (_entries[i].view->mode() != ViewMode::Off)
         {
             result += _entries[i].durationMs;
         }
@@ -121,8 +108,7 @@ uint64_t DisplaySequence::totalDurationMs() const
 
 bool DisplaySequence::isValid() const
 {
-    size_t firstIndex;
-    return findNextEnabledEntry(0, SequenceSelection::Automatic, firstIndex);
+    return _count > 0;
 }
 
 void DisplaySequence::clear()
@@ -133,4 +119,18 @@ void DisplaySequence::clear()
     }
 
     _count = 0;
+    for (auto& entry : _manualFallbacks)
+        entry = {};
+}
+
+void DisplaySequence::refreshManualFallbacks()
+{
+    for (size_t i = 0; i < NormalViewCount; ++i)
+    {
+        auto* view = _registry.findView(NormalViewIds[i]);
+        bool present = false;
+        for (size_t j = 0; j < _count; ++j)
+            present |= _entries[j].view == view;
+        _manualFallbacks[i].view = present ? nullptr : view;
+    }
 }

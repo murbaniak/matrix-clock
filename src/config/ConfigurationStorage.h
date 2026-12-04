@@ -66,6 +66,10 @@ public:
         bool* migrated = nullptr
     );
 
+    ConfigurationStorageResult restoreFactoryConfiguration(
+        const ApplicationConfig& configuration, const ViewRegistry& registry,
+        ValidationResult& validation);
+
     ConfigurationStorageResult saveConfiguration(
         const ApplicationConfig& configuration,
         const ViewRegistry& registry,

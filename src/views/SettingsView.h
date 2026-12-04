@@ -16,6 +16,7 @@ public:
     void configure(const SettingsMenuConfig& config, EditableSettings values = {},
                    SettingsMailbox* mailbox = nullptr);
     void onEnter(uint64_t nowMs) override;
+    void setAddressProvider(uint32_t (*provider)()) { _localAddress = provider; }
     void onExit(uint64_t nowMs) override;
     void render(Graphics& graphics, uint64_t nowMs) override;
     bool modalExpired(uint64_t nowMs) const override;
@@ -34,6 +35,7 @@ private:
     void feedback(const char* label, uint64_t nowMs);
     MenuResult navigate(MenuCommand command, uint64_t nowMs);
     void confirmEdit(uint64_t nowMs);
+    bool submit(SettingsRequest request, uint64_t nowMs);
 
     SettingsMenuConfig _config;
     MenuNavigation _navigation;
@@ -41,6 +43,8 @@ private:
     ActionConfirmation _confirmation;
     EditableSettings _values;
     SettingsMailbox* _mailbox = nullptr;
+    uint32_t (*_localAddress)() = nullptr;
+    SystemOperation _pendingOperation = SystemOperation::None;
     const EditorBinding* _binding = nullptr;
     const char* _feedback = nullptr;
     uint64_t _lastInteractionMs = 0;

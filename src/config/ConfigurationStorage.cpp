@@ -1228,6 +1228,46 @@ ConfigurationStorageResult ConfigurationStorage::saveConfiguration(
     );
 }
 
+ConfigurationStorageResult ConfigurationStorage::restoreFactoryConfiguration(
+    const ApplicationConfig& configuration, const ViewRegistry& registry, ValidationResult& validation)
+{
+    if (!_available)
+        return ConfigurationStorageResult::StorageUnavailable;
+
+    const char* primary = PrimaryConfigurationPath;
+    const char* backup = BackupConfigurationPath;
+    const char* temporary = TemporaryConfigurationPath;
+#if DIAGNOSTICS_LEVEL >= 1
+    if (_useTestPaths)
+    {
+        primary = TestPrimaryPath;
+        backup = TestBackupPath;
+        temporary = TestTemporaryPath;
+    }
+#endif
+
+    // The reset marker makes this replacement recoverable even with invalid old files.
+    const auto staged = save(temporary, configuration, registry, validation);
+    if (staged != ConfigurationStorageResult::Success)
+        return staged;
+
+    std::unique_ptr<ApplicationConfig> verified(new (std::nothrow) ApplicationConfig{});
+    if (!verified)
+        return ConfigurationStorageResult::OutOfMemory;
+    const auto readBack = load(temporary, *verified, registry, validation);
+    if (readBack != ConfigurationStorageResult::Success)
+        return readBack;
+
+    if ((LittleFS.exists(backup) && !LittleFS.remove(backup)) ||
+        (LittleFS.exists(primary) && !LittleFS.remove(primary)))
+        return ConfigurationStorageResult::FileRemoveFailed;
+
+    if (!LittleFS.rename(temporary, primary))
+        return ConfigurationStorageResult::FileRenameFailed;
+
+    return load(primary, *verified, registry, validation);
+}
+
 #if DIAGNOSTICS_LEVEL >= 1
 
 bool ConfigurationStorage::testBoundedPrintBuffer()

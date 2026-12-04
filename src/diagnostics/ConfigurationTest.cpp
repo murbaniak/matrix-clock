@@ -920,127 +920,48 @@ void testDisplaySequenceValidation(ApplicationConfig& config, ValidationResult& 
         )
     );
 
-    // Test 7: Zero duration.
-
     reset();
-
     sequence.entries[2].durationMs = 0;
+    expect("Auto view requires a positive slot",
+           invalid("display.views.indoor.mode", ValidationErrorCode::ConflictingValues));
+    config.display.views.indoor.mode = ViewMode::Manual;
+    expect("Manual zero-duration entry", valid());
 
-    expect("Enabled manual-only entry", valid());
-
+    config.display.views.setModes({ViewMode::Manual, ViewMode::Manual, ViewMode::Manual,
+                                   ViewMode::Manual, ViewMode::Manual});
     for (size_t i = 0; i < sequence.entryCount; ++i)
         sequence.entries[i].durationMs = 0;
-
-    expect("No automatic entry",
-           invalid("display.sequence", ValidationErrorCode::ConflictingValues));
-
-    // Test 8: Minimum positive duration.
+    expect("All manual entries", valid());
 
     reset();
-
     sequence.entries[0].durationMs = 1;
-
     expect("Minimum positive duration", valid());
 
-    // Test 9: Repeated view identifiers.
+    reset();
+    sequence.entries[1] = sequence.entries[0];
+    config.display.views.date.mode = ViewMode::Manual;
+    expect("Repeated view identifiers and absent manual view", valid());
 
     reset();
-
-    std::strcpy(
-        sequence.entries[1].id,
-        sequence.entries[0].id
-    );
-
-    expect("Repeated view identifiers", valid());
-
-    // Test 10: Disabled entry.
-
-    reset();
-
-    sequence.entries[1].enabled = false;
-
-    expect("Disabled entry", valid());
-
-    // Test 11: Disabled zero-duration entry.
-
-    reset();
-
-    sequence.entries[1].enabled = false;
+    config.display.views.date.mode = ViewMode::Off;
     sequence.entries[1].durationMs = 0;
-
-    expect("Disabled zero-duration entry", valid());
-
-    // Test 12: All entries disabled.
-
-    reset();
-
-    for (size_t i = 0;
-         i < sequence.entryCount;
-         ++i)
-    {
-        sequence.entries[i].enabled = false;
-    }
-
-    expect(
-        "All entries disabled",
-        invalid(
-            "display.sequence",
-            ValidationErrorCode::ConflictingValues
-        )
-    );
-
-    // Test 13: Single enabled entry.
+    expect("Off view retains its entry and duration", valid());
+    config.display.views.setModes({ViewMode::Off, ViewMode::Off, ViewMode::Off,
+                                   ViewMode::Off, ViewMode::Off});
+    expect("Reject all views off", invalid("display.views", ValidationErrorCode::ConflictingValues));
 
     reset();
-
-    for (size_t i = 1;
-         i < sequence.entryCount;
-         ++i)
-    {
-        sequence.entries[i].enabled = false;
-    }
-
-    expect("Single enabled entry", valid());
-
-    // Test 14: Single-entry sequence.
-
-    reset();
-
+    config.display.views.setModes({ViewMode::Auto, ViewMode::Manual, ViewMode::Manual,
+                                   ViewMode::Manual, ViewMode::Manual});
     sequence.entryCount = 1;
-
     expect("Single-entry sequence", valid());
-
-    // Test 15: Maximum sequence capacity.
-
-    reset();
-
-    sequence.entryCount =
-        ConfigurationLimits::MaxDisplaySequenceEntries;
-
-    for (size_t i = 0;
-         i < sequence.entryCount;
-         ++i)
-    {
-        sequence.entries[i] = sequence.entries[0];
-    }
-
-    expect("Maximum sequence capacity", valid());
-
-    // Test 16: Unused entries ignored.
-
-    reset();
-
-    sequence.entryCount = 1;
-
-    std::memset(
-        sequence.entries[1].id,
-        'X',
-        sizeof(sequence.entries[1].id)
-    );
-
-    sequence.entries[1].durationMs = 0;
-
+    std::memset(sequence.entries[1].id, 'X', sizeof(sequence.entries[1].id));
     expect("Unused entries ignored", valid());
+
+    sequence.entryCount = ConfigurationLimits::MaxDisplaySequenceEntries;
+    for (auto& entry : sequence.entries)
+        entry = sequence.entries[0];
+    expect("Maximum sequence capacity", valid());
 
     // Test 17: Multiple simultaneous errors.
 
@@ -1052,8 +973,8 @@ void testDisplaySequenceValidation(ApplicationConfig& config, ValidationResult& 
     expect(
         "Multiple simultaneous errors",
         !valid() &&
-        result.errorCount() == 2 &&
-        result.totalErrorCount() == 2 &&
+        result.errorCount() == 3 &&
+        result.totalErrorCount() == 3 &&
         hasError(
             "display.sequence[0].id",
             ValidationErrorCode::RequiredValueMissing
@@ -1554,7 +1475,7 @@ void testCrossConfigurationValidation(
 
     reset();
 
-    sequence.entries[1].enabled = false;
+    config.display.views.date.mode = ViewMode::Off;
 
     std::strcpy(
         sequence.entries[1].id,
@@ -1578,6 +1499,7 @@ void testCrossConfigurationValidation(
         sequence.entries[0].id
     );
 
+    config.display.views.date.mode = ViewMode::Manual;
     expect("Repeated registered view", valid());
 
     // Test 6: Case-sensitive identifier.
@@ -1779,7 +1701,7 @@ void testCrossConfigurationValidation(
         result.errorCount() ==
             ValidationResult::capacity() &&
         result.totalErrorCount() ==
-            sequence.entryCount &&
+            sequence.entryCount + NormalViewCount &&
         result.isTruncated()
     );
 

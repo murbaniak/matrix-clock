@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <atomic>
 #include <WiFi.h>
 
 #include <freertos/FreeRTOS.h>
@@ -28,6 +29,8 @@ public:
         const WiFiCredentials& credentials
 );
 
+    uint32_t localAddress() const { return _localAddress.load(std::memory_order_relaxed); }
+
 private:
     enum class State : uint8_t
     {
@@ -41,6 +44,7 @@ private:
     static constexpr UBaseType_t TaskPriority = 1;
     static constexpr BaseType_t TaskCore = 0;
 
+    std::atomic<uint32_t> _localAddress{0};
     WiFiConfig _config{};
     WiFiCredentials _credentials{};
 

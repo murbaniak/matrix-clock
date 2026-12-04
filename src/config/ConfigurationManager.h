@@ -71,10 +71,15 @@ public:
 
     EditableSettings editableSettings() const;
     ConfigurationUpdateResult applySetting(const SettingChange& change, uint64_t nowMs,
-                                           const ViewRegistry& registry);
+                                           const ViewRegistry& registry, uint8_t* appendedView = nullptr);
     bool settingsSaveReady(uint64_t nowMs) const { return _settingsSave.ready(nowMs); }
     ConfigurationUpdateResult persistSettings(uint64_t nowMs, const ViewRegistry& registry,
                                               const BrightnessChange& brightness);
+
+    ConfigurationUpdateResult flushForRestart(uint64_t nowMs, const ViewRegistry& registry,
+                                             const BrightnessChange& brightness);
+    ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation);
+    bool resetLocked() const { return _resetLocked; }
 
     bool hasWiFiCredentials() const;
 
@@ -96,9 +101,12 @@ private:
 
     ApplicationConfig _config{};
     EditableSettings _savedSettings;
+    uint8_t _pendingSequenceAppends = 0;
     DeferredSave _settingsSave;
     WiFiCredentials _wifiCredentials{};
 
     uint32_t _revision = 0;
     bool _initialized = false;
+    bool _resetLocked = false;
+    ConfigurationProfile _profile = ConfigurationProfile::Production;
 };

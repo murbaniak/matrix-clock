@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 7 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 9 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -76,20 +76,43 @@ update interval). The request timeout is 10 seconds (allowed 1 to 30 seconds). D
 Only a unique exact postcode association in the configured country is resolved automatically.
 For ambiguous or uncovered postcodes, supply resolved coordinates manually.
 
-## Display sequence
+## View availability and display sequence
 
-`display.manualViewTimeoutMs` is a required positive integer in milliseconds. The compiled
-default and both deployable profiles use 5000.
+Each normal view in `display.views` has a required `mode` property.
 
-| Entry | Automatic | SELECT short press |
-| --- | --- | --- |
-| Enabled, positive duration | Yes | Yes |
-| Enabled, zero duration | No | Yes |
-| Disabled, any duration | No | No |
+| Mode | Automatic | SELECT short press | Explicit activation |
+| --- | --- | --- | --- |
+| `auto` | Positive-duration slots | Yes | Yes |
+| `manual` | No | Yes | Yes |
+| `off` | No | No | No |
 
-At least one enabled entry must have a positive duration. Entries keep their listed order
-and may repeat view IDs. Every manual selection starts a fresh one-shot timeout. When it
-expires, automatic cycling starts at the first enabled positive-duration entry.
+All registered views continue receiving events. At least one registered normal view
+must be available. The sequence contains 1 to 32 entries with an `id` and an unsigned
+`durationMs`. It retains listed order and supports repeated view IDs. Every AUTO view
+requires a positive-duration slot. Zero-duration occurrences remain selectable
+manually. When a view absent from the sequence is changed to AUTO through settings,
+a slot is appended using its compiled default duration as part of the same validated
+transaction. MANUAL views absent from the sequence appear after configured entries,
+in stable view ID order. Existing slots and durations stay intact for all modes.
+
+`display.manualViewTimeoutMs` is a required positive integer in milliseconds and
+defaults to 5000. Each manual selection restarts the timeout. Expiry resumes at the
+first automatic entry when one exists. A manual-only configuration keeps its current
+view until the next selection. Compiled defaults put all five views in AUTO with
+their established ordering and durations. The deployable Wokwi profile keeps
+scrolling text manual. Factory Reset uses the compiled profile defaults. The
+default slot durations in order are 10, 4, 4, 4, and 7 seconds for `time`,
+`date`, `indoor`, `outdoor`, and `scrolling`.
+
+For example, these are the availability and sequence fields from a configuration
+with scrolling on demand. Keep the other required view properties alongside `mode`.
+
+```json
+{
+  "views": { "scrolling": { "mode": "manual" } },
+  "sequence": [{ "id": "scrolling", "durationMs": 7000 }]
+}
+```
 
 ## View appearance
 
@@ -158,21 +181,60 @@ second, 500 ms start and end delays, and a five-pixel loop gap.
 Hex RGBW colors are supported. Named colors are planned for Step 27.5. Menu navigation
 and Exit leave configuration values unchanged. The optional sibling
 `editingForegroundColor` defaults to amber (`#FFBF0000`) for edits and confirmations.
-The schema remains 7. Original schema 7 documents load with the default, and a save
-writes the field explicitly. Earlier Step 27.1 firmware uses strict property validation,
-so remove the field from a backup before downgrading to that firmware.
+Schema 7 configurations written before the editing color was added use the default.
 
-The initial bindings edit `display.brightness.mode`, `display.manualViewTimeoutMs`
-in 1000 ms increments, and `display.views.time.blinkColon`. These use existing
-configuration properties. A confirmed edit applies in memory first. A shared save is
-eligible five seconds after the latest confirmed change, and failed writes are retried.
-A draft or an unchanged confirmation schedules no write. On a concurrent change to the
-same property, the menu reports CONFLICT. Cancel and reopen the editor to load the
-current value.
+Display editors select MANUAL or AUTO brightness and adjust the manual view timeout.
+The timeout editor shows seconds and adjusts by one second. The configuration stores
+an integer from 1 to 4,294,967,295 milliseconds. Time edits the existing `display.views.time.use24HourFormat` flag. The default
+is 24-hour presentation. Both formats show zero-padded hours and minutes using the
+same stationary layout and animated separator. 12-hour format shows 12 at midnight
+and noon. Both formats use the same timekeeping data.
+
+The Views submenu edits AUTO, MANUAL, or OFF. Sequence ordering and duration are
+configured through JSON. The validator enforces the same invariants for menu changes
+and for future configuration interfaces.
+
+Confirmed edits apply in memory first. A shared save is eligible five seconds after
+the latest confirmed change, and failed writes retry. Drafts and unchanged confirmations
+schedule no write. On CONFLICT, cancel and reopen the editor to read the latest value.
+
+## Factory reset and restart
+
+System shows the current local IPv4 address or DISCONNECTED as read-only information.
+Both reboot confirmations start at NO. PLUS selects YES and MINUS selects NO.
+SELECT cancels and short SET at NO dismisses the prompt. Restart requires short SET
+at YES. Factory Reset requires a fresh long SET at YES, and short SET leaves the
+confirmation open.
+
+The System menu's Restart flushes pending confirmed settings and brightness before it
+reboots. A write failure leaves the changes pending for retry and shows SAVE FAILED.
+The temporary AUX long-press reboot bypasses that flush.
+
+Factory Reset restores validated compiled defaults for the active profile. It
+discards pending saves, replaces the application configuration, removes the stale
+backup and staging files, and clears only application-owned Wi-Fi credentials.
+It preserves unrelated filesystem assets, NVS data and OTA partitions. An
+application-owned NVS marker is committed before these operations and cleared after
+the defaults and credential removal have been verified. Boot completes interrupted
+reset before using configuration or starting network services. A partial failure
+keeps the marker, blocks ordinary writes, and displays RESET INCOMPLETE when invoked
+from the menu. If boot cannot determine or recover reset state it halts application
+startup and logs the cause. Normal operation can continue offline after a successful
+reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 6 use their respective property and type rules and migrate to version 7.
+Versions 1 through 8 migrate to version 9 through the existing validated save path.
+A legacy view disabled at view level becomes OFF. An enabled view becomes AUTO
+when it has an enabled positive-duration slot. Other enabled views become MANUAL,
+including views missing from the sequence or using only zero-duration slots.
+Versions before 8 treat all views as enabled at view level. Both legacy `enabled`
+fields are removed, and every sequence entry keeps its order and duration.
+
+A repeated view with mixed legacy slot flags uses one mode after migration. If any
+enabled positive-duration occurrence makes it AUTO, every positive-duration occurrence
+can cycle. A formerly disabled slot for an otherwise available view can be reached
+manually. Configure the corresponding view OFF to suppress all its occurrences.
 Migration adds default menu configuration and preserves the settings already present in
 schema 6, including brightness and overlay values. Versions before 6 also receive
 brightness conversion and feedback defaults.

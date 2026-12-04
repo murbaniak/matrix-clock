@@ -5,6 +5,7 @@
 
 #include "../graphics/Graphics.h"
 #include "../config/ViewAppearanceConfig.h"
+#include "../config/ViewMode.h"
 
 class View
 {
@@ -12,6 +13,8 @@ public:
     virtual ~View() = default;
 
     virtual const char* name() const = 0;
+    ViewMode mode() const { return _mode; }
+    void setMode(ViewMode mode) { _mode = mode; }
     virtual bool modalExpired(uint64_t) const { return false; }
 
     MatrixColor backgroundColor() const
@@ -36,6 +39,9 @@ public:
         Graphics& graphics,
         uint64_t nowMs
     ) = 0;
+
+private:
+    ViewMode _mode = ViewMode::Auto;
 
 protected:
     HorizontalScroller _scroller;

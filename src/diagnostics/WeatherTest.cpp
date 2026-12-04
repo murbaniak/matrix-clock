@@ -104,6 +104,25 @@ namespace
         check(!ConfigurationValidator::validate(config, validation), "Invalid stale timeout", passed);
 
         original["schemaVersion"] = 1;
+        for (auto entry : original["display"]["sequence"].as<JsonArray>())
+            entry["enabled"] = true;
+        auto display = original["display"].as<JsonObject>();
+        display.remove("manualViewTimeoutMs");
+        display.remove("settingsMenu");
+        display.remove("brightnessOverlay");
+        display["brightness"].remove("manualPercent");
+        display["brightness"].remove("automaticCorrectionPercent");
+        display["brightness"]["manualLevel"] = 255;
+        display["views"]["scrolling"]["pixelsPerSecond"] = 15;
+        for (JsonPair pair : display["views"].as<JsonObject>())
+        {
+            auto view = pair.value().as<JsonObject>();
+            view["color"] = view["foregroundColor"];
+            for (const char* key : {"mode", "foregroundColor", "foregroundBrightness", "backgroundColor",
+                                    "backgroundBrightness", "alignment", "overflow", "scrollMode", "scrollSpeed",
+                                    "scrollStartDelayMs", "scrollEndDelayMs", "scrollGapPixels"})
+                view.remove(key);
+        }
         original["device"].remove("location");
         original["services"].remove("weather");
         original["device"]["name"] = "Legacy Clock";
@@ -112,7 +131,7 @@ namespace
         bool migrated = false;
         check(ConfigurationSerializer::deserialize(reinterpret_cast<const uint8_t*>(legacy.c_str()),
                   legacy.length(), config, validation, &migrated) && migrated &&
-              config.schemaVersion == 2 && !config.device.location.resolved &&
+              config.schemaVersion == ConfigurationLimits::SchemaVersion && !config.device.location.resolved &&
               strcmp(config.device.location.postalCode, "8001") == 0 &&
               strcmp(config.device.name, "Legacy Clock") == 0,
               "Strict v1 migration preserves existing settings and adds defaults", passed);

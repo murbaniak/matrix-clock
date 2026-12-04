@@ -25,6 +25,7 @@ public:
     View* findView(const char* id) const;
 
     size_t count() const;
+    View* firstAvailableView() const;
 
     static constexpr size_t capacity()
     {

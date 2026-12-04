@@ -194,3 +194,19 @@ persistence failures without requesting another lookup. The weather task can
 use its resolved fix while persistence is pending. Wall time validates certificate
 dates and observation timestamps. Monotonic time drives scheduling and expiry.
 A repeated observation cannot extend its previous expiry.
+
+## Ambient light
+
+AmbientLightService runs on core 0 at priority 1 with a 4,096-byte stack.
+It owns sensor communication and scheduling. ConfigurationManager provides
+a copied ambient policy through the Arduino loop; the task lock covers only
+that copy. Production initializes Wire centrally in the sensor owner and
+uses bounded BH1750 transactions. Wokwi reads only its simulated controls.
+
+`AmbientLightChanged` carries lux, the monotonic timestamp of the last valid
+sample, measurement validity and sensor availability. Every valid sample is
+published, including unchanged lux. The FIFO slot can replace a pending
+ambient event and the dispatcher retains the latest event. A rejected publish
+leaves the latest state pending for retry. Stale and individual invalid samples
+can coexist with an available sensor. Recovery is announced on a valid read.
+No display or brightness component subscribes to ambient measurements in Step 28.

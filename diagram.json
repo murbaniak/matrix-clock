@@ -23,6 +23,8 @@
       "left": 120,
       "attrs": {}
     },
+    {"type":"wokwi-potentiometer","id":"ambientLevel","top":30,"left":235,"attrs":{"value":"512"}},
+    {"type":"wokwi-slide-switch","id":"ambientFault","top":132,"left":235,"attrs":{"value":"","bounce":"0"}},
     {
       "type": "wokwi-pushbutton",
       "id": "btnSelect",
@@ -75,6 +77,12 @@
     }
   ],
   "connections": [
+    ["ambientLevel:SIG","esp:D34","green",[]],
+    ["ambientLevel:VCC","esp:3V3","red",[]],
+    ["ambientLevel:GND","esp:GND.1","black",[]],
+    ["ambientFault:1","esp:GND.1","black",[]],
+    ["ambientFault:2","esp:D35","blue",[]],
+    ["ambientFault:3","esp:3V3","red",[]],
     ["esp:D23", "matrix:DIN", "green", []],
     ["esp:VIN", "matrix:VDD", "red", []],
     ["esp:GND.1", "matrix:VSS", "black", []],

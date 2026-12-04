@@ -1,11 +1,12 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 10 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 11 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
 | `device` | Device name and geographical location |
-| `services` | Wi-Fi, date/time, ambient light, presence, weather |
+| `services` | Wi-Fi, date/time, presence, weather |
+| `sensors` | Ambient light measurement and recovery |
 | `display` | Brightness, presence behavior, sequence, manual view timeout and per-view settings |
 
 Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config.json) as runnable examples. [ConfigurationDefaults](../src/config/ConfigurationDefaults.cpp), [ConfigurationLimits](../src/config/ConfigurationLimits.h), [ConfigurationSerializer](../src/config/ConfigurationSerializer.cpp) and [ConfigurationValidator](../src/config/ConfigurationValidator.cpp) own defaults, constraints, JSON conversion and semantic checks. Register views before validating references to them. Keep these sources and both profiles aligned when extending the schema.
@@ -80,6 +81,41 @@ Resolved location data is applied only for the current location lookup generatio
 Changing a location away and back creates a new generation. Unrelated settings
 and pending brightness edits are preserved. A transient save error retries
 with the same result, subject to a fresh generation check.
+
+## Ambient light sensor
+
+Schema 11 configures measurement under `sensors.ambientLight`. Production and
+Wokwi ship with the same policy values.
+
+```json
+{
+  "sensors": {
+    "ambientLight": {
+      "enabled": true,
+      "sampleIntervalMs": 500,
+      "retryIntervalMs": 5000,
+      "staleTimeoutMs": 3000,
+      "failureThreshold": 3
+    }
+  }
+}
+```
+
+The sample interval must be at least 180 ms to allow a complete BH1750
+high-resolution conversion. Retry must be positive, the stale timeout must
+exceed the sample interval, and the consecutive failure threshold is 1 to 255.
+Disable stops measurement reads and recovery attempts. Re-enable initializes
+the sensor and waits for a valid sample. The configuration owner relays changes
+to the sensor task. Step 31 will provide user-facing runtime sensor configuration
+and validate persistence end to end. Ambient samples currently have no effect
+on brightness.
+
+Versions 1 through 10 move the legacy `services.ambientLight` setting to
+`sensors.ambientLight`. Migration preserves the enabled flag and old poll
+interval, clamped to the 180 ms conversion floor. Legacy smoothing and
+unavailability settings had no runtime consumer. Migration uses the new
+defaults, raising stale timeout above the sample interval when necessary.
+Other properties and previous migration rules are preserved.
 
 ## View availability and display sequence
 
@@ -301,11 +337,12 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 9 migrate to version 10 through the existing validated save
-path. The migration assigns the factory timing policy and bounds to each view.
-It preserves the manual timeout, sequence durations, and existing appearance and
-presentation fields. Versions 1 through 8 still pass through the availability
-migration described below.
+Versions 1 through 10 migrate to version 11 through the existing validated save
+path. Versions 1 through 9 receive the factory duration policy and bounds for
+each view. Version 10 keeps its configured duration policies and bounds. All
+migrations preserve the manual timeout, sequence durations, and existing
+appearance and presentation settings. Versions 1 through 8 also pass through
+the availability migration below.
 A legacy view disabled at view level becomes OFF. An enabled view becomes AUTO
 when it has an enabled positive-duration slot. Other enabled views become MANUAL,
 including views missing from the sequence or using only zero-duration slots.

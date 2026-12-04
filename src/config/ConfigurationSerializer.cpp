@@ -149,14 +149,10 @@ namespace
     {
         object["enabled"] = config.enabled;
 
-        object["pollIntervalMs"] =
-            config.pollIntervalMs;
-
-        object["smoothingTimeMs"] =
-            config.smoothingTimeMs;
-
-        object["unavailableTimeoutMs"] =
-            config.unavailableTimeoutMs;
+        object["sampleIntervalMs"] = config.sampleIntervalMs;
+        object["retryIntervalMs"] = config.retryIntervalMs;
+        object["staleTimeoutMs"] = config.staleTimeoutMs;
+        object["failureThreshold"] = config.failureThreshold;
     }
 
     void serializePresence(
@@ -187,11 +183,6 @@ namespace
         serializeDateTime(
             object["dateTime"].to<JsonObject>(),
             config.dateTime
-        );
-
-        serializeAmbientLight(
-            object["ambientLight"].to<JsonObject>(),
-            config.ambientLight
         );
 
         serializePresence(
@@ -1354,68 +1345,57 @@ namespace
     // Ambient light configuration deserialization
     // --------------------------------------------------
 
-    bool deserializeAmbientLight(
-        JsonVariantConst value,
-        const char* path,
-        AmbientLightConfig& config,
-        ValidationResult& result)
+    bool deserializeAmbientLight(JsonVariantConst value, const char* path,
+                                 AmbientLightConfig& config, ValidationResult& result)
     {
         JsonObjectConst object;
-
-        if (!readObject(value, path, object, result))
-        {
-            return false;
-        }
-
-        static constexpr const char* properties[] =
-        {
-            "enabled",
-            "pollIntervalMs",
-            "smoothingTimeMs",
-            "unavailableTimeoutMs"
+        constexpr const char* fields[] = {
+            "enabled", "sampleIntervalMs", "retryIntervalMs", "staleTimeoutMs", "failureThreshold"
         };
+        if (!readObject(value, path, object, result) || !validateProperties(object, path, fields, result))
+            return false;
 
-        if (!validateProperties(
-                object, path, properties, result))
+        bool valid = readProperty(object, path, "enabled", config.enabled, result, readBoolean);
+        valid &= readProperty(object, path, "sampleIntervalMs", config.sampleIntervalMs, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "retryIntervalMs", config.retryIntervalMs, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "staleTimeoutMs", config.staleTimeoutMs, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "failureThreshold", config.failureThreshold, result, readUnsigned<uint8_t>);
+        return valid;
+    }
+
+    bool migrateAmbientLight(JsonVariantConst value, const char* path,
+                             AmbientLightConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"enabled", "pollIntervalMs", "smoothingTimeMs", "unavailableTimeoutMs"};
+        if (!readObject(value, path, object, result) || !validateProperties(object, path, fields, result))
+            return false;
+
+        uint32_t poll = 0, unused = 0, timeout = 0;
+        bool valid = readProperty(object, path, "enabled", config.enabled, result, readBoolean);
+        valid &= readProperty(object, path, "pollIntervalMs", poll, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "smoothingTimeMs", unused, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, "unavailableTimeoutMs", timeout, result, readUnsigned<uint32_t>);
+        if (!valid)
+            return false;
+        if (!poll || timeout <= poll)
         {
+            result.addError(ValidationErrorCode::ConflictingValues, path, "Invalid legacy ambient light timing");
             return false;
         }
+        config.sampleIntervalMs = poll < AmbientLightConfig::ConversionTimeMs ? AmbientLightConfig::ConversionTimeMs : poll;
+        if (config.staleTimeoutMs <= config.sampleIntervalMs)
+            config.staleTimeoutMs = config.sampleIntervalMs + 1;
+        return true;
+    }
 
-        bool valid = true;
-
-        valid &= readProperty(
-            object, path,
-            "enabled",
-            config.enabled,
-            result,
-            readBoolean
-        );
-
-        valid &= readProperty(
-            object, path,
-            "pollIntervalMs",
-            config.pollIntervalMs,
-            result,
-            readUnsigned<uint32_t>
-        );
-
-        valid &= readProperty(
-            object, path,
-            "smoothingTimeMs",
-            config.smoothingTimeMs,
-            result,
-            readUnsigned<uint32_t>
-        );
-
-        valid &= readProperty(
-            object, path,
-            "unavailableTimeoutMs",
-            config.unavailableTimeoutMs,
-            result,
-            readUnsigned<uint32_t>
-        );
-
-        return valid;
+    bool deserializeSensors(JsonVariantConst value, const char* path,
+                            SensorsConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"ambientLight"};
+        return readObject(value, path, object, result) && validateProperties(object, path, fields, result) &&
+               readProperty(object, path, "ambientLight", config.ambientLight, result, deserializeAmbientLight);
     }
 
     // --------------------------------------------------
@@ -1495,7 +1475,7 @@ namespace
         const char* path,
         ServicesConfig& config,
         ValidationResult& result,
-        bool legacy)
+        uint16_t version, AmbientLightConfig& ambient)
     {
         JsonObjectConst object;
 
@@ -1512,9 +1492,11 @@ namespace
             "presence"
         };
 
-        constexpr const char* currentProperties[] = {"wifi", "dateTime", "ambientLight", "presence", "weather"};
-        if (!(legacy ? validateProperties(object, path, properties, result)
-                     : validateProperties(object, path, currentProperties, result)))
+        constexpr const char* weatherProperties[] = {"wifi", "dateTime", "ambientLight", "presence", "weather"};
+        constexpr const char* currentProperties[] = {"wifi", "dateTime", "presence", "weather"};
+        if (!(version == 1 ? validateProperties(object, path, properties, result) :
+              version < 11 ? validateProperties(object, path, weatherProperties, result) :
+                             validateProperties(object, path, currentProperties, result)))
             return false;
 
 
@@ -1536,13 +1518,8 @@ namespace
             deserializeDateTime
         );
 
-        valid &= readProperty(
-            object, path,
-            "ambientLight",
-            config.ambientLight,
-            result,
-            deserializeAmbientLight
-        );
+        if (version < 11)
+            valid &= readProperty(object, path, "ambientLight", ambient, result, migrateAmbientLight);
 
         valid &= readProperty(
             object, path,
@@ -1552,7 +1529,7 @@ namespace
             deserializePresence
         );
 
-        if (!legacy)
+        if (version > 1)
             valid &= readProperty(object, path, "weather", config.weather, result, deserializeWeather);
         return valid;
     }
@@ -2581,25 +2558,20 @@ namespace
         config.schemaVersion =
             static_cast<uint16_t>(schemaVersion);
 
-        static constexpr const char* properties[] =
-        {
-            "schemaVersion",
-            "device",
-            "services",
-            "display"
-        };
-
-        if (!validateProperties(
-                object, "", properties, result))
-        {
+        constexpr const char* legacyProperties[] = {"schemaVersion", "device", "services", "display"};
+        constexpr const char* properties[] = {"schemaVersion", "device", "services", "sensors", "display"};
+        if (!(schemaVersion < 11 ? validateProperties(object, "", legacyProperties, result)
+                                : validateProperties(object, "", properties, result)))
             return false;
-        }
 
         bool valid = true;
 
         const bool legacy = schemaVersion == 1;
         valid &= deserializeDevice(object["device"], "device", config.device, result, legacy);
-        valid &= deserializeServices(object["services"], "services", config.services, result, legacy);
+        valid &= deserializeServices(object["services"], "services", config.services, result,
+                                     static_cast<uint16_t>(schemaVersion), config.sensors.ambientLight);
+        if (schemaVersion >= 11)
+            valid &= readProperty(object, "", "sensors", config.sensors, result, deserializeSensors);
 
         valid &= readProperty(
             object, "", "display",
@@ -2839,6 +2811,8 @@ bool ConfigurationSerializer::serialize(
         config.services
     );
 
+    serializeAmbientLight(root["sensors"].to<JsonObject>()["ambientLight"].to<JsonObject>(),
+                          config.sensors.ambientLight);
     serializeDisplay(
         root["display"].to<JsonObject>(),
         config.display

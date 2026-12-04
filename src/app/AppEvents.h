@@ -3,6 +3,7 @@
 #include "../events/Event.h"
 #include "../services/ButtonEvent.h"
 #include "../services/WeatherData.h"
+#include "../services/AmbientLightMeasurement.h"
 #include "../config/SettingsTransaction.h"
 
 namespace AppEvents
@@ -50,6 +51,12 @@ namespace AppEvents
     inline Event createWeatherChanged(const WeatherData& observation)
     {
         return Event::create(WeatherChanged, DateTimePolicy, observation);
+    }
+
+    constexpr EventId AmbientLightChanged = 7;
+    inline Event createAmbientLightChanged(const AmbientLightMeasurement& sample)
+    {
+        return Event::create(AmbientLightChanged, DateTimePolicy, sample);
     }
 
     constexpr EventId SettingsUpdated = 6;

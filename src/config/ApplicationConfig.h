@@ -5,7 +5,13 @@
 #include "ConfigurationLimits.h"
 #include "DeviceConfig.h"
 #include "ServicesConfig.h"
+#include "AmbientLightConfig.h"
 #include "DisplayConfig.h"
+
+struct SensorsConfig
+{
+    AmbientLightConfig ambientLight;
+};
 
 struct ApplicationConfig
 {
@@ -15,6 +21,7 @@ struct ApplicationConfig
     DeviceConfig device;
 
     ServicesConfig services;
+    SensorsConfig sensors;
 
     DisplayConfig display;
 };

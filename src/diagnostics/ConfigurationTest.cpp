@@ -343,29 +343,30 @@ void testServiceConfigurationValidation(ApplicationConfig& config, ValidationRes
         )
     );
 
-    // Test 12: Ambient light smoothing disabled.
+    // Test 12: Invalid ambient light failure threshold.
 
     reset();
 
-    config.services.ambientLight.smoothingTimeMs = 0;
+    config.sensors.ambientLight.failureThreshold = 0;
 
     expect(
-        "Ambient light smoothing disabled",
-        ConfigurationValidator::validate(config, result)
+        "Invalid ambient light failure threshold",
+        !ConfigurationValidator::validate(config, result) &&
+        hasError("sensors.ambientLight.failureThreshold", ValidationErrorCode::ValueOutOfRange)
     );
 
     // Test 13: Invalid ambient light timeout.
 
     reset();
 
-    config.services.ambientLight.unavailableTimeoutMs =
-        config.services.ambientLight.pollIntervalMs;
+    config.sensors.ambientLight.staleTimeoutMs =
+        config.sensors.ambientLight.sampleIntervalMs;
 
     expect(
         "Invalid ambient light timeout",
         !ConfigurationValidator::validate(config, result) &&
         hasError(
-            "services.ambientLight.unavailableTimeoutMs",
+            "sensors.ambientLight.staleTimeoutMs",
             ValidationErrorCode::ConflictingValues
         )
     );
@@ -1617,7 +1618,7 @@ void testCrossConfigurationValidation(
 
     reset();
 
-    config.services.ambientLight.enabled = false;
+    config.sensors.ambientLight.enabled = false;
 
     config.display.brightness.mode =
         BrightnessMode::Automatic;
@@ -1631,7 +1632,7 @@ void testCrossConfigurationValidation(
 
     reset();
 
-    config.services.ambientLight.enabled = true;
+    config.sensors.ambientLight.enabled = true;
 
     config.display.brightness.mode =
         BrightnessMode::Manual;

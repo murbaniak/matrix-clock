@@ -5,12 +5,14 @@ The firmware targets the PlatformIO `esp32dev` board. The project target is a 30
 | Function | ESP32 GPIO | Baseline |
 | --- | --- | --- |
 | Matrix data | 23 | Production uses GRBW. Wokwi uses GRB. |
-| I²C SDA / SCL | 21 / 22 | Intended for BH1750 and BME280 |
+| I²C SDA / SCL | 21 / 22 | BH1750 on a 100 kHz bus. Address 0x23 with ADDR low, 0x5C with ADDR high. |
 | LD2410C RX / TX / OUT | 16 / 17 / 25 | UART assignment at 256000 baud and presence output input |
 | SELECT / PLUS / MINUS / SET / AUX | 32 / 33 / 26 / 14 / 13 | Inputs with internal pull-ups, switches to ground |
 
-[diagram.json](../diagram.json) models the ESP32, RGB matrix and five buttons. ButtonService enables the internal pull-ups and treats a grounded input as pressed.
-A button held during initialization is ignored until released. Menu logic, live ambient sensing and radar-driven behavior remain future work. The earlier README lists MAX6675 as an option. The board header and build dependencies now point to BME280 for the environmental I²C sensor, with final physical selection unverified.
+[diagram.json](../diagram.json) models the ESP32, RGB matrix, five buttons and ambient light controls. ButtonService enables the internal pull-ups and treats a grounded input as pressed.
+A button held during initialization is ignored until released. Radar-driven behavior
+remains future work. Step 30.1 retains MAX6675 as the planned indoor temperature
+interface. SHT31-D and BME280 are potential future replacements.
 
 The design target is a regulated 5 V, 10 A supply with a proposed 74AHCT125 level shifter. Firmware limits estimated matrix current to 8 A using 20 mA per active color channel at full scale and 1 mA idle per pixel. These are model inputs. Confirm actual current, supply and ground distribution, voltage drop, signal integrity, matrix orientation and all peripheral wiring during commissioning. The simulator power connections describe the virtual circuit.
 
@@ -24,6 +26,21 @@ and every 150 ms thereafter, with no `LongPress` or release action. Hold two but
 together to check independent timing. Start a fresh simulation with a button held to
 check that releasing it produces no event. Durations start from the debounced press.
 Serial output is best effort when the transmit buffer is busy.
+
+## Ambient light wiring
+
+Wire the BH1750 module to 3.3 V, common ground, SDA GPIO21 and SCL GPIO22.
+Use the module's address strap with the corresponding `BoardConfig::BH1750_ADDRESS`
+value. The production adapter uses continuous high-resolution mode 2, a 100 kHz
+bus and a 20 ms Wire transaction timeout. The sensor task waits for the maximum
+180 ms conversion window and checks the library's readiness before reading.
+A missing sensor does not block clock startup.
+
+The Wokwi-only potentiometer and fault switch use GPIO34 and GPIO35, named
+`D34` and `D35` on the DevKit v1 diagram. Those
+controls are separate from the production I2C wiring. Physical probing,
+alternate-address operation and electrical fault recovery still need hardware
+validation in Step 30.2.
 
 ## Flash layout
 

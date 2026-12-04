@@ -28,6 +28,7 @@
 #include "events/EventListener.h"
 
 #include "config/ConfigurationManager.h"
+#include "services/AmbientLightService.h"
 #include "config/ConfigurationStorage.h"
 #include "config/CredentialStorage.h"
 #include "config/WiFiCredentials.h"
@@ -134,6 +135,7 @@ OutdoorTemperatureView outdoorTemperatureView;
 
 ScrollingTextView scrollingTextView;
 SettingsView settingsView;
+AmbientLightService ambientLightService(eventQueue);
 SettingsMailbox settingsMailbox;
 BrightnessChanges brightnessChanges;
 InputController inputController(displayEngine, settingsView, brightnessChanges);
@@ -458,6 +460,9 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+    if (!ambientLightService.begin(config->sensors.ambientLight))
+        Serial.println("[APP] AmbientLightService could not start");
+
     if (!weatherService.begin(config->services.weather, configurationManager.locationResolutionRequest()))
         Serial.println("[APP] WeatherService could not start");
 
@@ -583,6 +588,7 @@ void setup()
 void loop()
 {
 #if DIAGNOSTICS_LEVEL == 0
+    ambientLightService.configure(configurationManager.ambientLightConfig());
     static uint64_t submittedLocation = configurationManager.locationResolutionRequest().generation;
     static WeatherService::Resolution pendingLocation{};
     static uint64_t nextLocationSaveMs = 0;

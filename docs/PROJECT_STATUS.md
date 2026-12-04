@@ -48,8 +48,7 @@ mode.
 
 Schema 10 adds timed, content and extended policies. Scrolling text defaults to
 extended. Other views keep their timed policy. Visible duration and scrolling
-pause together behind settings and brightness overlays. Step 28 remains next
-after this increment. [Duration policy](CONFIGURATION.md#view-duration-policies)
+pause together behind settings and brightness overlays. Step 28 follows this increment. [Duration policy](CONFIGURATION.md#view-duration-policies)
 [Manual checks](DEVELOPMENT.md#content-aware-view-duration-checks)
 
 Both schema 10 LittleFS images built with `pio run -e esp32dev -t buildfs`
@@ -75,8 +74,46 @@ diagnostic overrides are clear. Source review and `git diff --check` passed.
 No automated Wokwi session or Extended diagnostic suite ran during implementation.
 Full diagnostics were not built. Finalisation used the recorded build results.
 
-### Deferred to physical hardware validation
+### Step 28 ambient light measurement
 
+Step 28 is complete and manually accepted in Wokwi. Final review used `main`
+at `9af43fc` with the Step 28 changes applied. Schema 11
+moves ambient settings into `sensors.ambientLight`. Production uses the BH1750
+and Wokwi uses simulated illumination and fault controls. Ambient light
+measurements have no brightness effect. Step 29 is the next implementation step.
+[Manual checks](DEVELOPMENT.md#ambient-light-manual-checks)
+
+Focused host checks passed for sampling, invalid readings, stale data, recovery,
+runtime settings, rollover, event replacement and retention, schema migration,
+and validation. The host checks used a test sensor provider and semaphore
+doubles.
+
+Initial Wokwi manual validation found drifting lux with a stationary knob and
+an incorrect minimum. The DevKit v1 diagram named the endpoints `34` and `35`
+instead of `D34` and `D35`, leaving the potentiometer and fault switch inputs
+unconnected. After the correction, all targeted manual Wokwi acceptance checks
+passed, including stable stationary measurements, the full 0 to 1000 lux range,
+sensor failure and automatic recovery. Compile-time checks also passed for the
+12-bit ADC conversion endpoints and intermediate values.
+
+Step 31 owns user-facing runtime sensor configuration and end-to-end persistence
+validation. Disabling the sensor stops firmware reads and retries. Powering down
+the physical BH1750 on disable remains minor technical debt.
+
+| Firmware | Static RAM | App Flash | Change from Step 27.6 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 66,452 B (20.3%) | 1,222,026 B (62.2%) | +1,440 B / +26,988 B |
+| Wokwi Basic | 65,164 B (19.9%) | 1,204,246 B (61.3%) | +152 B / +9,036 B |
+| Wokwi Extended, compiled only | 52,864 B (16.1%) | 867,658 B (44.1%) | +48 B / +5,344 B |
+
+Both Basic builds and LittleFS images were restored. The ambient task's
+4,096-byte runtime stack is separate from static RAM. Event queue and retention
+capacities are unchanged. Runtime stack usage remains unmeasured.
+
+### Deferred to Step 30.2 physical hardware validation
+
+- Physical BH1750 operation, alternate address, conversion timing, I²C timeout
+  and electrical fault recovery.
 - Native LittleFS and NVS interruption recovery on disposable storage.
 - Native credential absence verification.
 - Actual electrical power interruption testing.

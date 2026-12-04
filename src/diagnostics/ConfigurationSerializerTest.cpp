@@ -3,6 +3,8 @@
 
 #if DIAGNOSTICS_LEVEL >= 1
 
+#include "LegacyAmbientLightFixture.h"
+
 #include "ConfigurationSerializerTest.h"
 #include "ConfigurationColorTest.h"
 
@@ -450,10 +452,10 @@ namespace
 
         // Ambient light
 
-        config.services.ambientLight.enabled = false;
-        config.services.ambientLight.pollIntervalMs = 750;
-        config.services.ambientLight.smoothingTimeMs = 0;
-        config.services.ambientLight.unavailableTimeoutMs = 15000;
+        config.sensors.ambientLight.enabled = false;
+        config.sensors.ambientLight.sampleIntervalMs = 750;
+        config.sensors.ambientLight.failureThreshold = 4;
+        config.sensors.ambientLight.staleTimeoutMs = 15000;
 
         // Presence service
 
@@ -1114,23 +1116,23 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 10 round-trips manual timeout and manual-only entry");
+              "Schema 11 round-trips manual timeout and manual-only entry");
         check(statistics, fixture.restored.display.views.date.mode == ViewMode::Off,
-              "Schema 10 preserves disabled view availability");
+              "Schema 11 preserves disabled view availability");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 10 round-trips foreground and background appearance");
+              "Schema 11 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 10 round-trips presentation");
+              "Schema 11 round-trips presentation");
         check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
               fixture.restored.display.brightnessOverlay.durationMs == 4500,
-              "Schema 10 round-trips brightness settings and overlay");
+              "Schema 11 round-trips brightness settings and overlay");
         check(statistics, fixture.restored.display.settingsMenu.inactivityTimeoutMs == 12345 &&
               fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Green,
-              "Schema 10 round-trips menu appearance and timeout");
+              "Schema 11 round-trips menu appearance and timeout");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1140,23 +1142,35 @@ namespace
         }
 
         check(statistics, fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Yellow,
-              "Schema 10 round-trips the editing color");
+              "Schema 11 round-trips the editing color");
         legacy["display"]["settingsMenu"].remove("editingForegroundColor");
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && !migrated &&
               fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColor(255, 191, 0, 0),
-              "Schema 10 defaults the optional editing color");
+              "Schema 11 defaults the optional editing color");
 
         check(statistics, fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Content &&
               fixture.restored.display.views.date.duration.minimumDurationMs == 25 &&
               fixture.restored.display.views.date.duration.maximumDurationMs == 65000,
-              "Schema 10 round-trips per-view timing");
+              "Schema 11 round-trips per-view timing");
 
         fixture.restored.display.views.date.duration.maximumDurationMs = 24;
         check(statistics, !ConfigurationValidator::validate(fixture.restored, registry, fixture.validation) &&
               containsValidationError(fixture.validation, ValidationErrorCode::ValueOutOfRange,
                        "display.views.date.maximumDurationMs"),
               "Reject a duration maximum shorter than its minimum");
+
+        legacy["schemaVersion"] = 10;
+        useLegacyAmbientLight(legacy, false, 750);
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
+              !fixture.restored.sensors.ambientLight.enabled &&
+              fixture.restored.sensors.ambientLight.sampleIntervalMs == 750 &&
+              fixture.restored.sensors.ambientLight.retryIntervalMs == 5000 &&
+              fixture.restored.sensors.ambientLight.staleTimeoutMs == 3000 &&
+              fixture.restored.sensors.ambientLight.failureThreshold == 3 &&
+              fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Content,
+              "Schema 10 moves ambient settings under sensors and preserves unrelated settings");
 
         legacy["schemaVersion"] = 9;
         for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
@@ -2293,8 +2307,8 @@ namespace
 
         check(
             statistics,
-            !config.services.ambientLight.enabled &&
-            config.services.ambientLight.smoothingTimeMs == 0,
+            !config.sensors.ambientLight.enabled &&
+            config.sensors.ambientLight.failureThreshold == 4,
             "Ambient light settings restored"
         );
 

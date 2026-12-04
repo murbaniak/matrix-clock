@@ -4,6 +4,8 @@
 
 #if DIAGNOSTICS_LEVEL >= 1
 
+#include "LegacyAmbientLightFixture.h"
+
 #include "../config/ConfigurationManager.h"
 #include "../config/ConfigurationStorage.h"
 #include "../config/ConfigurationSerializer.h"
@@ -145,6 +147,7 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        useLegacyAmbientLight(legacy);
         for (auto entry : legacy["display"]["sequence"].as<JsonArray>())
             entry["enabled"] = true;
         legacy["display"].remove("settingsMenu");

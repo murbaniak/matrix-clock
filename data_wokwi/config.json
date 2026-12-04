@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 10,
+  "schemaVersion": 11,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -37,17 +37,20 @@
       ],
       "syncIntervalMs": 3600000
     },
-    "ambientLight": {
-      "enabled": true,
-      "pollIntervalMs": 500,
-      "smoothingTimeMs": 3000,
-      "unavailableTimeoutMs": 10000
-    },
     "presence": {
       "enabled": true,
       "pollIntervalMs": 100,
       "sensorAbsenceTimeoutSeconds": 5,
       "unavailableTimeoutMs": 3000
+    }
+  },
+  "sensors": {
+    "ambientLight": {
+      "enabled": true,
+      "sampleIntervalMs": 500,
+      "retryIntervalMs": 5000,
+      "staleTimeoutMs": 3000,
+      "failureThreshold": 3
     }
   },
   "display": {

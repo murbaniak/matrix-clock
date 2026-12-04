@@ -118,3 +118,13 @@ visible end delay before completion. Loop completion requires contiguous
 visible coverage of the original content. Safety deadlines bound content
 that changes continuously or whose rendering cannot keep up with its scroll speed.
 All 17 manual acceptance tests and the separate settings inactivity check passed.
+
+
+## Step 28 ambient measurement
+
+A dedicated bounded sensor task owns BH1750 I?C traffic so a faulty bus cannot
+stall rendering, buttons, networking or configuration saves. Availability and
+reading validity remain separate. Every valid sample updates the retained event,
+including equal values and zero. The first valid reading confirms recovery.
+The Wokwi pin-driven provider is simulation-only. Brightness mapping remains
+Step 29, and the planned Step 30.1 temperature interface remains MAX6675.

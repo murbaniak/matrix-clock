@@ -2,6 +2,8 @@
 
 #if DIAGNOSTICS_LEVEL >= 1
 
+#include "LegacyAmbientLightFixture.h"
+
 #include "../config/ConfigurationSerializer.h"
 #include "../config/ConfigurationValidator.h"
 #include "../services/LocationResolver.h"
@@ -104,6 +106,7 @@ namespace
         check(!ConfigurationValidator::validate(config, validation), "Invalid stale timeout", passed);
 
         original["schemaVersion"] = 1;
+        useLegacyAmbientLight(original);
         for (auto entry : original["display"]["sequence"].as<JsonArray>())
             entry["enabled"] = true;
         auto display = original["display"].as<JsonObject>();

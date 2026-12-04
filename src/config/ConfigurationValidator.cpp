@@ -71,6 +71,7 @@ bool ConfigurationValidator::validate(
     validateDevice(config.device, result);
 
     validateServices(config.services, result);
+    validateAmbientLight(config.sensors.ambientLight, result);
 
     validateDisplay(config.display, result);
 
@@ -254,7 +255,6 @@ void ConfigurationValidator::validateServices(
 
     validateDateTime(config.dateTime, result);
 
-    validateAmbientLight(config.ambientLight, result);
 
     validatePresence(config.presence, result);
 
@@ -368,22 +368,15 @@ void ConfigurationValidator::validateAmbientLight(
     ValidationResult& result
 )
 {
-    validatePositive(
-        config.pollIntervalMs,
-        "services.ambientLight.pollIntervalMs",
-        result
-    );
+    if (config.sampleIntervalMs < AmbientLightConfig::ConversionTimeMs)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "sensors.ambientLight.sampleIntervalMs",
+                        "Sample interval must allow a complete BH1750 conversion");
+    validatePositive(config.retryIntervalMs, "sensors.ambientLight.retryIntervalMs", result);
+    validatePositive(config.failureThreshold, "sensors.ambientLight.failureThreshold", result);
 
-    if (config.unavailableTimeoutMs <=
-        config.pollIntervalMs)
-    {
-        result.addError(
-            ValidationErrorCode::ConflictingValues,
-            "services.ambientLight.unavailableTimeoutMs",
-            "Unavailability timeout must exceed "
-            "the polling interval"
-        );
-    }
+    if (config.staleTimeoutMs <= config.sampleIntervalMs)
+        result.addError(ValidationErrorCode::ConflictingValues, "sensors.ambientLight.staleTimeoutMs",
+                        "Stale timeout must exceed the sample interval");
 }
 
 void ConfigurationValidator::validatePresence(

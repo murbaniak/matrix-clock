@@ -12,10 +12,9 @@ content. Schema 5 exposes speed, delays, and loop gap in both firmware profiles.
 Step 26.4 is complete and manually validated in Wokwi, including saved brightness
 restoration after an AUX software reboot. Manual brightness uses five-percentage-point
 steps from 5% to 100%. Automatic correction uses ten-percentage-point steps from 25% to
-200% and leaves LED output at the configured fallback until ambient light measurement
-and automatic brightness calculation are implemented. Schema 6 stores the two values
+200% and leaves LED output at the configured fallback until automatic brightness calculation is implemented in Step 29. Schema 6 stores the two values
 independently, and the feedback overlay shows the selected value. The settings menu
-comes before ambient light and presence integration. [Roadmap](docs/ROADMAP.md)
+preceded ambient light measurement. Presence integration remains planned. [Roadmap](docs/ROADMAP.md)
 
 Step 27.1 is complete and manually validated in Wokwi. The physical settings menu
 covers Display, Views, Time and System. Open it with SELECT long press or SET short
@@ -29,6 +28,10 @@ stationary numeric layout. [Menu controls](docs/DEVELOPMENT.md#settings-menu-che
 
 Step 27.4 is complete for the current development stage. Physical hardware
 validation remains outstanding. [Review report](docs/STEP_27_4_REVIEW.md)
+
+Step 28 completed ambient light measurement and recovery, with manual Wokwi
+acceptance. Automatic brightness calculation follows in Step 29.
+[Ambient light configuration](docs/CONFIGURATION.md#ambient-light-sensor)
 
 ## Project features and plans
 - 27 × 9 addressable RGBW LED matrix (243 pixels).
@@ -45,7 +48,7 @@ Component	Description
 ESP32-WROOM-32	30-pin development board
 SK6812 RGBW	27 × 9 addressable LED matrix
 BH1750	I2C ambient light sensor
-MAX6675	K-type thermocouple interface; alternative ambient sensor under consideration
+MAX6675	Planned K-type thermocouple interface for indoor temperature in Step 30.1
 HLK-LD2410C	24 GHz human presence radar
 Push buttons	Four or five momentary switches
 Power supply	Regulated 5 V DC, 10 A

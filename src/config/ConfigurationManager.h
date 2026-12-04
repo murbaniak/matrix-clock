@@ -82,6 +82,7 @@ public:
                                              const BrightnessChange& brightness);
     ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation);
     LocationResolutionRequest locationResolutionRequest() const;
+    AmbientLightConfig ambientLightConfig() const { return _config.sensors.ambientLight; }
     bool resetLocked() const { return _resetLocked; }
 
     bool hasWiFiCredentials() const;

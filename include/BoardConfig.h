@@ -17,9 +17,18 @@ namespace BoardConfig
     // LED power management
     constexpr uint32_t LED_CURRENT_LIMIT_MA = 8000;
 
-    // I2C - BH1750 and BME280
+    // Shared I2C bus and profile-selected BH1750 address
     constexpr uint8_t I2C_SDA = 21;
     constexpr uint8_t I2C_SCL = 22;
+    constexpr uint32_t I2C_FREQUENCY_HZ = 100000;
+    constexpr uint16_t I2C_TIMEOUT_MS = 20;
+    constexpr uint8_t BH1750_ADDRESS = 0x23; // Set to 0x5C with ADDR high.
+    static_assert(BH1750_ADDRESS == 0x23 || BH1750_ADDRESS == 0x5C);
+
+#ifdef WOKWI_SIMULATION
+    constexpr uint8_t AMBIENT_SIM_LEVEL = 34;
+    constexpr uint8_t AMBIENT_SIM_FAULT = 35;
+#endif
 
     // LD2410C presence sensor
     constexpr uint8_t RADAR_RX  = 16;

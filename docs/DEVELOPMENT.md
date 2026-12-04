@@ -191,6 +191,29 @@ with its remaining visible time. Verify that a manual-only sequence still retain
 a view after timeout. Rebuild the filesystem image after changing JSON, start a
 fresh simulator tab, and restore the normal profile after the checks.
 
+### Ambient light manual checks
+
+Use a fresh Wokwi Basic tab and watch `[LIGHT]` serial output. The ambient
+potentiometer on the right maps GPIO34 (ADC1 channel 6) readings from 0 to 4095
+linearly to 0 to 1000 lux. Check both endpoints and the midpoint (about 500 lux).
+Leave it stationary for several reports and verify that the readings hold while
+the clock and Wi-Fi operate. Changes should be sampled within the normal 500 ms
+interval, though the periodic serial report is every five seconds. Move the
+adjacent fault switch right to fail reads and left to restore them. With defaults, three consecutive
+failed samples make the sensor unavailable. The next recovery probe is due
+five seconds after the threshold, then the first valid reading confirms
+recovery. For missing-at-startup coverage, set the switch value to `"1"` in a
+disposable diagram copy before launching. The clock should keep running and
+changing illumination should leave brightness behavior unchanged.
+
+Wokwi Basic prints lux, validity, freshness and counters every five seconds.
+Use this trace for manual measurements without booting the Extended regression
+image. To validate boot-time disabled behavior, set `sensors.ambientLight.enabled`
+to false in a disposable configuration, rebuild the Wokwi filesystem and normal
+firmware, then confirm the counters stop advancing. Restore both normal files
+afterward. Runtime enable/disable application is checked with focused fixtures.
+Use a physical BH1750 for bus timeout, timing and address validation.
+
 ## Diagnostics
 
 | Level | Coverage |

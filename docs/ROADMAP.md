@@ -34,14 +34,18 @@
 - Step 27.6 completed content-aware view duration and schema 10 migration.
   All 17 manual acceptance checks and the separate menu inactivity check passed.
 
+- Step 28 integrated BH1750 ambient light measurement and schema 11 migration.
+  Targeted Wokwi acceptance checks passed after the DevKit v1 pin naming correction.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 28 | BH1750 ambient light sensor |
 | 29 | Automatic brightness calculation |
 | 30 | Presence detection |
-| 31 | Application services and comprehensive versioned REST API |
+| 30.1 | Indoor temperature with MAX6675. SHT31-D and BME280 are potential future replacements. |
+| 30.2 | Physical hardware validation, including BH1750 and outstanding Step 27.4 checks |
+| 31 | Application services and comprehensive versioned REST API, including user-facing runtime sensor configuration and end-to-end sensor settings persistence validation |
 | 32 | Lightweight embedded web interface using HTML, CSS and vanilla JavaScript |
 | 33 | Wi-Fi provisioning and recovery |
 
@@ -54,9 +58,11 @@ transactions. Factory reset remains a confirmed operation. See the
 Other backlog work includes an OpenWeather adapter, runtime location and provider
 selection, and Google Calendar integration. Physical commissioning remains open.
 
-## Physical hardware validation milestone
+## Step 30.2 physical hardware validation milestone
 
-The following Step 27.4 checks are deferred and remain outstanding.
+Physical BH1750 operation, alternate-address verification, conversion timing,
+I²C timeout and electrical fault recovery remain outstanding. The following
+Step 27.4 checks also remain outstanding.
 
 - Native LittleFS and NVS interruption recovery on disposable storage.
 - Native credential absence verification.
@@ -67,6 +73,7 @@ The following Step 27.4 checks are deferred and remain outstanding.
 
 ## Final development tasks
 
+- Minor technical debt. Send the BH1750 power-down command when sensing is disabled.
 - Remove the temporary AUX long-press reboot shortcut after persistence validation and
   before final release.
 

@@ -26,6 +26,10 @@ with zero duration are manual-only. Any manual selection uses the display-level 
 timeout. Expiry and modal dismissal restart automatic cycling at the first enabled entry
 with a positive duration.
 
+Step 26.2 composes RGBW appearance and two relative brightness levels into each view's
+configuration. The display task owns the full-frame background clear. The existing global
+brightness and power-limiting path applies to the rendered frame.
+
 Agreed future behavior:
 
 - PLUS/MINUS adjust manual brightness in steps of 5.

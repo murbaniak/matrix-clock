@@ -57,6 +57,7 @@ void Diagnostics::reportBasic(
 #include "EventQueueTest.h"
 #include "PowerLimiterTest.h"
 #include "ViewRegistryTest.h"
+#include "ViewAppearanceTest.h"
 #include "WeatherTest.h"
 #include "ButtonTest.h"
 
@@ -90,6 +91,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Event queue", EventQueueTest::run());
     reportResult(totals, "Event dispatcher", EventDispatcherTest::run());
     reportResult(totals, "View registry", assertionResult(ViewRegistryTest::run()));
+    reportResult(totals, "View appearance", assertionResult(ViewAppearanceTest::run()));
     reportResult(totals, "Display sequence", assertionResult(DisplaySequenceTest::run()));
     reportResult(totals, "Configuration validation and transactions", ConfigurationTest::run(registry));
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));

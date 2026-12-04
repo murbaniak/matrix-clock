@@ -2,7 +2,7 @@
 
 #include <cstdint>
 #include "ConfigurationLimits.h"
-#include "../graphics/MatrixColor.h"
+#include "ViewAppearanceConfig.h"
 
 struct ScrollingTextViewConfig
 {
@@ -10,7 +10,7 @@ struct ScrollingTextViewConfig
         ConfigurationLimits::MaxScrollingTextLength + 1
     ] = "MATRIX CLOCK";
 
-    MatrixColor color = MatrixColors::Green;
+    ViewAppearanceConfig appearance{MatrixColors::Green};
 
     uint16_t pixelsPerSecond = 15;
 };

@@ -322,15 +322,19 @@ namespace
     // Individual view configurations
     // --------------------------------------------------
 
+    void serializeAppearance(JsonObject object, const ViewAppearanceConfig& config)
+    {
+        serializeColor(object, "foregroundColor", config.foregroundColor);
+        object["foregroundBrightness"] = config.foregroundBrightness;
+        serializeColor(object, "backgroundColor", config.backgroundColor);
+        object["backgroundBrightness"] = config.backgroundBrightness;
+    }
+
     void serializeTimeView(
         JsonObject object,
         const TimeViewConfig& config)
     {
-        serializeColor(
-            object,
-            "color",
-            config.color
-        );
+        serializeAppearance(object, config.appearance);
 
         object["use24HourFormat"] =
             config.use24HourFormat;
@@ -343,11 +347,7 @@ namespace
         JsonObject object,
         const DateViewConfig& config)
     {
-        serializeColor(
-            object,
-            "color",
-            config.color
-        );
+        serializeAppearance(object, config.appearance);
 
         object["format"] =
             serializeDateFormat(config.format);
@@ -357,11 +357,7 @@ namespace
         JsonObject object,
         const TemperatureViewConfig& config)
     {
-        serializeColor(
-            object,
-            "color",
-            config.color
-        );
+        serializeAppearance(object, config.appearance);
 
         object["unit"] =
             serializeTemperatureUnit(config.unit);
@@ -376,11 +372,7 @@ namespace
     {
         object["text"] = config.text;
 
-        serializeColor(
-            object,
-            "color",
-            config.color
-        );
+        serializeAppearance(object, config.appearance);
 
         object["pixelsPerSecond"] =
             config.pixelsPerSecond;
@@ -2030,10 +2022,41 @@ namespace
         return valid;
     }
 
+    template<bool Legacy, typename... Properties>
+    bool deserializeAppearance(
+        JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
+        ValidationResult& result, Properties... viewProperties)
+    {
+        if (Legacy)
+        {
+            const char* properties[] = {"color", viewProperties...};
+            return validateProperties(object, path, properties, result) &&
+                   readProperty(object, path, "color", config.foregroundColor, result, readColor);
+        }
+
+        const char* properties[] = {
+            "foregroundColor", "foregroundBrightness",
+            "backgroundColor", "backgroundBrightness", viewProperties...
+        };
+        if (!validateProperties(object, path, properties, result))
+            return false;
+
+        bool valid = readProperty(object, path, "foregroundColor", config.foregroundColor,
+                                  result, readColor);
+        valid &= readProperty(object, path, "foregroundBrightness", config.foregroundBrightness,
+                              result, readUnsigned<uint8_t>);
+        valid &= readProperty(object, path, "backgroundColor", config.backgroundColor,
+                              result, readColor);
+        valid &= readProperty(object, path, "backgroundBrightness", config.backgroundBrightness,
+                              result, readUnsigned<uint8_t>);
+        return valid;
+    }
+
     // --------------------------------------------------
     // Time view deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeTimeView(
         JsonVariantConst value,
         const char* path,
@@ -2047,25 +2070,13 @@ namespace
             return false;
         }
 
-        static constexpr const char* properties[] =
-        {
-            "color",
-            "use24HourFormat",
-            "blinkColon"
-        };
-
-        if (!validateProperties(
-                object, path, properties, result))
+        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
+                                            "use24HourFormat", "blinkColon"))
         {
             return false;
         }
 
         bool valid = true;
-
-        valid &= readProperty(
-            object, path, "color",
-            config.color, result, readColor
-        );
 
         valid &= readProperty(
             object, path, "use24HourFormat",
@@ -2084,6 +2095,7 @@ namespace
     // Date view deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeDateView(
         JsonVariantConst value,
         const char* path,
@@ -2097,24 +2109,13 @@ namespace
             return false;
         }
 
-        static constexpr const char* properties[] =
-        {
-            "color",
-            "format"
-        };
-
-        if (!validateProperties(
-                object, path, properties, result))
+        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
+                                            "format"))
         {
             return false;
         }
 
         bool valid = true;
-
-        valid &= readProperty(
-            object, path, "color",
-            config.color, result, readColor
-        );
 
         valid &= readProperty(
             object, path, "format",
@@ -2128,6 +2129,7 @@ namespace
     // Temperature view deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeTemperatureView(
         JsonVariantConst value,
         const char* path,
@@ -2141,25 +2143,13 @@ namespace
             return false;
         }
 
-        static constexpr const char* properties[] =
-        {
-            "color",
-            "unit",
-            "showIcon"
-        };
-
-        if (!validateProperties(
-                object, path, properties, result))
+        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
+                                            "unit", "showIcon"))
         {
             return false;
         }
 
         bool valid = true;
-
-        valid &= readProperty(
-            object, path, "color",
-            config.color, result, readColor
-        );
 
         valid &= readProperty(
             object, path, "unit",
@@ -2178,6 +2168,7 @@ namespace
     // Scrolling text view deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeScrollingTextView(
         JsonVariantConst value,
         const char* path,
@@ -2191,15 +2182,8 @@ namespace
             return false;
         }
 
-        static constexpr const char* properties[] =
-        {
-            "text",
-            "color",
-            "pixelsPerSecond"
-        };
-
-        if (!validateProperties(
-                object, path, properties, result))
+        if (!deserializeAppearance<Legacy>(object, path, config.appearance, result,
+                                            "text", "pixelsPerSecond"))
         {
             return false;
         }
@@ -2210,11 +2194,6 @@ namespace
             object, path, "text",
             config.text, result,
             readString<sizeof(config.text)>
-        );
-
-        valid &= readProperty(
-            object, path, "color",
-            config.color, result, readColor
         );
 
         valid &= readProperty(
@@ -2230,6 +2209,7 @@ namespace
     // Views configuration deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeViews(
         JsonVariantConst value,
         const char* path,
@@ -2262,30 +2242,30 @@ namespace
 
         valid &= readProperty(
             object, path, "time",
-            config.time, result, deserializeTimeView
+            config.time, result, deserializeTimeView<Legacy>
         );
 
         valid &= readProperty(
             object, path, "date",
-            config.date, result, deserializeDateView
+            config.date, result, deserializeDateView<Legacy>
         );
 
         valid &= readProperty(
             object, path, "indoor",
             config.indoor, result,
-            deserializeTemperatureView
+            deserializeTemperatureView<Legacy>
         );
 
         valid &= readProperty(
             object, path, "outdoor",
             config.outdoor, result,
-            deserializeTemperatureView
+            deserializeTemperatureView<Legacy>
         );
 
         valid &= readProperty(
             object, path, "scrolling",
             config.scrolling, result,
-            deserializeScrollingTextView
+            deserializeScrollingTextView<Legacy>
         );
 
         return valid;
@@ -2295,12 +2275,12 @@ namespace
     // Display configuration deserialization
     // --------------------------------------------------
 
-    template<bool Legacy>
     bool deserializeDisplay(
         JsonVariantConst value,
         const char* path,
         DisplayConfig& config,
-        ValidationResult& result)
+        ValidationResult& result,
+        uint16_t schemaVersion)
     {
         JsonObjectConst object;
 
@@ -2322,7 +2302,8 @@ namespace
             "brightness", "presence", "sequence", "views", "manualViewTimeoutMs"
         };
 
-        if (!(Legacy ? validateProperties(object, path, properties, result)
+        const bool legacyTimeout = schemaVersion < 3;
+        if (!(legacyTimeout ? validateProperties(object, path, properties, result)
                      : validateProperties(object, path, currentProperties, result)))
         {
             return false;
@@ -2330,7 +2311,7 @@ namespace
 
         bool valid = true;
 
-        if (!Legacy)
+        if (!legacyTimeout)
         {
             valid &= readProperty(
                 object, path, "manualViewTimeoutMs",
@@ -2359,7 +2340,7 @@ namespace
         valid &= readProperty(
             object, path, "views",
             config.views, result,
-            deserializeViews
+            schemaVersion < 4 ? deserializeViews<true> : deserializeViews<false>
         );
 
         return valid;
@@ -2409,8 +2390,7 @@ namespace
             return false;
         }
 
-        if (schemaVersion != 1 && schemaVersion != 2 &&
-            schemaVersion != ConfigurationLimits::SchemaVersion)
+        if (schemaVersion < 1 || schemaVersion > ConfigurationLimits::SchemaVersion)
         {
             result.addError(
                 ValidationErrorCode::UnsupportedSchemaVersion,
@@ -2447,8 +2427,12 @@ namespace
         valid &= readProperty(
             object, "", "display",
             config.display, result,
-            schemaVersion < ConfigurationLimits::SchemaVersion
-                ? deserializeDisplay<true> : deserializeDisplay<false>
+            [schemaVersion](JsonVariantConst value, const char* path,
+                            DisplayConfig& display, ValidationResult& validation)
+            {
+                return deserializeDisplay(value, path, display, validation,
+                                          static_cast<uint16_t>(schemaVersion));
+            }
         );
 
         return valid;

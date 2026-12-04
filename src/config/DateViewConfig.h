@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include "../graphics/MatrixColor.h"
+#include "ViewAppearanceConfig.h"
 
 enum class DateFormat : uint8_t
 {
@@ -11,7 +11,7 @@ enum class DateFormat : uint8_t
 
 struct DateViewConfig
 {
-    MatrixColor color = MatrixColors::White;
+    ViewAppearanceConfig appearance;
 
     DateFormat format = DateFormat::DayMonth;
 };

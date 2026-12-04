@@ -11,6 +11,7 @@
 - Step 25 added GPIO polling, independent debouncing and typed button events. See the [manual button checks](HARDWARE.md#manual-button-validation).
 - Step 26 added SELECT navigation and a temporary settings modal.
 - Step 26.1 added manual-only entries, the manual timeout and schema 3 migration.
+- Step 26.2 added configurable view colors and relative brightness with schema 4 migration.
 
 ## Next work
 

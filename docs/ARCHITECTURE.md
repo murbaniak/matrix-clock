@@ -43,6 +43,14 @@ registry. Other button actions are unassigned.
 
 Views draw through [Graphics](../src/graphics/Graphics.cpp) into a [FrameBuffer](../src/graphics/FrameBuffer.cpp) using the 5 × 7 font. The display controller coordinates brightness and output. The brightness controller interpolates changes, and the power limiter estimates current before [LedMatrixDriver](../src/display/LedMatrixDriver.cpp) sends pixels through NeoPixelBus. POST uses the graphics path before handing ownership to the display task. The display task continues to report frame rate, stack headroom, brightness and power limiting from its own state. The Basic startup report reads system, storage and service status without reading driver state.
 
+The display task resolves the active view after dispatch and sequence updates, then clears the
+entire framebuffer to that view's effective background. Configurable views compose shared
+appearance settings. Local brightness scales the foreground and background independently,
+and drawing replaces foreground pixels directly. A hidden clock colon uses the background
+color. Settings keeps its white text and black background. The driver combines global
+brightness with the existing power limit using the complete frame. Global brightness zero
+sends black pixels while rendering, event dispatch and services continue.
+
 [OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) listens for retained
 `WeatherChanged` events, including while inactive. [IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp)
 uses the existing simulated reading of 23 °C until the indoor sensor service in Step 31.

@@ -16,6 +16,8 @@ public:
     ) override;
 
 protected:
+    const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
+
     TemperatureView(uint32_t icon, const MatrixColor& color);
 
     void setTemperature(float celsius);

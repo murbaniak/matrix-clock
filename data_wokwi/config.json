@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -111,27 +111,42 @@
     ],
     "views": {
       "time": {
-        "color": "#000000FF",
+        "foregroundColor": "#000000FF",
+        "foregroundBrightness": 255,
+        "backgroundColor": "#00000000",
+        "backgroundBrightness": 0,
         "use24HourFormat": true,
         "blinkColon": true
       },
       "date": {
-        "color": "#000000FF",
+        "foregroundColor": "#000000FF",
+        "foregroundBrightness": 255,
+        "backgroundColor": "#00000000",
+        "backgroundBrightness": 0,
         "format": "dayMonth"
       },
       "indoor": {
-        "color": "#FFBD6000",
+        "foregroundColor": "#FFBD6000",
+        "foregroundBrightness": 255,
+        "backgroundColor": "#00000000",
+        "backgroundBrightness": 0,
         "unit": "celsius",
         "showIcon": true
       },
       "outdoor": {
-        "color": "#59BAFF00",
+        "foregroundColor": "#59BAFF00",
+        "foregroundBrightness": 255,
+        "backgroundColor": "#00000000",
+        "backgroundBrightness": 0,
         "unit": "celsius",
         "showIcon": true
       },
       "scrolling": {
         "text": "MATRIX CLOCK",
-        "color": "#00FF0000",
+        "foregroundColor": "#00FF0000",
+        "foregroundBrightness": 255,
+        "backgroundColor": "#00000000",
+        "backgroundBrightness": 0,
         "pixelsPerSecond": 15
       }
     }

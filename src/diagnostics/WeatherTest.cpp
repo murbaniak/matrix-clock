@@ -218,7 +218,7 @@ namespace
                     ? static_cast<TemperatureView&>(indoorView) : outdoorView;
 
                 TemperatureViewConfig config{};
-                config.color = MatrixColors::Green;
+                config.appearance.foregroundColor = MatrixColors::Green;
                 config.unit = item.fahrenheit ? TemperatureUnit::Fahrenheit : TemperatureUnit::Celsius;
                 config.showIcon = true;
                 view.configure(config);
@@ -241,9 +241,9 @@ namespace
                 if (!item.fahrenheit)
                 {
                     const auto icon = indoor ? FontSymbols::House : FontSymbols::Tree;
-                    expected.drawChar(1, 1, icon, config.color);
+                    expected.drawChar(1, 1, icon, config.appearance.foregroundColor);
                 }
-                expected.drawText(item.textX, 1, item.text, config.color);
+                expected.drawText(item.textX, 1, item.text, config.appearance.foregroundColor);
                 check(std::equal(actualFrame.data(), actualFrame.data() + FrameBuffer::PixelCount,
                                  expectedFrame.data()), item.text, passed);
             }
@@ -256,7 +256,7 @@ namespace
         actual.clear();
         expected.clear();
         view.render(actual, 0);
-        expected.drawText(6, 1, "23\xC2\xB0", config.color);
+        expected.drawText(6, 1, "23\xC2\xB0", config.appearance.foregroundColor);
         check(std::equal(actualFrame.data(), actualFrame.data() + FrameBuffer::PixelCount,
                          expectedFrame.data()), "Icon-disabled temperature is centered", passed);
     }

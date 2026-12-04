@@ -640,6 +640,8 @@ void ConfigurationValidator::validateViews(
     ValidationResult& result
 )
 {
+    // Every byte value is valid for appearance channels and brightness.
+    // The JSON reader checks those bounds before narrowing.
     validateDateView(
         config.date,
         result

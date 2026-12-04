@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include "../graphics/MatrixColor.h"
+#include "ViewAppearanceConfig.h"
 
 enum class TemperatureUnit : uint8_t
 {
@@ -11,7 +11,7 @@ enum class TemperatureUnit : uint8_t
 
 struct TemperatureViewConfig
 {
-    MatrixColor color = MatrixColors::White;
+    ViewAppearanceConfig appearance;
 
     TemperatureUnit unit = TemperatureUnit::Celsius;
 

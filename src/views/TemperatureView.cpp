@@ -7,7 +7,7 @@
 TemperatureView::TemperatureView(uint32_t icon, const MatrixColor& color)
     : _icon(icon)
 {
-    _config.color = color;
+    _config.appearance.foregroundColor = color;
 }
 
 void TemperatureView::configure(
@@ -49,6 +49,7 @@ void TemperatureView::render(
     else
         std::snprintf(text, sizeof(text), "%d\xC2\xB0", roundedTemperature);
 
+    const MatrixColor color = foregroundColor();
     constexpr int16_t Margin = 1;
     const Font* font = graphics.getFont();
     if (_config.showIcon && font)
@@ -57,11 +58,11 @@ void TemperatureView::render(
         const int16_t firstTextX = Margin + font->getGlyph(_icon).width + 1;
         if (textX >= firstTextX)
         {
-            graphics.drawChar(Margin, Margin, _icon, _config.color);
-            graphics.drawText(static_cast<int16_t>(textX), Margin, text, _config.color);
+            graphics.drawChar(Margin, Margin, _icon, color);
+            graphics.drawText(static_cast<int16_t>(textX), Margin, text, color);
             return;
         }
     }
 
-    graphics.drawTextCentered(Margin, text, _config.color);
+    graphics.drawTextCentered(Margin, text, color);
 }

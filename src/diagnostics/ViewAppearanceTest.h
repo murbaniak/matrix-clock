@@ -1,0 +1,82 @@
+#pragma once
+
+#include "../display/PowerLimiter.h"
+#include "../graphics/Font5x7.h"
+#include "../views/OutdoorTemperatureView.h"
+#include "../views/ScrollingTextView.h"
+#include "../views/SettingsView.h"
+#include "../views/TimeView.h"
+
+namespace ViewAppearanceTest
+{
+    inline bool run()
+    {
+        FrameBuffer buffer;
+        Graphics graphics(buffer);
+        Font5x7 font;
+        graphics.setFont(font);
+
+        TimeView time;
+        TimeViewConfig clock;
+        clock.appearance = {MatrixColors::Green, MatrixColors::Red, 128, 64};
+        time.configure(clock);
+        AppEvents::DateTimePayload dateTime{};
+        dateTime.valid = true;
+        dateTime.hour = 12;
+        dateTime.minute = 34;
+        time.onEvent(AppEvents::createDateTimeChanged(dateTime));
+        const MatrixColor background(64, 0, 0, 0);
+        const MatrixColor foreground(0, 128, 0, 0);
+        const auto render = [&](View& view, uint64_t now)
+        {
+            graphics.clear(view.backgroundColor());
+            view.render(graphics, now);
+        };
+
+        render(time, 0);
+        if (buffer.getPixel(0, 0) != background || buffer.getPixel(13, 3) != foreground)
+            return false;
+        render(time, 500);
+        if (buffer.getPixel(13, 3) != background)
+            return false;
+
+        ScrollingTextView scrolling;
+        ScrollingTextViewConfig text;
+        text.appearance = {MatrixColors::Blue, MatrixColors::White, 128, 32};
+        scrolling.configure(text);
+        scrolling.onEnter(0);
+        render(scrolling, 0);
+        for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
+        {
+            if (buffer.data()[i] != MatrixColor(0, 0, 0, 32))
+                return false;
+        }
+        render(scrolling, 1800);
+        bool hasForeground = false;
+        for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
+            hasForeground |= buffer.data()[i] == MatrixColor(0, 0, 128, 0);
+        if (!hasForeground || PowerLimiter{}.evaluate(buffer, 0).effectiveBrightness != 0)
+            return false;
+
+        OutdoorTemperatureView outdoor;
+        TemperatureViewConfig temperature;
+        temperature.appearance = clock.appearance;
+        temperature.showIcon = false;
+        outdoor.configure(temperature);
+        render(outdoor, 0);
+        FrameBuffer expected;
+        Graphics reference(expected);
+        reference.setFont(font);
+        reference.clear(background);
+        reference.drawTextCentered(1, "--\xC2\xB0", foreground);
+        for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
+        {
+            if (buffer.data()[i] != expected.data()[i])
+                return false;
+        }
+
+        SettingsView settings;
+        render(settings, 0);
+        return buffer.getPixel(0, 0) == MatrixColors::Black;
+    }
+}

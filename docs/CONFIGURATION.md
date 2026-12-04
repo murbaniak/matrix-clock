@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 3 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 4 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -91,12 +91,25 @@ At least one enabled entry must have a positive duration. Entries keep their lis
 and may repeat view IDs. Every manual selection starts a fresh one-shot timeout. When it
 expires, automatic cycling starts at the first enabled positive-duration entry.
 
+## View appearance
+
+Each object under `display.views` defines flat `foregroundColor`, `foregroundBrightness`,
+`backgroundColor` and `backgroundBrightness` properties. Colors use `#RRGGBBWW`.
+Brightness values are integers from 0 through 255. The defaults are the view's original
+foreground color at 255 and black background at 0.
+
+The renderer scales foreground and background independently. Foreground pixels replace
+background pixels. Global brightness then applies to the complete frame under the existing
+power limit. To test an off display with a static configuration, set global brightness mode
+to `manual` and set both `minimumLevel` and `manualLevel` to 0.
+
 ## Schema migration
 
-Versions 1 and 2 are read using their respective property and type rules. Both migrate to
-version 3 with a default `manualViewTimeoutMs` of 5000. Version 1 also receives unresolved
-CH 8001 and the default weather settings. Version 2 preserves its location and weather
-values. Both preserve existing sequence entries. A valid primary or recovered backup is
+Versions 1 through 3 use their respective property and type rules and migrate to version 4.
+Each legacy view's `color` becomes `foregroundColor`, with foreground brightness 255 and
+a black background at brightness 0. Versions 1 and 2 receive a 5000 ms manual view timeout.
+Version 1 also receives unresolved CH 8001 and default weather settings. Existing timeout,
+location, weather and sequence values are preserved where present. A valid primary or recovered backup is
 loaded in memory and saved through the existing staged transaction. A save failure is logged
 separately, with the previous committed file recoverable through primary or backup.
 Unsupported versions retain their overwrite protection. Migration leaves NVS credentials

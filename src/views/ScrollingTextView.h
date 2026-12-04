@@ -21,6 +21,9 @@ public:
         uint64_t nowMs
     ) override;
 
+protected:
+    const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
+
 private:
     ScrollingTextViewConfig _config{};
 

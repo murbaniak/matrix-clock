@@ -2021,10 +2021,10 @@ namespace
                 UINT32_MAX;
         }
 
-        configuration.display.views.time.color =
+        configuration.display.views.time.appearance.foregroundColor =
             MatrixColor(255, 255, 255, 255);
 
-        configuration.display.views.date.color =
+        configuration.display.views.date.appearance.foregroundColor =
             MatrixColors::Black;
 
         auto& scrolling =

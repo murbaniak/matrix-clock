@@ -47,6 +47,6 @@ void ScrollingTextView::render(
         x,
         1,
         _config.text,
-        _config.color
+        foregroundColor()
     );
 }

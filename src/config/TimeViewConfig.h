@@ -1,10 +1,10 @@
 #pragma once
 
-#include "../graphics/MatrixColor.h"
+#include "ViewAppearanceConfig.h"
 
 struct TimeViewConfig
 {
-    MatrixColor color = MatrixColors::White;
+    ViewAppearanceConfig appearance;
 
     bool use24HourFormat = true;
 

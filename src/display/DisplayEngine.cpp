@@ -644,13 +644,8 @@ void DisplayEngine::run()
 
         updateActiveView(nowMs);
 
-        // Start with an empty logical framebuffer.
-
-        _graphics.clear();
-
-        // Render the active sequence entry.
-
         View* activeView = getActiveView();
+        _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
 
         if (activeView != nullptr)
         {

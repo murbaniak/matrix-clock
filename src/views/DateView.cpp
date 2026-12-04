@@ -31,7 +31,7 @@ void DateView::render(
     Graphics& graphics,
     uint64_t nowMs)
 {
-    const auto& color = _config.color;
+    const MatrixColor color = foregroundColor();
 
     if (!_dateTime.valid)
     {

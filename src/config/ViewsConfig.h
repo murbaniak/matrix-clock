@@ -13,14 +13,14 @@ struct ViewsConfig
 
     TemperatureViewConfig indoor
     {
-        MatrixColors::IndoorTemperature,
+        {MatrixColors::IndoorTemperature},
         TemperatureUnit::Celsius,
         true
     };
 
     TemperatureViewConfig outdoor
     {
-        MatrixColors::OutdoorTemperature,
+        {MatrixColors::OutdoorTemperature},
         TemperatureUnit::Celsius,
         true
     };

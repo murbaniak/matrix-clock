@@ -1,8 +1,42 @@
 # Project status
 
-Step 26.1 adds manual-only views on `main` at `743b8f8` plus the working-tree changes.
+Step 26.2 view appearance configuration is complete. Verification used `main` at
+`f1c25eb` plus the Step 26.2 changes.
 The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
 See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+
+## Step 26.2 validation
+
+Production and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended passed compile-only with `pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` and the isolated
+`PLATFORMIO_BUILD_DIR=.pio/step241-extended`. The normal firmware artifacts are Basic
+and the temporary overrides were cleared.
+
+| Firmware | Static RAM used (327,680 bytes) | App Flash used (1,966,080 bytes) |
+| --- | ---: | ---: |
+| Production Basic | 63,140 bytes (19.3%) | 1,160,342 bytes (59.0%) |
+| Wokwi Basic | 63,140 bytes (19.3%) | 1,160,502 bytes (59.0%) |
+| Wokwi Extended | 51,160 bytes (15.6%) | 794,342 bytes (40.4%) |
+
+Host checks passed for both deployable files, migrations from versions 1 through 3,
+appearance round-tripping, brightness bounds, and framebuffer rendering. The rendering
+check covered a blinking colon, scrolling text, unavailable outdoor temperature, the
+settings background and the power pipeline's zero-brightness result.
+
+The user confirmed successful manual Wokwi validation of Step 26.2.
+
+## Deferred stability investigation
+
+During a Wokwi run of approximately eight real-world hours, simulator elapsed time reached
+379 minutes and 46.511 seconds. The displayed time lagged actual time by approximately
+94 minutes. The last visible NTP synchronization was at 02:51. Outdoor temperature showed
+unavailable data (`--°`), and all serial traces stopped appearing. Clock advancement,
+automatic cycling and manual navigation continued to work.
+
+Simulator timing is a plausible explanation for the clock discrepancy. Network recovery
+and missing serial output remain unexplained. Revisit during long-running physical ESP32
+validation.
 
 ## Step 26.1 validation
 

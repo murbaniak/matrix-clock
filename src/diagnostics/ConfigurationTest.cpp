@@ -1224,7 +1224,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.time.color = MatrixColors::Black;
+    views.time.appearance.foregroundColor = MatrixColors::Black;
 
     expect("Black colour permitted", valid());
 
@@ -1232,7 +1232,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.time.color = MatrixColor(
+    views.time.appearance.foregroundColor = MatrixColor(
         255, 255, 255, 255
     );
 

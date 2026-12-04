@@ -510,24 +510,24 @@ namespace
 
         auto& views = config.display.views;
 
-        views.time.color = MatrixColor(10, 20, 30, 40);
+        views.time.appearance.foregroundColor = MatrixColor(10, 20, 30, 40);
         views.time.use24HourFormat = false;
         views.time.blinkColon = false;
 
         // Date view
 
-        views.date.color = MatrixColor(50, 60, 70, 80);
+        views.date.appearance.foregroundColor = MatrixColor(50, 60, 70, 80);
         views.date.format = DateFormat::MonthDay;
 
         // Indoor temperature view
 
-        views.indoor.color = MatrixColor(90, 100, 110, 120);
+        views.indoor.appearance.foregroundColor = MatrixColor(90, 100, 110, 120);
         views.indoor.unit = TemperatureUnit::Fahrenheit;
         views.indoor.showIcon = false;
 
         // Outdoor temperature view
 
-        views.outdoor.color = MatrixColor(130, 140, 150, 160);
+        views.outdoor.appearance.foregroundColor = MatrixColor(130, 140, 150, 160);
         views.outdoor.unit = TemperatureUnit::Fahrenheit;
         views.outdoor.showIcon = false;
 
@@ -539,7 +539,7 @@ namespace
             "TEST \"CLOCK\" \\ 23\xC2\xB0"
         );
 
-        views.scrolling.color =
+        views.scrolling.appearance.foregroundColor =
             MatrixColor(170, 180, 190, 200);
 
         views.scrolling.pixelsPerSecond = 25;
@@ -663,10 +663,10 @@ namespace
 
         auto& views = config.display.views;
 
-        views.time.color =
+        views.time.appearance.foregroundColor =
             MatrixColor(255, 255, 255, 255);
 
-        views.date.color =
+        views.date.appearance.foregroundColor =
             MatrixColors::Black;
 
         fillMaximumString(
@@ -1075,6 +1075,11 @@ namespace
     {
         ConfigurationDefaults::apply(fixture.restored, ConfigurationProfile::Production);
         fixture.restored.display.manualViewTimeoutMs = 7400;
+        auto& appearance = fixture.restored.display.views.time.appearance;
+        appearance.foregroundColor = MatrixColor(9, 8, 7, 6);
+        appearance.foregroundBrightness = 130;
+        appearance.backgroundColor = MatrixColors::Red;
+        appearance.backgroundBrightness = 60;
         fixture.restored.display.sequence.entries[0].durationMs = 0;
         fixture.originalJson.clear();
 
@@ -1095,7 +1100,11 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 3 round-trips manual timeout and manual-only entry");
+              "Schema 4 round-trips manual timeout and manual-only entry");
+        check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
+              appearance.foregroundBrightness == 130 &&
+              appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
+              "Schema 4 round-trips foreground and background appearance");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1103,6 +1112,24 @@ namespace
             check(statistics, false, "Prepare schema 2 fixture");
             return;
         }
+
+        legacy["schemaVersion"] = 3;
+        for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
+        {
+            JsonObject view = pair.value().as<JsonObject>();
+            view["color"] = view["foregroundColor"];
+            view.remove("foregroundColor");
+            view.remove("foregroundBrightness");
+            view.remove("backgroundColor");
+            view.remove("backgroundBrightness");
+        }
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
+              migrated && fixture.restored.display.manualViewTimeoutMs == 7400 &&
+              appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
+              appearance.foregroundBrightness == 255 &&
+              appearance.backgroundColor == MatrixColors::Black && appearance.backgroundBrightness == 0,
+              "Schema 3 migration preserves foreground color and defaults new appearance");
 
         legacy["schemaVersion"] = 2;
         legacy["display"].remove("manualViewTimeoutMs");
@@ -1122,6 +1149,18 @@ namespace
         TestStatistics& statistics)
     {
         using Code = ValidationErrorCode;
+
+        testModifiedJson(
+            fixture, statistics, "Foreground brightness overflow",
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["foregroundBrightness"] = 256; },
+            Code::ValueOutOfRange, "display.views.time.foregroundBrightness"
+        );
+
+        testModifiedJson(
+            fixture, statistics, "Negative background brightness",
+            [](JsonDocument& doc) { doc["display"]["views"]["date"]["backgroundBrightness"] = -1; },
+            Code::ValueOutOfRange, "display.views.date.backgroundBrightness"
+        );
 
         testModifiedJson(
             fixture, statistics, "Missing manual view timeout",
@@ -1592,11 +1631,11 @@ namespace
             "RGB instead of RGBW color",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["color"] =
+                doc["display"]["views"]["time"]["foregroundColor"] =
                     "#FFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.color"
+            "display.views.time.foregroundColor"
         );
 
         testModifiedJson(
@@ -1605,11 +1644,11 @@ namespace
             "Missing color prefix",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["color"] =
+                doc["display"]["views"]["time"]["foregroundColor"] =
                     "FFFFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.color"
+            "display.views.time.foregroundColor"
         );
 
         testModifiedJson(
@@ -1618,11 +1657,11 @@ namespace
             "Invalid hexadecimal color",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["color"] =
+                doc["display"]["views"]["time"]["foregroundColor"] =
                     "#GGFFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.color"
+            "display.views.time.foregroundColor"
         );
     }
 
@@ -2127,7 +2166,7 @@ namespace
 
         check(
             statistics,
-            config.display.views.time.color ==
+            config.display.views.time.appearance.foregroundColor ==
                 MatrixColor(10, 20, 30, 40) &&
             !config.display.views.time.use24HourFormat &&
             !config.display.views.time.blinkColon,
@@ -2138,7 +2177,7 @@ namespace
             statistics,
             config.display.views.date.format ==
                 DateFormat::MonthDay &&
-            config.display.views.date.color ==
+            config.display.views.date.appearance.foregroundColor ==
                 MatrixColor(50, 60, 70, 80),
             "Date view settings restored"
         );
@@ -2148,7 +2187,7 @@ namespace
             config.display.views.indoor.unit ==
                 TemperatureUnit::Fahrenheit &&
             !config.display.views.indoor.showIcon &&
-            config.display.views.indoor.color ==
+            config.display.views.indoor.appearance.foregroundColor ==
                 MatrixColor(90, 100, 110, 120),
             "Indoor temperature settings restored"
         );
@@ -2158,7 +2197,7 @@ namespace
             config.display.views.outdoor.unit ==
                 TemperatureUnit::Fahrenheit &&
             !config.display.views.outdoor.showIcon &&
-            config.display.views.outdoor.color ==
+            config.display.views.outdoor.appearance.foregroundColor ==
                 MatrixColor(130, 140, 150, 160),
             "Outdoor temperature settings restored"
         );
@@ -2170,7 +2209,7 @@ namespace
                 "TEST \"CLOCK\" \\ 23\xC2\xB0"
             ) == 0 &&
             config.display.views.scrolling.pixelsPerSecond == 25 &&
-            config.display.views.scrolling.color ==
+            config.display.views.scrolling.appearance.foregroundColor ==
                 MatrixColor(170, 180, 190, 200),
             "Scrolling text settings restored"
         );
@@ -2368,10 +2407,10 @@ namespace
                 fixture,
                 [](JsonDocument& doc)
                 {
-                    doc["display"]["views"]["time"]["color"] =
+                    doc["display"]["views"]["time"]["foregroundColor"] =
                         "#abcdef12";
 
-                    doc["display"]["views"]["date"]["color"] =
+                    doc["display"]["views"]["date"]["foregroundColor"] =
                         "#AbCdEf12";
                 }
             );
@@ -2418,14 +2457,14 @@ namespace
 
         check(
             statistics,
-            fixture.restored.display.views.time.color ==
+            fixture.restored.display.views.time.appearance.foregroundColor ==
                 expected,
             "Lowercase RGBW channels restored"
         );
 
         check(
             statistics,
-            fixture.restored.display.views.date.color ==
+            fixture.restored.display.views.date.appearance.foregroundColor ==
                 expected,
             "Mixed-case RGBW channels restored"
         );

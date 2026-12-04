@@ -144,6 +144,15 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
+        {
+            JsonObject view = pair.value().as<JsonObject>();
+            view["color"] = view["foregroundColor"];
+            view.remove("foregroundColor");
+            view.remove("foregroundBrightness");
+            view.remove("backgroundColor");
+            view.remove("backgroundBrightness");
+        }
         legacy["display"].remove("manualViewTimeoutMs");
         legacy["device"].remove("location");
         legacy["services"].remove("weather");
@@ -181,7 +190,7 @@ namespace
                                       fixture.validation, &migratedOnRead) ==
                           ConfigurationStorageResult::Success && !migratedOnRead &&
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
-              "Migration persists v3 primary and retains original backup");
+              "Migration persists v4 primary and retains original backup");
 
         LocationConfig resolved = fixture.snapshot.device.location;
         std::strcpy(resolved.name, "Fixture");

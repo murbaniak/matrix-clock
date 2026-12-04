@@ -16,6 +16,7 @@ public:
     ) override;
 
 protected:
+    const ViewDurationConfig& durationConfig() const override { return _config.duration; }
     const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
 
     TemperatureView(uint32_t icon, const MatrixColor& color);

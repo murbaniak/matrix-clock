@@ -1,5 +1,6 @@
 #pragma once
 
+#include <initializer_list>
 #include "../graphics/Font5x7.h"
 #include "../graphics/FontSymbols.h"
 #include "../views/ScrollingTextView.h"
@@ -142,8 +143,130 @@ namespace ContentPresentationTest
         return matchesAt(10300, shortRight) && matchesAt(12000, shortRight);
     }
 
+    inline bool completion()
+    {
+        HorizontalScroller scroller;
+        ContentPresentationConfig config;
+        config.overflow = ContentOverflow::Scroll;
+        config.scrollSpeed = 10;
+        config.scrollStartDelayMs = 100;
+        config.scrollEndDelayMs = 150;
+        const auto frame = [&](int32_t width, uint64_t now, uint64_t key = 1)
+        {
+            scroller.beginPresentationFrame();
+            const auto pos = scroller.position(width, 27, key, config, now);
+            scroller.framePresented(now);
+            return pos.x;
+        };
+
+        scroller.activate(0, true);
+        if (scroller.presentationComplete() || frame(27, 0) != 0 || !scroller.presentationComplete())
+            return false;
+        scroller.activate(0, true);
+        config.overflow = ContentOverflow::Clip;
+        frame(40, 0);
+        if (!scroller.presentationComplete())
+            return false;
+        config.overflow = ContentOverflow::Scroll;
+
+        for (const auto mode : {ScrollMode::Once, ScrollMode::Bounce})
+        {
+            config.scrollMode = mode;
+            scroller.activate(0, true);
+            if (frame(30, 399) != -2 || scroller.presentationComplete() ||
+                frame(30, 400) != -3 || scroller.presentationComplete() ||
+                frame(30, 549) != -3 || scroller.presentationComplete() ||
+                frame(30, 550) != -3 || !scroller.presentationComplete())
+                return false;
+
+            // A late first endpoint frame must really render before it can complete.
+            scroller.activate(0, true);
+            if (frame(30, 800) != -3 || scroller.presentationComplete())
+                return false;
+            scroller.delay(3000);
+            if (frame(30, 3949) != -3 || scroller.presentationComplete() ||
+                frame(30, 3950) != -3 || !scroller.presentationComplete())
+                return false;
+            frame(45, 3951, 2);
+            if (!scroller.presentationComplete())
+                return false;
+        }
+
+        config.scrollMode = ScrollMode::Loop;
+        scroller.activate(0, true);
+        if (frame(30, 50) != 0 || scroller.presentationComplete() ||
+            frame(30, 300) != -2 || scroller.presentationComplete() ||
+            frame(30, 400) != -3 || !scroller.presentationComplete())
+            return false;
+
+        // Changing content discards incomplete progress and starts a fresh pass.
+        scroller.activate(0, true);
+        frame(30, 0);
+        if (frame(30, 400, 2) != 0 || scroller.presentationComplete() ||
+            frame(30, 799, 2) != -2 || scroller.presentationComplete() ||
+            frame(30, 800, 2) != -3 || !scroller.presentationComplete())
+            return false;
+
+        // A sampled frame which jumps over part of a wide text cannot finish it.
+        scroller.activate(0, true);
+        frame(90, 0);
+        frame(90, 6400);
+        if (scroller.presentationComplete())
+            return false;
+
+        config.scrollMode = ScrollMode::Once;
+        scroller.activate(UINT64_MAX - 99, true);
+        return frame(30, 300) == -3 && !scroller.presentationComplete() &&
+               frame(30, 450) == -3 && scroller.presentationComplete();
+    }
+
+    inline bool durations()
+    {
+        const ViewDurationConfig timed{};
+        const ViewDurationConfig content{ViewDurationPolicy::Content, 3000, 120000};
+        const ViewDurationConfig extended{ViewDurationPolicy::Extended, 3000, 120000};
+        if (timed.elapsed(4999, 5000, true) || !timed.elapsed(5000, 5000, false) ||
+            content.elapsed(2999, 6000, true) || !content.elapsed(3000, 6000, true) ||
+            content.elapsed(119999, 6000, false) || !content.elapsed(120000, 6000, false) ||
+            extended.elapsed(4999, 5000, true) || !extended.elapsed(5000, 5000, true) ||
+            extended.elapsed(6000, 5000, false) || !extended.elapsed(120000, 5000, false) ||
+            extended.elapsed(120000, 150000, true) || !extended.elapsed(150000, 150000, false))
+            return false;
+
+        FrameBuffer buffer;
+        Graphics graphics(buffer);
+        Font5x7 font;
+        graphics.setFont(font);
+        ScrollingTextView view;
+        ScrollingTextViewConfig config;
+        config.duration = extended;
+        config.appearance.presentation.overflow = ContentOverflow::Scroll;
+        config.appearance.presentation.scrollMode = ScrollMode::Once;
+        config.appearance.presentation.scrollSpeed = 10;
+        view.configure(config);
+        view.onEnter(0);
+        view.renderFrame(graphics, 0);
+        if (view.presentationComplete() || view.durationElapsed(5000, 5000))
+            return false;
+
+        view.resumeAfterPause(2000);
+        view.renderFrame(graphics, 2500);
+        if (view.presentationComplete())
+            return false;
+
+        // Keep replacing content. The view's deadline is unaffected.
+        config.text[0] = 'A';
+        view.configure(config);
+        view.renderFrame(graphics, 119999);
+        config.text[0] = 'B';
+        view.configure(config);
+        view.renderFrame(graphics, 120000);
+        return !view.presentationComplete() && !view.durationElapsed(119999, 5000) &&
+               view.durationElapsed(120000, 5000);
+    }
+
     inline bool run()
     {
-        return positions() && rendering();
+        return positions() && rendering() && completion() && durations();
     }
 }

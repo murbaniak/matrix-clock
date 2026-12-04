@@ -143,6 +143,7 @@ private:
         uint64_t nowMs
     );
 
+    void resumeNormalAfterPause(uint64_t pausedMs);
     void selectSequenceEntry(size_t index, uint64_t nowMs);
     void startAvailableView(uint64_t nowMs);
     void reconcileAvailability(uint64_t nowMs);

@@ -158,6 +158,9 @@ namespace
             JsonObject view = pair.value().as<JsonObject>();
             view["color"] = view["foregroundColor"];
             view.remove("mode");
+            view.remove("durationPolicy");
+            view.remove("minimumDurationMs");
+            view.remove("maximumDurationMs");
             view.remove("foregroundColor");
             view.remove("foregroundBrightness");
             view.remove("backgroundColor");

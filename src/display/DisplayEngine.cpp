@@ -262,7 +262,7 @@ bool DisplayEngine::activateModalView(View& view, ModalExitBehavior exit)
     const uint64_t nowMs =
         monotonicMs();
 
-    _viewStartMs += _overlay.dismiss(nowMs);
+    resumeNormalAfterPause(_overlay.dismiss(nowMs));
 
     if (exit == ModalExitBehavior::RestartSequence)
     {
@@ -321,9 +321,7 @@ bool DisplayEngine::dismissModalView()
     {
         _mode = _suspendedMode;
         const uint64_t pausedMs = nowMs - _modalStartedMs;
-        _viewStartMs += pausedMs;
-        if (View* resumed = getActiveView(); resumed && resumed->mode() != ViewMode::Off)
-            resumed->resumeAfterPause(pausedMs);
+        resumeNormalAfterPause(pausedMs);
         reconcileAvailability(nowMs);
     }
     else
@@ -352,12 +350,16 @@ void DisplayEngine::updateActiveView(
 
     reconcileAvailability(nowMs);
 
+    const auto* current = _displaySequence.getEntry(_activeSequenceIndex);
+    if (!current || !current->view)
+        return;
+
     const uint64_t elapsed = nowMs - _viewStartMs;
     size_t nextIndex = 0;
 
     if (_mode == DisplayMode::Manual)
     {
-        if (elapsed >= _manualViewTimeoutMs &&
+        if (current->view->durationElapsed(elapsed, _manualViewTimeoutMs) &&
             _displaySequence.findNextAvailableEntry(0, SequenceSelection::Automatic, nextIndex))
         {
             _mode = DisplayMode::Sequence;
@@ -366,9 +368,8 @@ void DisplayEngine::updateActiveView(
         return;
     }
 
-    const auto* current = _displaySequence.getEntry(_activeSequenceIndex);
-    if (current && current->view &&
-        (current->view->mode() != ViewMode::Auto || !current->durationMs || elapsed >= current->durationMs) &&
+    if ((current->view->mode() != ViewMode::Auto || !current->durationMs ||
+         current->view->durationElapsed(elapsed, current->durationMs)) &&
         _displaySequence.findNextAvailableEntry(
             _activeSequenceIndex + 1, SequenceSelection::Automatic, nextIndex) &&
         nextIndex != _activeSequenceIndex)
@@ -560,7 +561,16 @@ void DisplayEngine::showOverlay(const ContentRun* runs, size_t count,
 void DisplayEngine::dismissOverlay()
 {
     if (isDisplayTaskContext())
-        _viewStartMs += _overlay.dismiss(monotonicMs());
+        resumeNormalAfterPause(_overlay.dismiss(monotonicMs()));
+}
+
+void DisplayEngine::resumeNormalAfterPause(uint64_t pausedMs)
+{
+    if (!pausedMs)
+        return;
+    _viewStartMs += pausedMs;
+    if (View* view = getActiveView())
+        view->resumeAfterPause(pausedMs);
 }
 
 void DisplayEngine::setTargetBrightness(
@@ -734,7 +744,7 @@ void DisplayEngine::run()
         // Change active view if required.
 
         if (_overlay.expired(nowMs))
-            _viewStartMs += _overlay.dismiss(nowMs);
+            resumeNormalAfterPause(_overlay.dismiss(nowMs));
         updateActiveView(nowMs);
 
         if (_overlay.active() && !isModalViewActive())
@@ -746,7 +756,7 @@ void DisplayEngine::run()
             View* activeView = getActiveView();
             _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
             if (activeView)
-                activeView->render(_graphics, nowMs);
+                activeView->renderFrame(_graphics, nowMs);
         }
 
         renderedFrames++;

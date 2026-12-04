@@ -348,12 +348,24 @@ namespace
         return validViewMode(mode) ? ViewModeNames[static_cast<uint8_t>(mode)] : nullptr;
     }
 
+    constexpr const char* ViewDurationNames[] = {"timed", "content", "extended"};
+
+    void serializeViewDuration(JsonObject object, const ViewDurationConfig& duration)
+    {
+        const auto policy = static_cast<uint8_t>(duration.policy);
+        object["durationPolicy"] = policy < sizeof(ViewDurationNames) / sizeof(ViewDurationNames[0])
+            ? ViewDurationNames[policy] : nullptr;
+        object["minimumDurationMs"] = duration.minimumDurationMs;
+        object["maximumDurationMs"] = duration.maximumDurationMs;
+    }
+
     void serializeTimeView(
         JsonObject object,
         const TimeViewConfig& config)
     {
         serializeAppearance(object, config.appearance);
         object["mode"] = serializeViewMode(config.mode);
+        serializeViewDuration(object, config.duration);
 
         object["use24HourFormat"] =
             config.use24HourFormat;
@@ -368,6 +380,7 @@ namespace
     {
         serializeAppearance(object, config.appearance);
         object["mode"] = serializeViewMode(config.mode);
+        serializeViewDuration(object, config.duration);
 
         object["format"] =
             serializeDateFormat(config.format);
@@ -379,6 +392,7 @@ namespace
     {
         serializeAppearance(object, config.appearance);
         object["mode"] = serializeViewMode(config.mode);
+        serializeViewDuration(object, config.duration);
 
         object["unit"] =
             serializeTemperatureUnit(config.unit);
@@ -395,6 +409,7 @@ namespace
 
         serializeAppearance(object, config.appearance);
         object["mode"] = serializeViewMode(config.mode);
+        serializeViewDuration(object, config.duration);
     }
 
     void serializeViews(
@@ -2080,7 +2095,8 @@ namespace
 
     template<uint8_t Version, typename... Properties>
     bool deserializeViewAppearance(JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
-                                   ViewMode& mode, ValidationResult& result, Properties... properties)
+                                   ViewMode& mode, ViewDurationConfig& duration, ValidationResult& result,
+                                   Properties... properties)
     {
         if constexpr (Version < 8)
         {
@@ -2097,10 +2113,29 @@ namespace
         }
         else
         {
-            return deserializeAppearance<Version>(object, path, config, result, properties..., "mode") &&
-                   readProperty(object, path, "mode", mode, result,
-                       [](auto value, auto field, auto& output, auto& validation)
-                       { return readPresentationEnum(value, field, output, validation, ViewModeNames); });
+            if constexpr (Version >= 10)
+            {
+                if (!deserializeAppearance<Version>(object, path, config, result, properties..., "mode",
+                                                     "durationPolicy", "minimumDurationMs", "maximumDurationMs"))
+                    return false;
+
+                bool valid = readProperty(object, path, "durationPolicy", duration.policy, result,
+                    [](auto value, auto field, auto& output, auto& validation)
+                    { return readPresentationEnum(value, field, output, validation, ViewDurationNames); });
+                valid &= readProperty(object, path, "minimumDurationMs", duration.minimumDurationMs,
+                                      result, readUnsigned<uint32_t>);
+                valid &= readProperty(object, path, "maximumDurationMs", duration.maximumDurationMs,
+                                      result, readUnsigned<uint32_t>);
+                if (!valid)
+                    return false;
+            }
+            else if (!deserializeAppearance<Version>(object, path, config, result, properties..., "mode"))
+            {
+                return false;
+            }
+            return readProperty(object, path, "mode", mode, result,
+                [](auto value, auto field, auto& output, auto& validation)
+                { return readPresentationEnum(value, field, output, validation, ViewModeNames); });
         }
     }
 
@@ -2122,7 +2157,7 @@ namespace
             return false;
         }
 
-        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result,
+        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result,
                                             "use24HourFormat", "blinkColon"))
         {
             return false;
@@ -2161,7 +2196,7 @@ namespace
             return false;
         }
 
-        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result,
+        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result,
                                             "format"))
         {
             return false;
@@ -2195,7 +2230,7 @@ namespace
             return false;
         }
 
-        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result,
+        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result,
                                             "unit", "showIcon"))
         {
             return false;
@@ -2235,8 +2270,8 @@ namespace
         }
 
         const bool appearanceValid = Version < 5
-            ? deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result, "text", "pixelsPerSecond")
-            : deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, result, "text");
+            ? deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result, "text", "pixelsPerSecond")
+            : deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result, "text");
         if (!appearanceValid)
         {
             return false;
@@ -2466,7 +2501,8 @@ namespace
             schemaVersion < 4 ? deserializeViews<3> :
             schemaVersion < 5 ? deserializeViews<4> :
             schemaVersion < 8 ? deserializeViews<5> :
-            schemaVersion == 8 ? deserializeViews<8> : deserializeViews<9>
+            schemaVersion == 8 ? deserializeViews<8> :
+            schemaVersion == 9 ? deserializeViews<9> : deserializeViews<10>
         );
 
         if (valid && schemaVersion < 9)

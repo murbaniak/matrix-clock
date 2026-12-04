@@ -139,6 +139,21 @@ blinking glyph keeps its place in the measured sequence. ScrollingTextView uses 
 same presentation path as other text views. Overlays can use the same graphics and
 scroller APIs independently of the view registry.
 
+Normal views expose presentation completion separately from animation and
+duration. The scroller uses the measured viewport and rendered positions. Clip
+and fitting content complete after the first rendered frame. Once and bounce
+wait for a rendered forward endpoint and its visible end delay. Loop tracks
+contiguous coverage of the original content through its final portion, excluding
+the gap. If sparse frames prevent full coverage, the safety deadline still applies.
+Glyph or layout changes reset unfinished coverage. Completion stays latched until
+a genuine activation, and blink visibility does not change the content identity.
+
+DisplayEngine combines completion with the per-view policy and the active
+automatic entry duration or global manual timeout. The engine shifts both the
+activation timer and scroller timestamps when a modal or overlay releases the
+normal view. SELECT and availability reconciliation still take priority over
+duration. Menus and overlays keep their existing duration logic.
+
 The display task renders a modal first, then an active temporary overlay, then the
 sequence view. The overlay owns copied content and its own scrolling state. Behind it,
 automatic cycling and the manual timeout pause, while event dispatch continues. Dismissal

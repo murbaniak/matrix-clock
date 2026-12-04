@@ -1074,7 +1074,7 @@ namespace
     // Schema and property validation
     // --------------------------------------------------
 
-    void testManualViewSchema(TestFixture& fixture, TestStatistics& statistics)
+    void testManualViewSchema(TestFixture& fixture, const ViewRegistry& registry, TestStatistics& statistics)
     {
         ConfigurationDefaults::apply(fixture.restored, ConfigurationProfile::Production);
         fixture.restored.display.manualViewTimeoutMs = 7400;
@@ -1094,6 +1094,7 @@ namespace
                                    ScrollMode::Once, 13, 1400, 800, 9};
         fixture.restored.display.sequence.entries[0].durationMs = 0;
         fixture.restored.display.views.time.mode = ViewMode::Manual;
+        fixture.restored.display.views.date.duration = {ViewDurationPolicy::Content, 25, 65000};
         fixture.originalJson.clear();
 
         bool migrated = true;
@@ -1113,23 +1114,23 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 9 round-trips manual timeout and manual-only entry");
+              "Schema 10 round-trips manual timeout and manual-only entry");
         check(statistics, fixture.restored.display.views.date.mode == ViewMode::Off,
-              "Schema 9 preserves disabled view availability");
+              "Schema 10 preserves disabled view availability");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 9 round-trips foreground and background appearance");
+              "Schema 10 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 9 round-trips presentation");
+              "Schema 10 round-trips presentation");
         check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
               fixture.restored.display.brightnessOverlay.durationMs == 4500,
-              "Schema 9 round-trips brightness settings and overlay");
+              "Schema 10 round-trips brightness settings and overlay");
         check(statistics, fixture.restored.display.settingsMenu.inactivityTimeoutMs == 12345 &&
               fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Green,
-              "Schema 9 round-trips menu appearance and timeout");
+              "Schema 10 round-trips menu appearance and timeout");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1139,12 +1140,42 @@ namespace
         }
 
         check(statistics, fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Yellow,
-              "Schema 9 round-trips the editing color");
+              "Schema 10 round-trips the editing color");
         legacy["display"]["settingsMenu"].remove("editingForegroundColor");
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && !migrated &&
               fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColor(255, 191, 0, 0),
-              "Schema 9 defaults the optional editing color");
+              "Schema 10 defaults the optional editing color");
+
+        check(statistics, fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Content &&
+              fixture.restored.display.views.date.duration.minimumDurationMs == 25 &&
+              fixture.restored.display.views.date.duration.maximumDurationMs == 65000,
+              "Schema 10 round-trips per-view timing");
+
+        fixture.restored.display.views.date.duration.maximumDurationMs = 24;
+        check(statistics, !ConfigurationValidator::validate(fixture.restored, registry, fixture.validation) &&
+              containsValidationError(fixture.validation, ValidationErrorCode::ValueOutOfRange,
+                       "display.views.date.maximumDurationMs"),
+              "Reject a duration maximum shorter than its minimum");
+
+        legacy["schemaVersion"] = 9;
+        for (JsonPair pair : legacy["display"]["views"].as<JsonObject>())
+        {
+            auto view = pair.value().as<JsonObject>();
+            view.remove("durationPolicy");
+            view.remove("minimumDurationMs");
+            view.remove("maximumDurationMs");
+        }
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
+              fixture.restored.display.views.date.mode == ViewMode::Off &&
+              fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Timed &&
+              fixture.restored.display.views.scrolling.duration.policy == ViewDurationPolicy::Extended &&
+              fixture.restored.display.views.scrolling.duration.minimumDurationMs == 3000 &&
+              fixture.restored.display.views.scrolling.duration.maximumDurationMs == 120000 &&
+              fixture.restored.display.manualViewTimeoutMs == 7400 &&
+              fixture.restored.display.sequence.entries[0].durationMs == 0,
+              "Schema 9 migrates to default policies without changing availability or timeouts");
 
         legacy["schemaVersion"] = 8;
         auto legacyViews = legacy["display"]["views"];
@@ -2539,6 +2570,10 @@ namespace
     void testNamedColors(TestFixture& fixture, const ViewRegistry& registry, TestStatistics& statistics)
     {
         check(statistics, ConfigurationColorTest::run(), "Named RGBW palette and formatting");
+        testModifiedJson(fixture, statistics, "Unknown view duration policy",
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["durationPolicy"] = "loop"; },
+            ValidationErrorCode::InvalidEnumValue, "display.views.time.durationPolicy");
+
         testModifiedJson(fixture, statistics, "Unknown color name",
             [](JsonDocument& doc)
             {
@@ -3909,7 +3944,7 @@ Diagnostics::Result ConfigurationSerializerTest::run(
         statistics
     );
 
-    testManualViewSchema(*fixture, statistics);
+    testManualViewSchema(*fixture, registry, statistics);
 
     testSchemaAndProperties(
         *fixture,

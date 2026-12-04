@@ -11,13 +11,34 @@ struct ContentPosition
 class HorizontalScroller
 {
 public:
-    void activate(uint64_t nowMs);
-    void delay(uint64_t durationMs) { _startMs += durationMs; }
+    void activate(uint64_t nowMs, bool trackCompletion = false);
+    void beginPresentationFrame() { _frame = {}; }
+    void framePresented(uint64_t nowMs);
+    bool presentationComplete() const { return _complete; }
+    void delay(uint64_t durationMs)
+    {
+        _startMs += durationMs;
+        if (_endpointPresented)
+            _endpointMs += durationMs;
+    }
     ContentPosition position(int32_t width, int16_t viewportWidth, uint64_t contentKey,
                              const ContentPresentationConfig& config, uint64_t nowMs);
 
 private:
+    enum class Sample : uint8_t { Static, Waiting, Endpoint, Loop };
+    struct PresentationFrame
+    {
+        Sample sample = Sample::Static;
+        int32_t offset = 0;
+    };
+
     ContentPresentationConfig _config;
+    PresentationFrame _frame;
+    uint64_t _endpointMs = 0;
+    int32_t _coveredWidth = 0;
+    bool _trackCompletion = false;
+    bool _complete = false;
+    bool _endpointPresented = false;
     uint64_t _startMs = 0;
     uint64_t _contentKey = 0;
     int32_t _width = 0;

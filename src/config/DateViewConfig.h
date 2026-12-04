@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ViewMode.h"
+#include "ViewDurationConfig.h"
 
 #include <cstdint>
 #include "ViewAppearanceConfig.h"
@@ -17,4 +18,5 @@ struct DateViewConfig
 
     DateFormat format = DateFormat::DayMonth;
     ViewMode mode = ViewMode::Auto;
+    ViewDurationConfig duration{};
 };

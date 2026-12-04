@@ -31,6 +31,9 @@
 - Step 27.5 added named RGBW colours to schema 9 configuration. All eight manual
   acceptance tests passed, completing the Step 27 milestone.
 
+- Step 27.6 completed content-aware view duration and schema 10 migration.
+  All 17 manual acceptance checks and the separate menu inactivity check passed.
+
 ## Next work
 
 | Step | Scope |

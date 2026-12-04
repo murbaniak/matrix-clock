@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ViewMode.h"
+#include "ViewDurationConfig.h"
 
 #include "ViewAppearanceConfig.h"
 
@@ -12,4 +13,5 @@ struct TimeViewConfig
 
     bool blinkColon = true;
     ViewMode mode = ViewMode::Auto;
+    ViewDurationConfig duration{};
 };

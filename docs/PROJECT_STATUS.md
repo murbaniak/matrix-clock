@@ -10,7 +10,7 @@ corrections, host regression results and partial Wokwi Basic baseline were accep
 
 Step 27.5 and the overall Step 27 milestone are complete. All eight manual
 acceptance tests for named colours passed. Final review used `main` at
-`ccd4f0a` with the Step 27.5 changes applied. Step 28 remains next on the roadmap.
+`ccd4f0a` with the Step 27.5 changes applied.
 
 Step 27.5 adds case-insensitive configuration colour names and canonical spelling
 on save. Both profiles use exact palette matches where available. Schema 9 and
@@ -37,6 +37,43 @@ round trips. The host also ran the production Wokwi RGB conversion with a stubbe
 LED transport. Device regression fixtures compiled in Extended. Extended and
 Full were not executed. No Wokwi session was started. Source review and
 `git diff --check` passed. [Manual colour checks](DEVELOPMENT.md#named-colour-checks)
+
+### Step 27.6 content-aware duration
+
+Step 27.6 is complete and manually validated. All 17 acceptance tests passed.
+The separate settings menu inactivity timeout check also passed and found no
+defect. Final review used `main` at `61608a5` with Step 27.6 applied. The
+validated Wokwi profile retains its 4,000 ms manual timeout and manual brightness
+mode.
+
+Schema 10 adds timed, content and extended policies. Scrolling text defaults to
+extended. Other views keep their timed policy. Visible duration and scrolling
+pause together behind settings and brightness overlays. Step 28 remains next
+after this increment. [Duration policy](CONFIGURATION.md#view-duration-policies)
+[Manual checks](DEVELOPMENT.md#content-aware-view-duration-checks)
+
+Both schema 10 LittleFS images built with `pio run -e esp32dev -t buildfs`
+and `pio run -e esp32dev_wokwi -t buildfs`. Production and Wokwi Basic
+passed `pio run -e esp32dev -e esp32dev_wokwi`. Wokwi Extended compiled
+with `pio run -e esp32dev_wokwi` and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+
+| Firmware | Static RAM | App Flash | Change vs. Step 27.5 |
+| --- | ---: | ---: | --- |
+| Production Basic | 65,012 B (19.8%) | 1,195,038 B (60.8%) | +280 B RAM, +3,960 B Flash |
+| Wokwi Basic | 65,012 B (19.8%) | 1,195,210 B (60.8%) | +280 B RAM, +3,960 B Flash |
+| Wokwi Extended | 52,816 B (16.1%) | 862,314 B (43.9%) | +280 B RAM, +7,992 B Flash |
+
+Focused native host checks passed with the production scroller, renderer,
+serializer and validator. They covered completion, content changes, visible
+suspension, deadlines, rollover, schema 9 migration and schema 10 round trips.
+A host fixture using the production DisplayEngine and task and LED doubles
+passed automatic and manual timing, SELECT override, menu and overlay pause
+and OFF reconciliation. Both migrated profiles matched their deployable
+counterparts. Basic artifacts and the normal Wokwi manifest are ready, and
+diagnostic overrides are clear. Source review and `git diff --check` passed.
+No automated Wokwi session or Extended diagnostic suite ran during implementation.
+Full diagnostics were not built. Finalisation used the recorded build results.
 
 ### Deferred to physical hardware validation
 

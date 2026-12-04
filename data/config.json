@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 9,
+  "schemaVersion": 10,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -139,6 +139,9 @@
     "views": {
       "time": {
         "mode": "auto",
+        "durationPolicy": "timed",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
         "foregroundColor": "white",
         "foregroundBrightness": 255,
         "backgroundColor": "black",
@@ -155,6 +158,9 @@
       },
       "date": {
         "mode": "auto",
+        "durationPolicy": "timed",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
         "foregroundColor": "white",
         "foregroundBrightness": 255,
         "backgroundColor": "black",
@@ -170,6 +176,9 @@
       },
       "indoor": {
         "mode": "auto",
+        "durationPolicy": "timed",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
         "foregroundColor": "#FFBD6000",
         "foregroundBrightness": 255,
         "backgroundColor": "black",
@@ -186,6 +195,9 @@
       },
       "outdoor": {
         "mode": "auto",
+        "durationPolicy": "timed",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
         "foregroundColor": "#59BAFF00",
         "foregroundBrightness": 255,
         "backgroundColor": "black",
@@ -202,6 +214,9 @@
       },
       "scrolling": {
         "mode": "auto",
+        "durationPolicy": "extended",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
         "text": "MATRIX CLOCK",
         "foregroundColor": "lime",
         "foregroundBrightness": 255,

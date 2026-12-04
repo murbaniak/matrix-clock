@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 9 has three groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 10 has three groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -118,6 +118,40 @@ with scrolling on demand. Keep the other required view properties alongside `mod
   "sequence": [{ "id": "scrolling", "durationMs": 7000 }]
 }
 ```
+
+## View duration policies
+
+Schema 10 adds three flat fields to each normal view under `display.views`.
+The production and Wokwi profiles declare all three fields.
+
+| Property | Values | Factory default |
+| --- | --- | --- |
+| `durationPolicy` | `timed`, `content`, `extended` | `extended` for `scrolling`, `timed` for other views |
+| `minimumDurationMs` | Unsigned integer, including zero | 3000 |
+| `maximumDurationMs` | Positive unsigned integer greater than or equal to the minimum | 120000 |
+
+For example, the duration fields of the scrolling view can be set as follows.
+
+```json
+{
+  "durationPolicy": "extended",
+  "minimumDurationMs": 3000,
+  "maximumDurationMs": 120000
+}
+```
+
+The automatic base duration is the current entry's `durationMs`. The manual
+base is `display.manualViewTimeoutMs`, which still requires a positive value.
+The compiled default and production profile use 5,000 ms. The Wokwi profile
+uses 4,000 ms.
+`timed` uses the base duration. `content` waits for presentation completion
+and the minimum, with the maximum as a safety deadline. `extended` waits for
+presentation completion and the base, with the greater of the base and maximum
+as a safety deadline. The minimum applies to `content` only.
+
+The clocks count visible active time. Menus and overlays pause both timing and
+scrolling. Short SELECT can advance immediately. Availability and sequence
+ordering retain their existing rules. These fields have no physical menu editors.
 
 ## View appearance
 
@@ -267,7 +301,11 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 8 migrate to version 9 through the existing validated save path.
+Versions 1 through 9 migrate to version 10 through the existing validated save
+path. The migration assigns the factory timing policy and bounds to each view.
+It preserves the manual timeout, sequence durations, and existing appearance and
+presentation fields. Versions 1 through 8 still pass through the availability
+migration described below.
 A legacy view disabled at view level becomes OFF. An enabled view becomes AUTO
 when it has an enabled positive-duration slot. Other enabled views become MANUAL,
 including views missing from the sequence or using only zero-duration slots.

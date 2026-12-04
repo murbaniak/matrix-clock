@@ -174,6 +174,23 @@ canonical `cyan` and the unchanged hexadecimal value. Test `white` and `rgbwhite
 on physical RGBW hardware to distinguish the dedicated channel. Restore the normal
 profile after manual checks.
 
+### Content-aware view duration checks
+
+All 17 Step 27.6 manual acceptance tests and the separate settings menu
+inactivity check passed. Use the following checks when changing duration or
+presentation behavior.
+
+In a disposable Wokwi Basic configuration, use oversized scrolling text with
+scroll overflow. Set a short sequence duration and manual timeout, and compare
+`timed`, `content`, and `extended`. Exercise once, bounce and loop. The last
+part of the text should appear before the next view for content-aware policies
+unless the safety limit wins. Use short SELECT partway through to check immediate
+navigation. Pause at the scroll endpoint with settings, and separately trigger
+a brightness overlay mid-scroll. Check that dismissal resumes the presentation
+with its remaining visible time. Verify that a manual-only sequence still retains
+a view after timeout. Rebuild the filesystem image after changing JSON, start a
+fresh simulator tab, and restore the normal profile after the checks.
+
 ## Diagnostics
 
 | Level | Coverage |

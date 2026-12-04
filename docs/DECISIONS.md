@@ -105,3 +105,16 @@ canonical names on save. `white` uses the dedicated channel and `rgbwhite` uses
 the RGB channels. Parsing is case-insensitive and existing hexadecimal input
 remains compatible. Canonical output uses `cyan` and `magenta` for their alias
 pairs. Schema 9 stays current. Rendering receives the same typed RGBW data. All eight manual acceptance tests passed.
+
+
+## Step 27.6 visible view duration
+
+Timing stays in DisplayEngine. Schema 10 adds per-view timed, content and
+extended policies and uses the existing automatic slot and global manual
+timeout as bases. Only scrolling text defaults to extended. Completion is
+an activation latch backed by the generic scroller and rendered frames.
+An endpoint skipped by a delayed frame is drawn and held for the configured
+visible end delay before completion. Loop completion requires contiguous
+visible coverage of the original content. Safety deadlines bound content
+that changes continuously or whose rendering cannot keep up with its scroll speed.
+All 17 manual acceptance tests and the separate settings inactivity check passed.

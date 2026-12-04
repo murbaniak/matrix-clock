@@ -660,6 +660,25 @@ void ConfigurationValidator::validateViews(
     validatePresentation(config.outdoor.appearance.presentation, "display.views.outdoor", result);
     validatePresentation(config.scrolling.appearance.presentation, "display.views.scrolling", result);
 
+    const ViewDurationConfig durations[] = {config.time.duration, config.date.duration,
+        config.indoor.duration, config.outdoor.duration, config.scrolling.duration};
+    for (size_t i = 0; i < NormalViewCount; ++i)
+    {
+        const auto& duration = durations[i];
+        char path[ConfigurationLimits::MaxValidationPathLength + 1];
+        if (duration.policy > ViewDurationPolicy::Extended)
+        {
+            std::snprintf(path, sizeof(path), "display.views.%s.durationPolicy", NormalViewIds[i]);
+            result.addError(ValidationErrorCode::InvalidEnumValue, path, "Unknown view duration policy");
+        }
+        if (!duration.maximumDurationMs || duration.maximumDurationMs < duration.minimumDurationMs)
+        {
+            std::snprintf(path, sizeof(path), "display.views.%s.maximumDurationMs", NormalViewIds[i]);
+            result.addError(ValidationErrorCode::ValueOutOfRange, path,
+                            "Maximum duration must be positive and at least the minimum duration");
+        }
+    }
+
     // Every byte value is valid for appearance channels and brightness.
     // The JSON reader checks those bounds before narrowing.
     validateDateView(

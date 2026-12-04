@@ -118,7 +118,7 @@ namespace
         {
             auto view = pair.value().as<JsonObject>();
             view["color"] = view["foregroundColor"];
-            for (const char* key : {"mode", "foregroundColor", "foregroundBrightness", "backgroundColor",
+            for (const char* key : {"mode", "durationPolicy", "minimumDurationMs", "maximumDurationMs", "foregroundColor", "foregroundBrightness", "backgroundColor",
                                     "backgroundBrightness", "alignment", "overflow", "scrollMode", "scrollSpeed",
                                     "scrollStartDelayMs", "scrollEndDelayMs", "scrollGapPixels"})
                 view.remove(key);

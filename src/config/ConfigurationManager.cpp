@@ -154,11 +154,11 @@ bool ConfigurationManager::begin(
                 _config, viewRegistry, result);
             if (saved == ConfigurationStorageResult::Success)
             {
-                Serial.println("[CONFIG] Schema 1 migrated and persisted");
+                Serial.println("[CONFIG] Legacy schema migrated and persisted");
             }
             else
             {
-                Serial.printf("[CONFIG] Schema 1 migrated in memory, save failed (%u)\r\n",
+                Serial.printf("[CONFIG] Legacy schema migrated in memory, save failed (%u)\r\n",
                               static_cast<unsigned>(saved));
             }
         }

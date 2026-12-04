@@ -6,6 +6,7 @@
 #include "../graphics/Graphics.h"
 #include "../config/ViewAppearanceConfig.h"
 #include "../config/ViewMode.h"
+#include "../config/ViewDurationConfig.h"
 
 class View
 {
@@ -26,7 +27,21 @@ public:
 
     virtual void onEnter(uint64_t nowMs)
     {
-        _scroller.activate(nowMs);
+        _scroller.activate(nowMs, true);
+    }
+
+    void renderFrame(Graphics& graphics, uint64_t nowMs)
+    {
+        _scroller.beginPresentationFrame();
+        render(graphics, nowMs);
+        _scroller.framePresented(nowMs);
+    }
+
+    bool presentationComplete() const { return _scroller.presentationComplete(); }
+
+    bool durationElapsed(uint64_t visibleMs, uint32_t baseMs) const
+    {
+        return durationConfig().elapsed(visibleMs, baseMs, presentationComplete());
     }
 
     void resumeAfterPause(uint64_t pausedMs) { _scroller.delay(pausedMs); }
@@ -45,6 +60,12 @@ private:
 
 protected:
     HorizontalScroller _scroller;
+
+    virtual const ViewDurationConfig& durationConfig() const
+    {
+        static constexpr ViewDurationConfig Timed{};
+        return Timed;
+    }
 
     virtual const ViewAppearanceConfig* appearance() const { return nullptr; }
 

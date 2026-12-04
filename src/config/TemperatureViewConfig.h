@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ViewMode.h"
+#include "ViewDurationConfig.h"
 
 #include <cstdint>
 #include "ViewAppearanceConfig.h"
@@ -19,4 +20,5 @@ struct TemperatureViewConfig
 
     bool showIcon = true;
     ViewMode mode = ViewMode::Auto;
+    ViewDurationConfig duration{};
 };

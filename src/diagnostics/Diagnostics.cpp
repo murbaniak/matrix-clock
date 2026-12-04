@@ -63,6 +63,7 @@ void Diagnostics::reportBasic(
 #include "ButtonTest.h"
 #include "BrightnessFeedbackTest.h"
 #include "SettingsMenuTest.h"
+#include "ValueEditorTest.h"
 
 namespace
 {
@@ -104,6 +105,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Button timing", assertionResult(ButtonTest::run()));
     reportResult(totals, "Brightness feedback", assertionResult(BrightnessFeedbackTest::run()));
     reportResult(totals, "Settings menu", assertionResult(SettingsMenuTest::run()));
+    reportResult(totals, "Value editors", assertionResult(ValueEditorTest::run()));
 
     ConfigurationStorage storage(ConfigurationStorage::DiagnosticPaths::Test);
     const bool storageAvailable = storage.begin();

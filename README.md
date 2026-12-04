@@ -20,9 +20,10 @@ comes before ambient light and presence integration. [Roadmap](docs/ROADMAP.md)
 Step 27.1 is complete and manually validated in Wokwi. The physical settings menu
 covers Display, Views, Time and System. Open it with SELECT long press or SET short
 press when brightness feedback is clear. Schema 7 adds menu appearance and inactivity
-settings. Navigation and Exit are active. Other entries are placeholders for subsequent
-steps. Advanced configuration is planned for an embedded web interface backed by a
-versioned REST API.
+settings. Step 27.2 is complete and manually validated. It adds reusable draft editors,
+read-only information, and confirmed actions. Confirmed settings apply at runtime and save after five seconds of inactivity.
+The initial editors cover brightness mode, manual view timeout, and blink colon.
+Advanced configuration is planned for an embedded web interface backed by a versioned REST API.
 [Menu controls](docs/DEVELOPMENT.md#settings-menu-checks)
 
 ## Project features and plans

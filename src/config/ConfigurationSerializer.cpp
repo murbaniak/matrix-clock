@@ -447,6 +447,7 @@ namespace
 
         auto settingsMenu = object["settingsMenu"].to<JsonObject>();
         settingsMenu["inactivityTimeoutMs"] = config.settingsMenu.inactivityTimeoutMs;
+        serializeColor(settingsMenu, "editingForegroundColor", config.settingsMenu.editingForegroundColor);
         serializeAppearance(settingsMenu["appearance"].to<JsonObject>(), config.settingsMenu.appearance);
 
         serializeDisplayPresence(
@@ -2395,8 +2396,15 @@ namespace
     {
         JsonObjectConst object;
         constexpr const char* properties[] = {"inactivityTimeoutMs", "appearance"};
-        if (!readObject(value, path, object, result) ||
-            !validateProperties(object, path, properties, result))
+        if (!readObject(value, path, object, result))
+            return false;
+
+        constexpr const char* editingProperties[] = {
+            "inactivityTimeoutMs", "appearance", "editingForegroundColor"
+        };
+        const bool hasEditingColor = !object["editingForegroundColor"].isUnbound();
+        if (!(hasEditingColor ? validateProperties(object, path, editingProperties, result)
+                              : validateProperties(object, path, properties, result)))
             return false;
 
         bool valid = readProperty(object, path, "inactivityTimeoutMs", config.inactivityTimeoutMs,
@@ -2409,6 +2417,9 @@ namespace
                 return readObject(appearance, appearancePath, fields, validation) &&
                        deserializeAppearance<5>(fields, appearancePath, output, validation);
             });
+        if (hasEditingColor)
+            valid &= readProperty(object, path, "editingForegroundColor", config.editingForegroundColor,
+                                  result, readColor);
         return valid;
     }
 

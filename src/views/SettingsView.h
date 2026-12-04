@@ -3,25 +3,49 @@
 #include "View.h"
 #include "../config/SettingsMenuConfig.h"
 #include "../menu/MenuNavigation.h"
+#include "../menu/ValueEditor.h"
 
-enum class MenuCommand : uint8_t { Previous, Next, Enter, Back };
+class SettingsMailbox;
+
+enum class MenuCommand : uint8_t { Previous, Next, Enter, Back, HoldEnter };
 
 class SettingsView : public View
 {
 public:
     const char* name() const override { return "Settings"; }
-    void configure(const SettingsMenuConfig& config) { _config = config; }
+    void configure(const SettingsMenuConfig& config, EditableSettings values = {},
+                   SettingsMailbox* mailbox = nullptr);
     void onEnter(uint64_t nowMs) override;
+    void onExit(uint64_t nowMs) override;
     void render(Graphics& graphics, uint64_t nowMs) override;
     bool modalExpired(uint64_t nowMs) const override;
-    MenuResult interact(MenuCommand command, uint64_t nowMs);
+    MenuResult interact(MenuCommand command, uint64_t nowMs, bool repeated = false);
+    void receive(const SettingsResult& result, uint64_t nowMs);
+    uint32_t editorGeneration() const { return _editorGeneration; }
 
 protected:
     const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
 
 private:
+    enum class Mode : uint8_t { Navigate, Edit, Information, Confirm, Pending };
+
+    void setMode(Mode mode, uint64_t nowMs);
+    void cancelDraft();
+    void feedback(const char* label, uint64_t nowMs);
+    MenuResult navigate(MenuCommand command, uint64_t nowMs);
+    void confirmEdit(uint64_t nowMs);
+
     SettingsMenuConfig _config;
     MenuNavigation _navigation;
+    ValueEditor _editor;
+    ActionConfirmation _confirmation;
+    EditableSettings _values;
+    SettingsMailbox* _mailbox = nullptr;
+    const EditorBinding* _binding = nullptr;
+    const char* _feedback = nullptr;
     uint64_t _lastInteractionMs = 0;
-    bool _unavailable = false;
+    uint32_t _editorGeneration = 0;
+    uint32_t _nextRequest = 0;
+    uint32_t _pendingRequest = 0;
+    Mode _mode = Mode::Navigate;
 };

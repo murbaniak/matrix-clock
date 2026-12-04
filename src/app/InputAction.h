@@ -15,6 +15,7 @@ enum class InputAction : uint8_t
     MenuPrevious,
     MenuNext,
     MenuEnter,
+    MenuHoldEnter,
     MenuBack
 };
 
@@ -35,8 +36,13 @@ inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool
             if (button.action == ButtonAction::LongPress)
                 return InputAction::ToggleSettings;
         }
-        if (button.id == ButtonId::Set && shortPress)
-            return InputAction::MenuEnter;
+        if (button.id == ButtonId::Set)
+        {
+            if (shortPress)
+                return InputAction::MenuEnter;
+            if (button.action == ButtonAction::LongPress)
+                return InputAction::MenuHoldEnter;
+        }
         if (button.id == ButtonId::Plus && navigation)
             return InputAction::MenuPrevious;
         if (button.id == ButtonId::Minus && navigation)

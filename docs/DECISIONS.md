@@ -47,9 +47,9 @@ uses the normal save schedule and is slated for removal during final development
 
 The physical menu uses static definitions, bounded navigation, and the existing display
 modal and scrolling infrastructure. It resumes the suspended view and timing on exit.
-Only navigation and Exit are active in Step 27.1. Other leaves show `NOT AVAILABLE`
-when selected. Editors will submit configuration changes through ConfigurationManager
-in Step 27.2. Menu navigation, rendering and display restoration passed manual Wokwi validation.
+Step 27.1 established navigation and Exit. Menu navigation, rendering and display
+restoration passed manual Wokwi validation. Step 27.2 added ConfigurationManager
+transactions for the initial editable leaves.
 
 The physical menu focuses on essential operational settings. Advanced settings will
 use an API-first design with application services and a versioned REST API. The embedded
@@ -61,6 +61,20 @@ credentials, discard pending configuration changes, and restart the device. The 
 will preserve the LittleFS partition and web assets. The planned confirmation uses a
 separate screen with Cancel selected by default. Confirmation requires an explicit
 selection and a fresh SET long press. SELECT or inactivity cancels the operation.
+
+## Step 27.2 editor decisions
+
+Static bindings supply editor constraints and optional reversible display-task previews.
+The validation bindings use draft-only editing. Confirmation defaults to NO and
+dispatches its action only after the configured SET gesture. The temporary checks
+write a diagnostic line and never perform Restart or Factory Reset.
+
+ConfigurationManager applies typed patches using a compare against the original
+property value. Unrelated changes remain intact. The Arduino loop owns validation,
+application and saving. The menu uses request IDs for asynchronous completion, and
+an accepted transaction survives menu dismissal. The same owner API can serve a
+future REST handler. The optional amber editing color is additive to schema 7. The
+Step 27.2 implementation passed manual validation.
 
 Agreed future behavior
 

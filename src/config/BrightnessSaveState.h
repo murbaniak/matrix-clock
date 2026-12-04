@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "DeferredSave.h"
 
 // A value of zero in either field means that field has no pending change.
 struct BrightnessChange
@@ -24,7 +25,7 @@ public:
     {
         const uint64_t elapsed = nowMs - _waitSince;
         // A display update can publish after the loop sampled nowMs.
-        return elapsed >= 5000 && elapsed < (uint64_t{1} << 63) ? _pending : BrightnessChange{};
+        return elapsed >= ConfigurationSaveDelayMs && elapsed < (uint64_t{1} << 63) ? _pending : BrightnessChange{};
     }
 
     void finish(uint64_t generation, bool saved, uint64_t nowMs)

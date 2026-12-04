@@ -14,6 +14,14 @@ const char* TimeView::name() const
 
 void TimeView::onEvent(const Event& event)
 {
+    if (event.id() == AppEvents::SettingsUpdated)
+    {
+        SettingsResult result;
+        if (event.getPayload(result))
+            _config.blinkColon = result.values.blinkColon;
+        return;
+    }
+
     if (event.id() != AppEvents::DateTimeChanged)
     {
         return;

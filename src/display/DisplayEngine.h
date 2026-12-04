@@ -67,6 +67,7 @@ public:
 
     void advanceToNextView();
     void applyManualBrightness(uint8_t percent);
+    void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
     void applyAutomaticCorrection(uint8_t percent);
     void setCalculatedAutomaticBrightness(uint8_t level);
     void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
@@ -116,6 +117,7 @@ private:
     BrightnessMode _brightnessMode = BrightnessMode::Automatic;
     uint8_t _automaticCorrectionPercent = 100;
     uint8_t _calculatedAutomaticLevel = 0;
+    uint8_t _fallbackBrightness = 64;
     bool _hasCalculatedAutomaticLevel = false;
 
     std::atomic<uint8_t> _targetBrightness;

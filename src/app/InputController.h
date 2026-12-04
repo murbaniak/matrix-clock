@@ -29,5 +29,5 @@ private:
     InputGestures _gestures;
 
     void adjustBrightness(bool increase);
-    void interactWithMenu(MenuCommand command);
+    void interactWithMenu(MenuCommand command, bool repeated = false);
 };

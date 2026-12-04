@@ -1079,6 +1079,7 @@ namespace
         fixture.restored.display.brightness.automaticCorrectionPercent = 170;
         fixture.restored.display.brightnessOverlay.durationMs = 4500;
         fixture.restored.display.settingsMenu.inactivityTimeoutMs = 12345;
+        fixture.restored.display.settingsMenu.editingForegroundColor = MatrixColors::Yellow;
         fixture.restored.display.settingsMenu.appearance.foregroundColor = MatrixColors::Green;
         auto& appearance = fixture.restored.display.views.time.appearance;
         appearance.foregroundColor = MatrixColor(9, 8, 7, 6);
@@ -1129,6 +1130,14 @@ namespace
             check(statistics, false, "Prepare schema 2 fixture");
             return;
         }
+
+        check(statistics, fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Yellow,
+              "Schema 7 round-trips the editing color");
+        legacy["display"]["settingsMenu"].remove("editingForegroundColor");
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && !migrated &&
+              fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColor(255, 191, 0, 0),
+              "Original schema 7 configuration defaults the optional editing color");
 
         legacy["schemaVersion"] = 6;
         legacy["display"].remove("settingsMenu");

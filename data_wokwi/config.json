@@ -87,6 +87,7 @@
     },
     "settingsMenu": {
       "inactivityTimeoutMs": 60000,
+      "editingForegroundColor": "#FFBF0000",
       "appearance": {
         "foregroundColor": "#00FFFF00",
         "foregroundBrightness": 255,

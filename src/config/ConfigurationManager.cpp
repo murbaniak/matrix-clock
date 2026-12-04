@@ -151,6 +151,7 @@ bool ConfigurationManager::begin(
 
     result.clear();
 
+    _savedSettings = EditableSettings::from(_config);
     _revision = 1;
     _initialized = true;
 
@@ -305,24 +306,36 @@ ConfigurationManager::replaceConfiguration(
         return ConfigurationUpdateResult::RevisionExhausted;
     }
 
+    // An immediate transaction keeps previously deferred fields off flash unless
+    // this transaction itself changes those fields.
+    auto persisted = EditableSettings::from(candidate);
+    std::unique_ptr<ApplicationConfig> saveCandidate;
+    if (_settingsSave.pending())
+    {
+        const auto active = editableSettings();
+        if (persisted.brightnessMode == active.brightnessMode)
+            persisted.brightnessMode = _savedSettings.brightnessMode;
+        if (persisted.manualViewTimeoutMs == active.manualViewTimeoutMs)
+            persisted.manualViewTimeoutMs = _savedSettings.manualViewTimeoutMs;
+        if (persisted.blinkColon == active.blinkColon)
+            persisted.blinkColon = _savedSettings.blinkColon;
+        if (!(persisted == EditableSettings::from(candidate)))
+        {
+            saveCandidate.reset(new (std::nothrow) ApplicationConfig(candidate));
+            if (!saveCandidate)
+                return ConfigurationUpdateResult::PersistenceFailed;
+            persisted.apply(*saveCandidate);
+        }
+    }
+
     if (_configurationStorage != nullptr)
     {
-        const auto storageResult =
-            _configurationStorage->saveConfiguration(
-                candidate,
-                viewRegistry,
-                result
-            );
-
-        if (storageResult !=
-            ConfigurationStorageResult::Success)
+        const auto storageResult = _configurationStorage->saveConfiguration(
+            saveCandidate ? *saveCandidate : candidate, viewRegistry, result);
+        if (storageResult != ConfigurationStorageResult::Success)
         {
-            Serial.printf(
-                "[CONFIG] Configuration persistence failed, "
-                "result: %u\r\n",
-                static_cast<unsigned>(storageResult)
-            );
-
+            Serial.printf("[CONFIG] Configuration persistence failed, result: %u\r\n",
+                          static_cast<unsigned>(storageResult));
             return ConfigurationUpdateResult::PersistenceFailed;
         }
     }
@@ -336,6 +349,9 @@ ConfigurationManager::replaceConfiguration(
     // Commit only after successful persistence.
 
     _config = candidate;
+    _savedSettings = persisted;
+    if (_savedSettings == editableSettings())
+        _settingsSave.clear();
 
     if (ssidChanged)
     {
@@ -392,6 +408,90 @@ ConfigurationUpdateResult ConfigurationManager::commitBrightness(
     candidate->display.brightness.manualPercent = manual;
     candidate->display.brightness.automaticCorrectionPercent = automatic;
     return replaceConfiguration(*candidate, _revision, registry, *validation);
+}
+
+EditableSettings ConfigurationManager::editableSettings() const
+{
+    return EditableSettings::from(_config);
+}
+
+ConfigurationUpdateResult ConfigurationManager::applySetting(
+    const SettingChange& change, uint64_t nowMs, const ViewRegistry& registry)
+{
+    const auto status = checkUpdate(_revision);
+    if (status != ConfigurationUpdateResult::Success)
+        return status;
+
+    auto values = editableSettings();
+    if (values.get(change.property) != change.original)
+        return ConfigurationUpdateResult::RevisionConflict;
+    if (!values.set(change.property, change.proposed))
+        return ConfigurationUpdateResult::ValidationFailed;
+    if (values == editableSettings())
+        return ConfigurationUpdateResult::Success;
+
+    std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
+    std::unique_ptr<ValidationResult> validation(new (std::nothrow) ValidationResult{});
+    if (!candidate || !validation)
+        return ConfigurationUpdateResult::PersistenceFailed;
+
+    values.apply(*candidate);
+    if (!ConfigurationValidator::validate(*candidate, registry, *validation))
+        return ConfigurationUpdateResult::ValidationFailed;
+
+    _config = *candidate;
+    ++_revision;
+    if (values == _savedSettings)
+        _settingsSave.clear();
+    else
+        _settingsSave.schedule(nowMs);
+    return ConfigurationUpdateResult::Success;
+}
+
+ConfigurationUpdateResult ConfigurationManager::persistSettings(
+    uint64_t nowMs, const ViewRegistry& registry, const BrightnessChange& brightness)
+{
+    if (!_settingsSave.ready(nowMs))
+        return ConfigurationUpdateResult::Success;
+
+    const auto status = checkUpdate(_revision);
+    if (status != ConfigurationUpdateResult::Success)
+    {
+        _settingsSave.schedule(nowMs);
+        return status;
+    }
+
+    std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
+    std::unique_ptr<ValidationResult> validation(new (std::nothrow) ValidationResult{});
+    if (!candidate || !validation)
+    {
+        _settingsSave.schedule(nowMs);
+        return ConfigurationUpdateResult::PersistenceFailed;
+    }
+
+    auto& next = candidate->display.brightness;
+    const auto& current = _config.display.brightness;
+    if (brightness.manualPercent)
+        next.manualPercent = brightness.manualPercent;
+    if (brightness.automaticCorrectionPercent)
+        next.automaticCorrectionPercent = brightness.automaticCorrectionPercent;
+    const bool brightnessChanged = next.manualPercent != current.manualPercent ||
+                                   next.automaticCorrectionPercent != current.automaticCorrectionPercent;
+
+    if (!ConfigurationValidator::validate(*candidate, registry, *validation) ||
+        (_configurationStorage && _configurationStorage->saveConfiguration(
+            *candidate, registry, *validation) != ConfigurationStorageResult::Success))
+    {
+        _settingsSave.schedule(nowMs);
+        return ConfigurationUpdateResult::PersistenceFailed;
+    }
+
+    _config = *candidate;
+    if (brightnessChanged)
+        ++_revision;
+    _savedSettings = editableSettings();
+    _settingsSave.clear();
+    return ConfigurationUpdateResult::Success;
 }
 
 bool ConfigurationManager::hasWiFiCredentials() const

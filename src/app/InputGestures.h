@@ -5,7 +5,7 @@
 class InputGestures
 {
 public:
-    bool accepts(const ButtonEvent& button, uint32_t generation, bool consumePress)
+    bool accepts(const ButtonEvent& button, uint64_t generation, bool consumePress)
     {
         const auto index = static_cast<uint8_t>(button.id);
         if (index >= ButtonCount)
@@ -32,7 +32,7 @@ private:
     static constexpr uint8_t ButtonCount = static_cast<uint8_t>(ButtonId::Aux) + 1;
     struct Gesture
     {
-        uint32_t generation = 0;
+        uint64_t generation = 0;
         bool active = false;
     };
     Gesture _gestures[ButtonCount]{};

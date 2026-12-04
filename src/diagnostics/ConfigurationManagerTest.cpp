@@ -248,6 +248,45 @@ namespace
                           fixture.snapshot.device.location.resolved,
               "Brightness patches survive reload, preserve location and skip unchanged writes");
 
+        const auto oldSettings = manager->editableSettings();
+        const SettingChange timeout{SettingProperty::ManualViewTimeout, oldSettings.manualViewTimeoutMs,
+                                    uint32_t{17000}};
+        const SettingChange blink{SettingProperty::BlinkColon, oldSettings.blinkColon,
+                                  !oldSettings.blinkColon};
+        check(statistics, manager->applySetting(timeout, 100, registry) == UpdateResult::Success &&
+                          manager->editableSettings().manualViewTimeoutMs == 17000 &&
+                          manager->applySetting(timeout, 200, registry) == UpdateResult::RevisionConflict &&
+                          manager->commitBrightness({80, 0}, registry) == UpdateResult::Success &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                          ConfigurationStorageResult::Success &&
+                          fixture.snapshot.display.manualViewTimeoutMs == oldSettings.manualViewTimeoutMs &&
+                          fixture.snapshot.display.brightness.manualPercent == 80,
+              "Targeted update applies in memory and an intervening brightness save preserves its deferral");
+
+        const SettingChange invalid{SettingProperty::ManualViewTimeout, uint32_t{17000}, uint32_t{0}};
+        check(statistics, manager->applySetting(invalid, 300, registry) == UpdateResult::ValidationFailed &&
+                          manager->applySetting(blink, 400, registry) == UpdateResult::Success &&
+                          !manager->settingsSaveReady(5399) && manager->settingsSaveReady(5400) &&
+                          LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath),
+              "Unrelated edit applies and restarts one shared deadline");
+        check(statistics, manager->persistSettings(5400, registry, {}) == UpdateResult::PersistenceFailed &&
+                          !manager->settingsSaveReady(10399),
+              "A failed deferred save retains the changes and backs off");
+        if (!LittleFS.rmdir(ConfigurationStorage::TestTemporaryPath))
+        {
+            check(statistics, false, "Remove blocked settings staging path");
+            return;
+        }
+        check(statistics, manager->persistSettings(10400, registry, {0, 150}) == UpdateResult::Success &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                          ConfigurationStorageResult::Success &&
+                          fixture.snapshot.display.manualViewTimeoutMs == 17000 &&
+                          fixture.snapshot.display.views.time.blinkColon == !oldSettings.blinkColon &&
+                          fixture.snapshot.display.brightness.automaticCorrectionPercent == 150 &&
+                          fixture.snapshot.device.location.resolved &&
+                          !manager->settingsSaveReady(15400),
+              "Retry persists the latest settings and due brightness together");
+
         WiFiCredentials restored{};
         check(statistics, credentials.loadWiFiCredentials(restored) == CredentialResult::Success &&
                           credentialsMatch(restored, expectedCredentials),

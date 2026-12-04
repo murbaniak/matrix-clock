@@ -10,6 +10,7 @@
 #include "ValidationResult.h"
 #include "WiFiCredentials.h"
 #include "BrightnessSaveState.h"
+#include "SettingsTransaction.h"
 
 class ViewRegistry;
 class ConfigurationStorage;
@@ -68,6 +69,13 @@ public:
     ConfigurationUpdateResult commitBrightness(
         const BrightnessChange& change, const ViewRegistry& registry);
 
+    EditableSettings editableSettings() const;
+    ConfigurationUpdateResult applySetting(const SettingChange& change, uint64_t nowMs,
+                                           const ViewRegistry& registry);
+    bool settingsSaveReady(uint64_t nowMs) const { return _settingsSave.ready(nowMs); }
+    ConfigurationUpdateResult persistSettings(uint64_t nowMs, const ViewRegistry& registry,
+                                              const BrightnessChange& brightness);
+
     bool hasWiFiCredentials() const;
 
     ConfigurationUpdateResult replaceWiFiCredentials(
@@ -87,6 +95,8 @@ private:
     CredentialStorage* _credentialStorage = nullptr;
 
     ApplicationConfig _config{};
+    EditableSettings _savedSettings;
+    DeferredSave _settingsSave;
     WiFiCredentials _wifiCredentials{};
 
     uint32_t _revision = 0;

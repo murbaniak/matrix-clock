@@ -1,8 +1,30 @@
 # Project status
 
-Step 27.1 is complete. Verification used `main` at `2056b75` plus the Step 27.1 changes. Step 27.2 is next.
+Step 27.2 is complete. Verification used `main` at `cc9f2c3` plus the Step 27.2 changes. Step 27.3 is next.
 The [roadmap](ROADMAP.md#next-work) tracks the deferred settings, brightness and presence work.
 See the [physical migration procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
+
+## Step 27.2 validation
+
+Both filesystem images were generated with `pio run -e <environment> -t buildfs`.
+Production and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+Extended and Full diagnostics were not executed. Normal firmware remains Basic.
+
+| Firmware | Static RAM used and change from Step 27.1 | App Flash used and change from Step 27.1 |
+| --- | ---: | ---: |
+| Production Basic | 64,500 B (19.7%, +200 B) | 1,179,850 B (60.0%, +6,144 B) |
+| Wokwi Basic | 64,500 B (19.7%, +200 B) | 1,180,006 B (60.0%, +6,140 B) |
+| Wokwi Extended | 52,464 B (16.0%, +144 B) | 828,862 B (42.2%, +7,576 B) |
+
+Host checks passed for editor bounds, confirmation, cancellation, duplicate
+submission and stale-result handling, and schema 7 editing-color compatibility.
+A storage stub exercised the production ConfigurationManager's targeted application,
+conflict rejection, brightness isolation, coalesced persistence, retry and reload.
+The Extended build includes isolated LittleFS regression fixtures for device testing.
+
+The user confirmed successful manual validation of Step 27.2. Physical ESP32 validation remains open. [Settings editor checks](DEVELOPMENT.md#settings-editor-checks)
 
 ## Step 27.1 validation
 

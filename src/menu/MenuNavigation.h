@@ -12,6 +12,8 @@ enum class MenuAction : uint8_t { None, Exit };
 enum class MenuResult : uint8_t { Unchanged, Changed, Unavailable, Exit };
 
 struct MenuDefinition;
+struct EditorBinding;
+struct ConfirmationBinding;
 
 struct MenuItem
 {
@@ -21,6 +23,9 @@ struct MenuItem
     const MenuDefinition* submenu = nullptr;
     MenuAction action = MenuAction::None;
     bool (*available)() = nullptr;
+    const EditorBinding* editor = nullptr;
+    void (*information)(char*, size_t) = nullptr;
+    const ConfirmationBinding* confirmation = nullptr;
 };
 
 struct MenuDefinition

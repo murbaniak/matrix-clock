@@ -40,6 +40,7 @@
 
 #include "app/AppEvents.h"
 #include "app/InputController.h"
+#include "app/SettingsMailbox.h"
 
 #include "views/TimeView.h"
 #include "views/DateView.h"
@@ -133,6 +134,7 @@ OutdoorTemperatureView outdoorTemperatureView;
 
 ScrollingTextView scrollingTextView;
 SettingsView settingsView;
+SettingsMailbox settingsMailbox;
 BrightnessChanges brightnessChanges;
 InputController inputController(displayEngine, settingsView, brightnessChanges);
 
@@ -190,7 +192,9 @@ bool initializeEventInfrastructure()
         return false;
     }
 
-    if (!eventDispatcher.subscribe(AppEvents::ButtonInput, inputController))
+    if (!eventDispatcher.subscribe(AppEvents::SettingsUpdated, inputController) ||
+        !eventDispatcher.subscribe(AppEvents::SettingsUpdated, timeView) ||
+        !eventDispatcher.subscribe(AppEvents::ButtonInput, inputController))
     {
         Serial.println("[APP] InputController subscription failed");
         return false;
@@ -439,7 +443,7 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
-    settingsView.configure(config->display.settingsMenu);
+    settingsView.configure(config->display.settingsMenu, EditableSettings::from(*config), &settingsMailbox);
     inputController.configureBrightness(config->display.brightness, config->display.brightnessOverlay);
     if (!displayEngine.configureBrightness(config->display.brightness))
     {
@@ -590,15 +594,41 @@ void loop()
                           static_cast<unsigned>(result));
     }
 
-    const auto pending = brightnessChanges.ready(static_cast<uint64_t>(esp_timer_get_time()) / 1000);
-    if (pending.manualPercent || pending.automaticCorrectionPercent)
+    static SettingsResult pendingResult;
+    SettingsRequest request;
+    if (!pendingResult.id && settingsMailbox.take(request))
+    {
+        const auto status = configurationManager.applySetting(
+            request.change, static_cast<uint64_t>(esp_timer_get_time()) / 1000, viewRegistry);
+        pendingResult = {request.id, status, configurationManager.editableSettings()};
+        Serial.printf("[SETTINGS] Request %lu result %u\r\n",
+                      static_cast<unsigned long>(request.id), static_cast<unsigned>(status));
+    }
+    if (pendingResult.id &&
+        eventQueue.publish(AppEvents::createSettingsUpdated(pendingResult)) == PublishResult::Enqueued)
+        pendingResult = {};
+
+    const auto nowMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+    const auto pending = brightnessChanges.ready(nowMs);
+    const bool saveSettings = configurationManager.settingsSaveReady(nowMs);
+    if (saveSettings || pending.manualPercent || pending.automaticCorrectionPercent)
     {
         const auto previousRevision = configurationManager.getRevision();
-        const auto result = configurationManager.commitBrightness(pending, viewRegistry);
+        const auto result = saveSettings
+            ? configurationManager.persistSettings(nowMs, viewRegistry, pending)
+            : configurationManager.commitBrightness(pending, viewRegistry);
         const bool saved = result == ConfigurationUpdateResult::Success;
-        brightnessChanges.finish(pending.generation, saved,
-                                 static_cast<uint64_t>(esp_timer_get_time()) / 1000);
-        if (!saved)
+        if (pending.manualPercent || pending.automaticCorrectionPercent)
+            brightnessChanges.finish(pending.generation, saved,
+                                     static_cast<uint64_t>(esp_timer_get_time()) / 1000);
+        if (saveSettings)
+        {
+            if (saved)
+                Serial.println("[SETTINGS] Configuration saved");
+            else
+                Serial.println("[SETTINGS] Save failed, retry scheduled");
+        }
+        else if (!saved)
             Serial.printf("[BRIGHTNESS] Save failed, retry scheduled (%u)\r\n", static_cast<unsigned>(result));
         else if (configurationManager.getRevision() != previousRevision)
             Serial.println("[BRIGHTNESS] Configuration saved");

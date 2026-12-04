@@ -28,6 +28,22 @@ void InputController::configureBrightness(const BrightnessConfig& brightness,
 
 void InputController::onEvent(const Event& event)
 {
+    if (event.id() == AppEvents::SettingsUpdated)
+    {
+        SettingsResult result;
+        if (event.getPayload(result))
+        {
+            if (_brightnessMode != result.values.brightnessMode)
+            {
+                _brightnessMode = result.values.brightnessMode;
+                _displayEngine.applyBrightnessMode(_brightnessMode, _manualPercent);
+            }
+            _displayEngine.configureManualViewTimeout(result.values.manualViewTimeoutMs);
+            _settingsView.receive(result, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
+        }
+        return;
+    }
+
     ButtonEvent button{};
     if (event.id() != AppEvents::ButtonInput || !event.getPayload(button))
         return;
@@ -35,7 +51,9 @@ void InputController::onEvent(const Event& event)
     const bool modalActive = _displayEngine.isModalViewActive();
     const bool settingsActive = _displayEngine.isModalViewActive(_settingsView);
     const bool consumePress = button.id == ButtonId::Set && _displayEngine.isOverlayActive();
-    if (!_gestures.accepts(button, _displayEngine.modalGeneration(), consumePress))
+    const uint64_t generation = (static_cast<uint64_t>(_displayEngine.modalGeneration()) << 32) |
+                                _settingsView.editorGeneration();
+    if (!_gestures.accepts(button, generation, consumePress))
         return;
 
     switch (inputAction(button, modalActive, settingsActive))
@@ -65,13 +83,16 @@ void InputController::onEvent(const Event& event)
             break;
 
         case InputAction::MenuPrevious:
-            interactWithMenu(MenuCommand::Previous);
+            interactWithMenu(MenuCommand::Previous, button.action == ButtonAction::Repeat);
             break;
         case InputAction::MenuNext:
-            interactWithMenu(MenuCommand::Next);
+            interactWithMenu(MenuCommand::Next, button.action == ButtonAction::Repeat);
             break;
         case InputAction::MenuEnter:
             interactWithMenu(MenuCommand::Enter);
+            break;
+        case InputAction::MenuHoldEnter:
+            interactWithMenu(MenuCommand::HoldEnter);
             break;
         case InputAction::MenuBack:
             interactWithMenu(MenuCommand::Back);
@@ -89,10 +110,10 @@ void InputController::onEvent(const Event& event)
     }
 }
 
-void InputController::interactWithMenu(MenuCommand command)
+void InputController::interactWithMenu(MenuCommand command, bool repeated)
 {
     const uint64_t nowMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
-    if (_settingsView.interact(command, nowMs) == MenuResult::Exit)
+    if (_settingsView.interact(command, nowMs, repeated) == MenuResult::Exit)
         _displayEngine.dismissModalView();
 }
 

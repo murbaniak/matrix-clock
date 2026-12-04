@@ -402,7 +402,7 @@ void DisplayEngine::updateActiveView(
 
 bool DisplayEngine::configureManualViewTimeout(uint32_t timeoutMs)
 {
-    if (_taskHandle != nullptr || timeoutMs == 0)
+    if ((_taskHandle && !isDisplayTaskContext()) || timeoutMs == 0)
         return false;
 
     _manualViewTimeoutMs = timeoutMs;
@@ -497,6 +497,20 @@ void DisplayEngine::applyManualBrightness(uint8_t percent)
     _brightnessController.setImmediate(level);
 }
 
+void DisplayEngine::applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent)
+{
+    if (!isDisplayTaskContext())
+        return;
+
+    _brightnessMode = mode;
+    if (mode == BrightnessMode::Manual)
+        applyManualBrightness(manualPercent);
+    else if (_hasCalculatedAutomaticLevel)
+        applyAutomaticCorrection(_automaticCorrectionPercent);
+    else
+        setTargetBrightness(_fallbackBrightness);
+}
+
 void DisplayEngine::applyAutomaticCorrection(uint8_t percent)
 {
     if (!isDisplayTaskContext())
@@ -566,6 +580,7 @@ bool DisplayEngine::configureBrightness(
             : config.fallbackLevel;
 
     _brightnessMode = config.mode;
+    _fallbackBrightness = config.fallbackLevel;
     _automaticCorrectionPercent = config.automaticCorrectionPercent;
     _brightnessTransitionMs = config.transitionMs;
 

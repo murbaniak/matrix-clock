@@ -120,6 +120,29 @@ and a short label staying centered. For faster timeout testing, use a temporary
 shorter `display.settingsMenu.inactivityTimeoutMs`; confirm navigation extends it and
 scrolling alone does not. Restore the normal configuration afterwards.
 
+### Settings editor checks
+
+Step 27.2 passed manual validation. Use this checklist for future changes.
+
+Use Wokwi Basic in a fresh tab. In **Display**, edit Brightness Mode with PLUS/MINUS
+and check both wrap directions. Edit Manual View Timeout and hold PLUS or MINUS to
+exercise repeat in 1000 ms increments. In **Time**, open Blink Colon. A tap toggles
+it; held repeats should leave the draft alone. Confirm with SET or cancel with SELECT.
+Confirm an unchanged draft and check that no update or save is logged. Leave an edit
+with SELECT long press or inactivity to check draft cancellation.
+
+In **System**, Schema is read-only. Confirm Check and Hold Check are temporary
+diagnostic actions. Each opens at NO. Select YES with PLUS. Confirm Check uses SET
+short press. Hold Check requires SET long press. Watch for a single confirmation
+diagnostic, and try SELECT to cancel without running it.
+
+An accepted edit shows APPLIED. Check that its runtime behavior changes before
+`[SETTINGS] Configuration saved` appears. Confirm several edits within five seconds
+and check that they coalesce. Exercise brightness adjustment before menu entry and
+verify its pending save survives. After the save line, hold AUX in the same simulator
+tab to reboot and confirm the edited values were restored. Restore the normal profile
+after testing.
+
 ## Diagnostics
 
 | Level | Coverage |

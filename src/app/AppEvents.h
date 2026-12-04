@@ -3,6 +3,7 @@
 #include "../events/Event.h"
 #include "../services/ButtonEvent.h"
 #include "../services/WeatherData.h"
+#include "../config/SettingsTransaction.h"
 
 namespace AppEvents
 {
@@ -49,6 +50,13 @@ namespace AppEvents
     inline Event createWeatherChanged(const WeatherData& observation)
     {
         return Event::create(WeatherChanged, DateTimePolicy, observation);
+    }
+
+    constexpr EventId SettingsUpdated = 6;
+
+    inline Event createSettingsUpdated(const SettingsResult& result)
+    {
+        return Event::create(SettingsUpdated, {QueuePolicy::FIFO, RetentionPolicy::None}, result);
     }
 
     constexpr EventId ButtonInput = 5;

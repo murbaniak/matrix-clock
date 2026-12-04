@@ -156,8 +156,19 @@ presentation properties as the views. Defaults are cyan (`#00FFFF00`) at brightn
 255 on black at 0, centered alignment, scroll overflow, bounce mode, 10 pixels per
 second, 500 ms start and end delays, and a five-pixel loop gap.
 Hex RGBW colors are supported. Named colors are planned for Step 27.5. Menu navigation
-and Exit leave configuration values unchanged.
-Amber is reserved as the default editing foreground for Step 27.2.
+and Exit leave configuration values unchanged. The optional sibling
+`editingForegroundColor` defaults to amber (`#FFBF0000`) for edits and confirmations.
+The schema remains 7. Original schema 7 documents load with the default, and a save
+writes the field explicitly. Earlier Step 27.1 firmware uses strict property validation,
+so remove the field from a backup before downgrading to that firmware.
+
+The initial bindings edit `display.brightness.mode`, `display.manualViewTimeoutMs`
+in 1000 ms increments, and `display.views.time.blinkColon`. These use existing
+configuration properties. A confirmed edit applies in memory first. A shared save is
+eligible five seconds after the latest confirmed change, and failed writes are retried.
+A draft or an unchanged confirmation schedules no write. On a concurrent change to the
+same property, the menu reports CONFLICT. Cancel and reopen the editor to load the
+current value.
 
 ## Schema migration
 

@@ -18,12 +18,14 @@
 
 - Step 27.1 completed the core physical settings menu engine and schema 7 migration. Manual Wokwi validation passed.
 
+- Step 27.2 completed reusable draft editors, read-only entries, confirmed actions and
+  targeted deferred configuration transactions. Manual validation passed.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 27.2 | Reusable value editors and configuration transactions |
-| 27.3 | Physical menu settings, confirmed Restart and Factory Reset |
+| 27.3 | Complete physical menu settings, replace temporary validation entries, and implement confirmed Restart and Factory Reset |
 | 27.4 | Physical menu integration and validation |
 | 27.5 | Named colors in JSON configuration |
 | 28 | BH1750 ambient light sensor |

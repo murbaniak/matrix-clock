@@ -45,8 +45,12 @@ task associates each gesture with its original modal context so a held button ca
 in the next context. The menu dismisses after 60 seconds by default, counting from entry
 or the last navigation action.
 
-The root contains Display, Views, Time and System. Navigation and the System Exit action
-are active. Other leaf entries show `NOT AVAILABLE` on selection.
+The root contains Display, Views, Time and System. Static bindings supply Boolean,
+enumeration and unsigned numeric editors, information providers, immediate actions
+and short- or long-SET confirmation actions. Editor state is separate from the navigation
+stack. Input generations keep held actions from crossing into a new editor or confirmation.
+PLUS and MINUS change the draft. SET submits it, and SELECT cancels it. SELECT long
+press or inactivity exits the menu and discards any unconfirmed draft.
 
 The menu has priority over the temporary overlay and sequence. Opening it dismisses
 brightness feedback and pauses the active entry's duration, manual timeout and scrolling
@@ -55,8 +59,26 @@ normal views, services continue, and the Arduino loop continues pending saves. L
 fit are centered by default and longer labels use the shared scroller. The power limiter
 still sees the complete frame.
 
-The physical menu will contain essential operational settings. Reusable value editors and
-configuration transactions are planned for Step 27.2. Advanced configuration belongs to
+The menu submits a typed field patch with a request ID through a bounded mailbox. The
+Arduino loop compares the original field value against the latest authoritative
+configuration, validates a candidate, and applies it in memory. The existing event queue
+delivers the result and the current editable values to the display task. An editor
+ignores completion IDs that no longer match, while runtime consumers still receive the
+applied settings. The pending state prevents duplicate submission. A rejected request
+returns to the editor with feedback such as CONFLICT, INVALID VALUE or UPDATE FAILED.
+To recover from a conflict, cancel and reopen the editor to read the latest value.
+Leaving the menu cancels unconfirmed drafts and confirmations. Submitted requests
+remain eligible for application after dismissal. Successful application is separate
+from flash persistence.
+
+The configuration owner schedules one five-second deadline for confirmed editor changes.
+It writes the latest configuration and can include due brightness changes in the same
+save. Independent immediate transactions keep deferred menu fields off flash unless
+they explicitly change those fields. Failed writes retry on the owner task. The menu's
+preview hook is optional and restores the latest authoritative value; the initial
+bindings use draft-only editing.
+
+The physical menu contains essential operational settings. Advanced configuration belongs to
 the planned embedded web interface, which will use a versioned REST API. Physical menu
 and API clients will share ConfigurationManager and application services. The API is also
 intended for potential mobile and home automation clients.

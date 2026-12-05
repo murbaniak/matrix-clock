@@ -263,6 +263,7 @@ bool DisplayEngine::activateModalView(View& view, ModalExitBehavior exit)
     const uint64_t nowMs =
         monotonicMs();
 
+    resumePresenceBlanking(nowMs);
     resumeNormalAfterPause(_overlay.dismiss(nowMs));
 
     if (exit == ModalExitBehavior::RestartSequence)
@@ -390,7 +391,7 @@ bool DisplayEngine::configureManualViewTimeout(uint32_t timeoutMs)
 
 void DisplayEngine::advanceToNextView()
 {
-    if (!isDisplayTaskContext() || isModalViewActive())
+    if (!isDisplayTaskContext() || isModalViewActive() || _presenceBlanked)
         return;
 
     dismissOverlay();
@@ -538,9 +539,31 @@ void DisplayEngine::applyAutomaticCorrection(uint8_t percent)
 
 void DisplayEngine::onEvent(const Event& event)
 {
-    AmbientLightMeasurement sample{};
-    if (event.id() == AppEvents::AmbientLightChanged && event.getPayload(sample))
-        _automaticBrightness.observe(sample, monotonicMs());
+    if (event.id() == AppEvents::PresenceChanged)
+    {
+        PresenceMeasurement sample{};
+        if (event.getPayload(sample))
+            _presence.observe(sample, monotonicMs());
+    }
+    else if (event.id() == AppEvents::AmbientLightChanged)
+    {
+        AmbientLightMeasurement sample{};
+        if (event.getPayload(sample))
+            _automaticBrightness.observe(sample, monotonicMs());
+    }
+}
+
+void DisplayEngine::configurePresence(const PresenceConfig& config)
+{
+    if (!_taskHandle)
+    {
+        _presence.configure(config);
+        return;
+    }
+    portENTER_CRITICAL(&_brightnessPolicyLock);
+    _pendingPresencePolicy = config;
+    _presencePolicyReady = true;
+    portEXIT_CRITICAL(&_brightnessPolicyLock);
 }
 
 void DisplayEngine::submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs)
@@ -555,14 +578,28 @@ void DisplayEngine::submitBrightnessPolicy(const BrightnessConfig& config, uint3
 void DisplayEngine::showOverlay(const ContentRun* runs, size_t count,
                                 const ViewAppearanceConfig& appearance, uint32_t durationMs)
 {
-    if (isDisplayTaskContext() && !isModalViewActive())
-        _overlay.show(_graphics, runs, count, appearance, durationMs, monotonicMs());
+    if (!isDisplayTaskContext() || isModalViewActive())
+        return;
+    const auto nowMs = monotonicMs();
+    if (_overlay.show(_graphics, runs, count, appearance, durationMs, nowMs))
+        resumePresenceBlanking(nowMs);
 }
 
 void DisplayEngine::dismissOverlay()
 {
     if (isDisplayTaskContext())
         resumeNormalAfterPause(_overlay.dismiss(monotonicMs()));
+}
+
+bool DisplayEngine::resumePresenceBlanking(uint64_t nowMs)
+{
+    if (!_presenceBlanked)
+        return false;
+    _presenceBlanked = false;
+    resumeNormalAfterPause(nowMs - _presenceBlankedAt);
+    _previousFrameValid = false;
+    Serial.println("[PRESENCE-DISPLAY] presentation resumed");
+    return true;
 }
 
 void DisplayEngine::resumeNormalAfterPause(uint64_t pausedMs)
@@ -713,6 +750,10 @@ void DisplayEngine::run()
     const char* reportedState = nullptr;
     uint64_t brightnessReportMs = statsStartMs;
     BrightnessConfig nextPolicy;
+    PresenceConfig nextPresencePolicy;
+    Serial.println("[PRESENCE-DISPLAY] controller initialised");
+    auto lastOutput = PresenceController::State::Active;
+    auto lastReason = PresenceController::Reason::Initialising;
 
     for (;;)
     {
@@ -728,7 +769,15 @@ void DisplayEngine::run()
             nextStaleTimeoutMs = _pendingStaleTimeoutMs;
             _brightnessPolicyReady = false;
         }
+        const bool presencePolicyReady = _presencePolicyReady;
+        if (presencePolicyReady)
+        {
+            nextPresencePolicy = _pendingPresencePolicy;
+            _presencePolicyReady = false;
+        }
         portEXIT_CRITICAL(&_brightnessPolicyLock);
+        if (presencePolicyReady)
+            _presence.configure(nextPresencePolicy);
         if (policyReady)
         {
             _automaticBrightness.configure(nextPolicy, nextStaleTimeoutMs);
@@ -760,48 +809,64 @@ void DisplayEngine::run()
         const uint8_t currentBrightness =
             _brightnessController.getCurrent();
 
-        _driver.setBrightness(
-            currentBrightness
-        );
-
-        // Change active view if required.
-
         if (_overlay.expired(nowMs))
             resumeNormalAfterPause(_overlay.dismiss(nowMs));
-        updateActiveView(nowMs);
 
-        if (_overlay.active() && !isModalViewActive())
+        _presence.update(nowMs);
+        const auto output = _presence.outputState(isModalViewActive() || _overlay.active());
+        const auto restricted = _presence.restrictBrightness(currentBrightness, output);
+        _driver.setBrightness(restricted);
+        if (output == PresenceController::State::Off)
         {
-            _overlay.render(_graphics, nowMs);
+            if (!_presenceBlanked)
+            {
+                _presenceBlanked = true;
+                _presenceBlankedAt = nowMs;
+                _driver.clear();
+                ++transmittedFrames;
+                Serial.println("[PRESENCE-DISPLAY] presentation suspended");
+            }
         }
         else
         {
-            View* activeView = getActiveView();
-            _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
-            if (activeView)
-                activeView->renderFrame(_graphics, nowMs);
+            if (resumePresenceBlanking(nowMs))
+                reconcileAvailability(nowMs);
+            else
+                updateActiveView(nowMs);
+
+            if (_overlay.active())
+                _overlay.render(_graphics, nowMs);
+            else
+            {
+                View* activeView = getActiveView();
+                _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
+                if (activeView)
+                    activeView->renderFrame(_graphics, nowMs);
+            }
+            ++renderedFrames;
+
+            const bool refreshRequired = BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS > 0 &&
+                nowMs - _lastTransmissionMs >= BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS;
+            if (frameChanged() || refreshRequired)
+            {
+                _driver.show(_frameBuffer);
+                saveFrame();
+                _lastTransmissionMs = monotonicMs();
+                ++transmittedFrames;
+            }
         }
 
-        renderedFrames++;
-
-        // Transmit changed frames and periodically
-        // refresh static frames.
-
-        const bool refreshRequired =
-            BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS > 0 &&
-            (nowMs - _lastTransmissionMs >=
-                BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS);
-
-        if (frameChanged() || refreshRequired)
+        const auto reason = _presence.reason();
+        if (output != lastOutput || reason != lastReason)
         {
-            _driver.show(_frameBuffer);
-
-            saveFrame();
-
-            _lastTransmissionMs =
-                monotonicMs();
-
-            transmittedFrames++;
+            static constexpr const char* states[] = {"ACTIVE", "DIMMED", "OFF"};
+            static constexpr const char* reasons[] = {"initialising", "disabled", "unavailable",
+                                                     "stale", "present", "absence timer"};
+            Serial.printf("[PRESENCE-DISPLAY] %s: %s; normal=%u restricted=%u\r\n",
+                          states[static_cast<size_t>(output)], reasons[static_cast<size_t>(reason)],
+                          static_cast<unsigned>(currentBrightness), static_cast<unsigned>(restricted));
+            lastOutput = output;
+            lastReason = reason;
         }
 
         static constexpr const char* states[] = {"AUTO_WAITING", "AUTO_TRACKING", "AUTO_HOLD", "AUTO_FALLBACK"};
@@ -861,6 +926,7 @@ void DisplayEngine::run()
 
             Serial.printf(
                 "[POWER] Target: %u, "
+                "normal: %u, "
                 "current: %u, "
                 "effective: %u, "
                 "requested: %lu mA, "
@@ -870,6 +936,8 @@ void DisplayEngine::run()
                 static_cast<unsigned>(
                     _brightnessController.getTarget()
                 ),
+
+                static_cast<unsigned>(currentBrightness),
 
                 static_cast<unsigned>(
                     power.requestedBrightness

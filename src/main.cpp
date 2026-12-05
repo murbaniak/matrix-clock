@@ -205,7 +205,8 @@ bool initializeEventInfrastructure()
     }
 
     if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView) ||
-        !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine))
+        !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine) ||
+        !eventDispatcher.subscribe(AppEvents::PresenceChanged, displayEngine))
     {
         Serial.println("[APP] Sensor event subscription failed");
         return false;
@@ -465,6 +466,7 @@ bool initializeApplicationConfiguration()
 
     if (!ambientLightService.begin(config->sensors.ambientLight))
         Serial.println("[APP] AmbientLightService could not start");
+    displayEngine.configurePresence(config->sensors.presence);
     if (!presenceSensorService.begin(config->sensors.presence))
         Serial.println("[APP] PresenceSensorService could not start");
 
@@ -595,7 +597,9 @@ void loop()
 #if DIAGNOSTICS_LEVEL == 0
     const auto ambientPolicy = configurationManager.ambientLightConfig();
     ambientLightService.configure(ambientPolicy);
-    presenceSensorService.configure(configurationManager.presenceConfig());
+    const auto presencePolicy = configurationManager.presenceConfig();
+    presenceSensorService.configure(presencePolicy);
+    displayEngine.configurePresence(presencePolicy);
     const auto& brightnessPolicy = configurationManager.brightnessConfig();
     static auto submittedBrightness = brightnessPolicy;
     static auto submittedStaleTimeout = ambientPolicy.staleTimeoutMs;

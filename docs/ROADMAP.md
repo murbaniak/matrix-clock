@@ -42,12 +42,15 @@
 - Step 30.1 completed LD2410C acquisition, Wokwi simulation and schema 13 migration.
   All eight manual Wokwi acceptance tests passed.
 
+- Step 30.2 completed presence-based display inactivity control. All 17 manual
+  Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
 | 29 / 29.1 | Automatic brightness calculation and correction grid. Separate runtime validation remains open. |
-| 30.2 | PresenceController and display integration |
+| 30.2.1 | Configuration and presentation model consolidation |
 | 30.3 | Button wake-up and interaction overrides |
 | 30.4 | Physical sensor settings menu, runtime configuration, persistence validation and finalisation |
 | 31 | MAX6675 indoor temperature integration. SHT31-D and BME280 remain possible future replacements. |

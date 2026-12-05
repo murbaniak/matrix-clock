@@ -154,3 +154,13 @@ leaves sensor sensitivity, gate configuration and detection settings in place.
 Share recovery and event logic between the UART and the Wokwi switches.
 Schema 13 keeps the sensor enabled setting and replaces the dormant presence
 configuration with explicit acquisition settings and future display policy.
+
+
+## Step 30.2 presence policy
+
+Apply presence as a display restriction after the normal brightness transition
+and before power limiting. Missing or stale reports keep the display active.
+Use a separate OFF pause that hands off to the existing menu and overlay pause
+accounting. Presence transitions do not write configuration.
+Production defaults to 300000 ms and Wokwi to 30000 ms. Existing schema 13
+configurations keep their saved timeout.

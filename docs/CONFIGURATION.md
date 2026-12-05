@@ -123,13 +123,16 @@ Schema 13 stores presence under `sensors.presence` in both profiles. Defaults
 are `enabled: true`, `retryIntervalMs: 5000`, `staleTimeoutMs: 3000` and
 `failureThreshold: 3`. The timers must be positive and the threshold is 1?255.
 The display policy fields are `inactivityTimeoutMs` (30000?1800000, default
-300000), `inactiveMode` (`dimmed` or `off`, default `dimmed`) and
-`dimBrightnessPercent` (5?100, default 10). These fields take effect starting
-with Step 30.2. Step 30.4 covers user-facing configuration and persistence.
+300000 in production and 30000 in Wokwi), `inactiveMode` (`dimmed` or `off`, default `dimmed`) and
+`dimBrightnessPercent` (5?100, default 10). After the inactivity timeout, the
+selected mode either scales normal brightness or blanks the display. Step 30.4
+covers user-facing configuration and persistence.
 
 Migration preserves the legacy `services.presence.enabled` value and other
 unrelated settings. The new policy defaults replace the unused legacy polling
-and display fields. Sensor-side calibration is outside this JSON schema.
+and display fields. Startup migration and factory reset use the active profile?s
+timeout default. Existing schema 13 files keep their saved timeout, including
+300000 ms in Wokwi. Sensor-side calibration is outside this JSON schema.
 
 ## View availability and display sequence
 

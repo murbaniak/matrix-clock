@@ -1,0 +1,93 @@
+#pragma once
+
+#include "../config/PresenceConfig.h"
+#include "../services/PresenceMeasurement.h"
+
+class PresenceController
+{
+public:
+    enum class State : uint8_t { Active, Dimmed, Off };
+    enum class Reason : uint8_t { Initialising, Disabled, Unavailable, Stale, Present, Absent };
+
+    void configure(const PresenceConfig& config)
+    {
+        if (config.enabled != _config.enabled)
+        {
+            _received = false;
+            _known = false;
+            _available = false;
+        }
+        _config = config;
+    }
+
+    void observe(const PresenceMeasurement& sample, uint64_t now)
+    {
+        if (!_config.enabled)
+            return;
+        _received = true;
+        _available = sample.available;
+        if (!_available)
+        {
+            _known = false;
+            return;
+        }
+        if (!sample.valid || now - sample.monotonicMs >= _config.staleTimeoutMs)
+            return;
+
+        const bool present = sample.present();
+        if (!present && (!_known || _present ||
+                         sample.monotonicMs - _lastValidMs >= _config.staleTimeoutMs))
+            _absentSinceMs = sample.monotonicMs;
+        _lastValidMs = sample.monotonicMs;
+        _present = present;
+        _known = true;
+    }
+
+    void update(uint64_t now)
+    {
+        _state = State::Active;
+        if (!_config.enabled)
+            _reason = Reason::Disabled;
+        else if (!_received)
+            _reason = Reason::Initialising;
+        else if (!_available)
+            _reason = Reason::Unavailable;
+        else if (!_known || now - _lastValidMs >= _config.staleTimeoutMs)
+        {
+            _known = false;
+            _reason = Reason::Stale;
+        }
+        else
+        {
+            _reason = _present ? Reason::Present : Reason::Absent;
+            if (!_present && now - _absentSinceMs >= _config.inactivityTimeoutMs)
+                _state = _config.inactiveMode == PresenceInactiveMode::Off ? State::Off : State::Dimmed;
+        }
+    }
+
+    State state() const { return _state; }
+    Reason reason() const { return _reason; }
+    State outputState(bool overrideActive) const { return overrideActive ? State::Active : _state; }
+    uint8_t restrictBrightness(uint8_t normal, State output) const
+    {
+        if (output == State::Off)
+            return 0;
+        if (output == State::Dimmed)
+        {
+            const int dimmed = (normal * _config.dimBrightnessPercent + 50) / 100;
+            return static_cast<uint8_t>(dimmed > 0 ? dimmed : 1);
+        }
+        return normal;
+    }
+
+private:
+    PresenceConfig _config;
+    uint64_t _lastValidMs = 0;
+    uint64_t _absentSinceMs = 0;
+    State _state = State::Active;
+    Reason _reason = Reason::Initialising;
+    bool _received = false;
+    bool _available = false;
+    bool _known = false;
+    bool _present = false;
+};

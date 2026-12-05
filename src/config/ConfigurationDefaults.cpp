@@ -8,6 +8,7 @@ void ConfigurationDefaults::apply(
 )
 {
     config = ApplicationConfig{};
+    config.sensors.presence.inactivityTimeoutMs = presenceInactivityTimeoutMs(profile);
 
     if (profile == ConfigurationProfile::Wokwi)
     {

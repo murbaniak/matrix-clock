@@ -14,7 +14,7 @@ restoration after an AUX software reboot. Manual brightness uses five-percentage
 steps from 5% to 100%. Automatic correction uses a 20% to 200% grid in ten-point
 increments, with a 100% default. Both values are stored independently, and the
 feedback overlay shows the same sun icon and the selected percentage in either mode. The settings menu
-preceded ambient light measurement. Presence display behavior remains planned. [Roadmap](docs/ROADMAP.md)
+preceded ambient light measurement. Presence-driven inactivity is available in Step 30.2. [Roadmap](docs/ROADMAP.md)
 
 Step 27.1 is complete and manually validated in Wokwi. The physical settings menu
 covers Display, Views, Time and System. Open it with SELECT long press or SET short
@@ -35,7 +35,8 @@ sun overlay in Step 29.2 passed all four manual acceptance tests.
 
 Step 30.1 completed LD2410C presence acquisition over UART and Wokwi switch
 controls. All eight manual Wokwi acceptance tests passed.
-Presence-driven display behavior follows in Step 30.2.
+Step 30.2 dims or blanks the display after sustained absence while keeping the clock
+and its background services running.
 [Ambient light configuration](docs/CONFIGURATION.md#ambient-light-sensor)
 
 ## Project features and plans

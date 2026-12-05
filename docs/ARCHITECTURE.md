@@ -241,4 +241,26 @@ Disabling stops acquisition and retries and publishes invalid, unavailable state
 `PresenceChanged` carries moving and stationary flags, validity, availability
 and the last valid timestamp. The queue replaces pending samples and the
 dispatcher retains the latest. A valid absent report has both target flags
-clear. Step 30.1 has no presence consumer controlling the display.
+clear.
+
+
+## Presence-driven display inactivity
+
+PresenceController runs on the display task and consumes retained presence
+reports. The first fresh absence starts inactivity timing. Repeated absences
+renew freshness and leave the original deadline intact. A fresh presence clears
+the inactivity timer. Temporary invalid reports retain the last valid state
+until its freshness limit. Startup, disabled, stale and unavailable states
+fail open to ACTIVE. Recovery starts with a fresh timer.
+
+ACTIVE uses the normal global brightness. After expiry, the configured mode
+selects DIMMED or OFF as alternative inactivity states. DIMMED scales the
+current global brightness before power limiting, with an internal minimum of
+one, and continues normal rendering. OFF clears the physical RGBW or RGB
+output once and pauses normal view timing, scrolling and rendering while the
+task still dispatches events and updates normal brightness. The existing pause
+accounting shifts visible-time and scrolling timestamps on resumption.
+
+Menus and overlays override the restriction while visible. They receive normal
+brightness and continue to suspend the underlying presentation. Button wake-up
+and gesture consumption follow in Step 30.3.

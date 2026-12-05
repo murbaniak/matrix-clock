@@ -51,7 +51,7 @@
       "retryIntervalMs": 5000,
       "staleTimeoutMs": 3000,
       "failureThreshold": 3,
-      "inactivityTimeoutMs": 300000,
+      "inactivityTimeoutMs": 30000,
       "inactiveMode": "dimmed",
       "dimBrightnessPercent": 10
     }

@@ -189,7 +189,7 @@ namespace
 
         std::unique_ptr<ConfigurationManager> manager(
             new (std::nothrow) ConfigurationManager(storage, credentials));
-        if (!manager || !manager->begin(ConfigurationProfile::Production, registry, fixture.validation))
+        if (!manager || !manager->begin(ConfigurationProfile::Wokwi, registry, fixture.validation))
         {
             check(statistics, false, "Recover and migrate legacy backup");
             return;
@@ -209,8 +209,9 @@ namespace
         check(statistics, storage.load(ConfigurationStorage::TestPrimaryPath, fixture.config, registry,
                                       fixture.validation, &migratedOnRead) ==
                           ConfigurationStorageResult::Success && !migratedOnRead &&
+                          fixture.config.sensors.presence.inactivityTimeoutMs == 30000 &&
                           LittleFS.exists(ConfigurationStorage::TestBackupPath),
-              "Migration persists current-schema primary and retains original backup");
+              "Migration persists the Wokwi presence timeout and retains the original backup");
 
         auto generation = manager->locationResolutionRequest().generation;
         LocationConfig resolved = fixture.snapshot.device.location;
@@ -601,6 +602,7 @@ namespace
         check(
             statistics,
             fixture.snapshot.services.wifi.enabled &&
+            fixture.snapshot.sensors.presence.inactivityTimeoutMs == 30000 &&
             std::strcmp(
                 fixture.snapshot.services.wifi.ssid,
                 "Wokwi-GUEST"

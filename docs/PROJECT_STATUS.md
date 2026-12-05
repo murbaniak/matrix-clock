@@ -203,6 +203,39 @@ Extended used `pio run -e esp32dev_wokwi` with
 `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
 The presence task allocates a separate 4,096-byte runtime stack.
 
+### Step 30.2 presence-driven display inactivity
+
+Step 30.2 is complete. All 17 manual Wokwi acceptance tests passed.
+Final review used `main` at `3b698b7` with the Step 30.2 changes applied.
+PresenceController runs on the display task. Fresh absence starts an inactivity
+timer and selects DIMMED or OFF on expiry. Fresh presence and sensor failure
+restore normal brightness. OFF blanks the LEDs and pauses normal presentation.
+Menus and overlays use normal brightness. Normal brightness calculation and
+event processing continue in all presence states.
+
+Schema 13 is unchanged. The Wokwi deployable, factory and migration default
+timeout is 30 seconds. Production remains at five minutes. Existing valid
+schema 13 values retain their saved timeout. Step 30.3 owns button wake-up and
+gesture consumption. Step 30.4 owns user-facing configuration and persistence.
+[Manual checks](DEVELOPMENT.md#presence-driven-display-manual-checks)
+
+Focused host checks passed for policy timing, rollover, dimming and fail-open
+recovery, presentation timing and profile defaults. The display integration
+check used the real display engine with a stubbed RGBW transport and scheduler
+to verify a single black transfer, retained manual navigation, normal-brightness
+overrides and continued automatic calculation while blanked. The isolated
+configuration-manager migration fixture compiled in Wokwi Extended.
+
+| Firmware | Static RAM | App Flash | Change from Step 30.1 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,148 B (20.5%) | 1,233,374 B (62.7%) | +96 B / +1,396 B |
+| Wokwi Basic | 65,860 B (20.1%) | 1,215,282 B (61.8%) | +96 B / +1,432 B |
+| Wokwi Extended, compiled only | 53,376 B (16.3%) | 882,890 B (44.9%) | +96 B / +3,832 B |
+
+Both Basic builds used `pio run -e esp32dev -e esp32dev_wokwi`. Wokwi
+Extended used `pio run -e esp32dev_wokwi` with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in a separate build directory.
+
 ### Deferred to Step 32 physical hardware validation
 
 - Physical LD2410C UART communication, radar performance and electrical validation.

@@ -216,7 +216,7 @@ Use a physical BH1750 for bus timeout, timing and address validation.
 ### Automatic brightness manual checks
 
 Use Wokwi Basic in a fresh simulator tab. The deployable Wokwi profile starts in
-manual mode on a clean filesystem. Select AUTO in the Display settings menu and
+automatic mode on a clean filesystem. Select AUTO in Display settings if needed and
 watch the five-second `[BRIGHTNESS]` report. Compare filtered lux, candidate,
 target, current and effective brightness. Move the potentiometer between dark and
 bright positions. The rise should settle faster than the fall. The endpoints
@@ -250,10 +250,37 @@ drops after three missed report windows (about 1.5 seconds by default). Toggle t
 upper switch while faulted and confirm neither position creates a valid report.
 Move the lower switch left and allow the next retry (every five seconds by
 default) to recover the currently selected presence state. Confirm that
-buttons, clock, cycling and existing brightness behavior continue throughout.
-Presence-driven display changes follow in Step 30.2. Runtime settings and
+buttons and the clock continue operating. Use the checks below to verify
+brightness and cycling across presence transitions. Runtime settings and
 persistence acceptance follow in Step 30.4. Physical UART communication, radar
 performance and electrical validation follow in Step 32.
+
+### Presence-driven display manual checks
+
+All 17 Step 30.2 manual acceptance tests passed. These checks remain available
+for reproducing the key display and recovery scenarios.
+
+Use a fresh Wokwi Basic tab with a disposable filesystem. The shipped profile
+uses DIMMED after 30 seconds of absence. An existing saved schema 13 file may
+still use 300 seconds. Keep illumination steady and use `[PRESENCE-DISPLAY]`
+and `[POWER]` to compare unrestricted and restricted brightness.
+
+1. Start present and healthy. Move to absent and hold that position for 30
+   seconds. Verify brightness reduces to 10% of normal, with clock, scrolling
+   and view cycling still operating. Return to present and verify immediate
+   restoration.
+2. Repeat in a disposable configuration with `inactiveMode: "off"`. Confirm
+   the matrix goes black and remains black. On return to present, verify the
+   same view and scroll position resume. Check a manual selection and a view
+   using content-aware duration.
+3. While inactive, open settings and show a brightness overlay in separate
+   trials. Verify both use normal brightness and the inactivity restriction
+   returns when they end. Step 30.3 owns dedicated button wake-up behavior.
+4. While inactive, inject a sensor fault. A brief invalid report can hold the
+   restriction while fresh. Unavailable or stale reports restore normal output.
+   Recover with the presence switch absent and verify a new inactivity period.
+5. Verify the stored manual percentage and automatic correction survive the
+   presence transitions. Restore the original Wokwi profile after the checks.
 
 ## Diagnostics
 

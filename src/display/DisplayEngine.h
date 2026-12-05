@@ -19,6 +19,7 @@
 #include "LedMatrixDriver.h"
 #include "BrightnessController.h"
 #include "AutomaticBrightness.h"
+#include "PresenceController.h"
 #include "TemporaryOverlay.h"
 #include "ViewRegistry.h"
 #include "DisplaySequence.h"
@@ -72,6 +73,7 @@ public:
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
     void applyAutomaticCorrection(uint8_t percent);
     void onEvent(const Event& event) override;
+    void configurePresence(const PresenceConfig& config);
     void submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs);
     void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
                      uint32_t durationMs);
@@ -124,6 +126,12 @@ private:
     uint32_t _pendingStaleTimeoutMs = 0;
     bool _brightnessPolicyReady = false;
 
+    PresenceController _presence;
+    PresenceConfig _pendingPresencePolicy;
+    bool _presencePolicyReady = false;
+    bool _presenceBlanked = false;
+    uint64_t _presenceBlankedAt = 0;
+
     std::atomic<uint8_t> _targetBrightness;
 
     uint8_t _previousBrightness;
@@ -146,6 +154,7 @@ private:
         uint64_t nowMs
     );
 
+    bool resumePresenceBlanking(uint64_t nowMs);
     void resumeNormalAfterPause(uint64_t pausedMs);
     void selectSequenceEntry(size_t index, uint64_t nowMs);
     void startAvailableView(uint64_t nowMs);

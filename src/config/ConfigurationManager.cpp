@@ -150,6 +150,9 @@ bool ConfigurationManager::begin(
 
         if (migrated)
         {
+            // Earlier schemas had no active presence inactivity policy.
+            _config.sensors.presence.inactivityTimeoutMs =
+                ConfigurationDefaults::presenceInactivityTimeoutMs(profile);
             const auto saved = _configurationStorage->saveConfiguration(
                 _config, viewRegistry, result);
             if (saved == ConfigurationStorageResult::Success)

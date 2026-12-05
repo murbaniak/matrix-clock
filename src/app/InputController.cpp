@@ -49,12 +49,17 @@ void InputController::onEvent(const Event& event)
     if (event.id() != AppEvents::ButtonInput || !event.getPayload(button))
         return;
 
+    const bool startsGesture = button.action == ButtonAction::Pressed;
+    const bool activity = startsGesture || (_gestures.tracks(button.id) &&
+        (button.action == ButtonAction::LongPress || button.action == ButtonAction::Repeat));
+    const bool wokeDisplay = activity && _displayEngine.registerButtonActivity();
+
     const bool modalActive = _displayEngine.isModalViewActive();
     const bool settingsActive = _displayEngine.isModalViewActive(_settingsView);
     const bool consumePress = button.id == ButtonId::Set && _displayEngine.isOverlayActive();
     const uint64_t generation = (static_cast<uint64_t>(_displayEngine.modalGeneration()) << 32) |
                                 _settingsView.editorGeneration();
-    if (!_gestures.accepts(button, generation, consumePress))
+    if (!_gestures.accepts(button, generation, consumePress, startsGesture && wokeDisplay))
         return;
 
     switch (inputAction(button, modalActive, settingsActive))

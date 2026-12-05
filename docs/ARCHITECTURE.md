@@ -262,8 +262,22 @@ task still dispatches events and updates normal brightness. The existing pause
 accounting shifts visible-time and scrolling timestamps on resumption.
 
 Menus and overlays override the restriction while visible. They receive normal
-brightness and continue to suspend the underlying presentation. Button wake-up
-and gesture consumption follow in Step 30.3.
+brightness and continue to suspend the underlying presentation. The display
+task observes their combined visibility and restarts inactivity when the last
+override ends during fresh absence. A direct handoff between overrides keeps
+the display active.
+
+ButtonService still publishes debounced gestures with the same timing and
+cancels recognition if the initial press cannot be queued. InputController
+records routing per button at the first press. ACTIVE and DIMMED presses
+reset inactivity and retain normal actions. An OFF press resumes the display
+and suppresses its complete gesture, including repeats, long presses and
+short presses emitted on release. Another button can act after wake while the
+initiating button remains suppressed. The next press replaces that button's
+route, including after a dropped terminal event. The existing modal and editor
+context checks continue to apply.
+Recognised hold and repeat activity refreshes inactivity while absence
+reports continue renewing only sensor freshness.
 
 ## Shared view and overlay appearance
 

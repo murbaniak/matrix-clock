@@ -67,7 +67,22 @@ public:
 
     State state() const { return _state; }
     Reason reason() const { return _reason; }
-    State outputState(bool overrideActive) const { return overrideActive ? State::Active : _state; }
+    State outputState() const { return _interactionOverride ? State::Active : _state; }
+
+    void noteActivity(uint64_t now)
+    {
+        if (_known && !_present && now - _lastValidMs < _config.staleTimeoutMs)
+            _absentSinceMs = now;
+        update(now);
+    }
+
+    void setInteractionOverride(bool active, uint64_t now)
+    {
+        const bool ended = _interactionOverride && !active;
+        _interactionOverride = active;
+        if (ended)
+            noteActivity(now);
+    }
     uint8_t restrictBrightness(uint8_t normal, State output) const
     {
         if (output == State::Off)
@@ -90,4 +105,5 @@ private:
     bool _available = false;
     bool _known = false;
     bool _present = false;
+    bool _interactionOverride = false;
 };

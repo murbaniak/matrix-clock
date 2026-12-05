@@ -74,6 +74,7 @@ public:
     void applyAutomaticCorrection(uint8_t percent);
     void onEvent(const Event& event) override;
     void configurePresence(const PresenceConfig& config);
+    bool registerButtonActivity();
     void submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs);
     void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
                      uint32_t durationMs);
@@ -130,6 +131,7 @@ private:
     PresenceConfig _pendingPresencePolicy;
     bool _presencePolicyReady = false;
     bool _presenceBlanked = false;
+    bool _presenceResumed = false;
     uint64_t _presenceBlankedAt = 0;
 
     std::atomic<uint8_t> _targetBrightness;

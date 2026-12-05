@@ -125,7 +125,8 @@ are `enabled: true`, `retryIntervalMs: 5000`, `staleTimeoutMs: 3000` and
 The display policy fields are `inactivityTimeoutMs` (30000?1800000, default
 300000 in production and 30000 in Wokwi), `inactiveMode` (`dimmed` or `off`, default `dimmed`) and
 `dimBrightnessPercent` (5?100, default 10). After the inactivity timeout, the
-selected mode either scales normal brightness or blanks the display. Step 30.4
+selected mode either scales normal brightness or blanks the display. Button wake-up
+and menu or overlay overrides use this same timeout. Step 30.4
 covers user-facing configuration and persistence.
 
 Migration preserves the legacy `services.presence.enabled` value and other

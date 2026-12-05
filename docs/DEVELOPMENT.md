@@ -275,7 +275,8 @@ and `[POWER]` to compare unrestricted and restricted brightness.
    using content-aware duration.
 3. While inactive, open settings and show a brightness overlay in separate
    trials. Verify both use normal brightness and the inactivity restriction
-   returns when they end. Step 30.3 owns dedicated button wake-up behavior.
+   returns after a fresh inactivity period when the last overlay ends. If the
+   display is OFF, use a wake-only press before opening either overlay.
 4. While inactive, inject a sensor fault. A brief invalid report can hold the
    restriction while fresh. Unavailable or stale reports restore normal output.
    Recover with the presence switch absent and verify a new inactivity period.
@@ -298,6 +299,32 @@ Compare view cycling and manual selection, scrolling of oversized content,
 brightness feedback and settings editing. Check that settings take priority
 over the brightness overlay and that dismissing either resumes the underlying
 view. Verify DIMMED and OFF still follow the existing presence policy.
+
+### Button wake-up manual checks
+
+All 25 Step 30.3 manual Wokwi acceptance tests passed. The procedure below
+reproduces key wake-up and interaction override scenarios.
+
+Use Wokwi Basic with a fresh tab and a disposable filesystem. Keep the radar
+healthy and set the presence switch to absent.
+
+1. In DIMMED mode, wait for dimming and tap SELECT. Confirm normal brightness
+   returns and the view advances once. Repeat with PLUS or MINUS and check the
+   normal adjustment and overlay. Verify that continued absence waits for a
+   fresh full interval.
+2. Set `sensors.presence.inactiveMode` to `off` in the disposable profile and
+   let the matrix blank. Repeat the wake test separately with SELECT, PLUS,
+   MINUS, SET and AUX. Check wake on press and no actions from repeats, long
+   presses or release. Hold AUX to check that the wake gesture does not reboot.
+   A new independent gesture should act normally.
+3. Hold a wake-only PLUS or MINUS and press another button after wake. Check that
+   the held button stays suppressed and the other button works. Confirm the view
+   and scroll position resume when the display wakes.
+4. Open settings or a brightness overlay during absence. Keep settings open
+   across the inactivity deadline and exercise a brightness-to-settings
+   handoff. Confirm normal brightness throughout and a fresh inactivity period
+   after the last override ends. Inject a radar fault and verify fail-open
+   operation and a fresh interval when valid absence returns.
 
 ## Diagnostics
 

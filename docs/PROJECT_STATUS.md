@@ -262,6 +262,32 @@ Both Basic builds used `pio run -e esp32dev -e esp32dev_wokwi`. Wokwi Extended
 used `pio run -e esp32dev_wokwi` with `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`
 in a separate build directory. Basic firmware and LittleFS images are ready.
 
+### Step 30.3 button wake-up and interaction overrides
+
+Step 30.3 is complete. All 25 manual Wokwi acceptance tests passed.
+Final review used `main` at `0d68718` with the Step 30.3 changes applied.
+Activity resets the inactivity timer. DIMMED gestures restore normal
+brightness and act normally. An OFF press resumes presentation and reserves
+the whole initiating gesture for wake only. Settings and brightness feedback
+share one override and start a fresh absence timer when the last override ends.
+Schema 14 and both profile defaults remain unchanged.
+[Manual checks](DEVELOPMENT.md#button-wake-up-manual-checks)
+
+Focused host checks passed for the per-button wake route, missing press and
+terminal event recovery, overlapping gestures, activity timing across
+rollover, overlay handoff, fail-open recovery, existing menu routing and
+brightness feedback, and preserved presentation timing.
+
+| Firmware | Static RAM | App Flash | Change from Step 30.2.1 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,156 B (20.5%) | 1,236,490 B (62.9%) | 0 B / +304 B |
+| Wokwi Basic | 65,852 B (20.1%) | 1,218,438 B (62.0%) | 0 B / +336 B |
+| Wokwi Extended, compiled only | 53,384 B (16.3%) | 890,822 B (45.3%) | 0 B / +1,108 B |
+
+Basic builds used `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+
 ### Deferred to Step 32 physical hardware validation
 
 - Physical LD2410C UART communication, radar performance and electrical validation.

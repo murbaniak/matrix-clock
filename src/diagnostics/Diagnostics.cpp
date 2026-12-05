@@ -110,7 +110,8 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Presence sensor", assertionResult(PresenceSensorTest::parser() &&
                  PresenceSensorTest::monitor() && PresenceSensorTest::events()));
     reportResult(totals, "Display presence", assertionResult(PresenceControllerTest::policy() &&
-                 PresenceControllerTest::presentation() && PresenceControllerTest::defaults()));
+                 PresenceControllerTest::presentation() && PresenceControllerTest::defaults() &&
+                 PresenceControllerTest::gestures() && PresenceControllerTest::interactionTiming()));
     reportResult(totals, "Automatic brightness", assertionResult(AutomaticBrightnessTest::run()));
     reportResult(totals, "Button timing", assertionResult(ButtonTest::run()));
     reportResult(totals, "Brightness feedback", assertionResult(BrightnessFeedbackTest::run()));

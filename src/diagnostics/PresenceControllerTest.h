@@ -5,9 +5,106 @@
 #include "../config/ViewDurationConfig.h"
 #include "../graphics/HorizontalScroller.h"
 #include "../graphics/MatrixColor.h"
+#include "../app/InputGestures.h"
+#include "../services/ButtonState.h"
 
 namespace PresenceControllerTest
 {
+    inline bool gestures()
+    {
+        InputGestures gestures;
+        for (const auto id : {ButtonId::Select, ButtonId::Plus, ButtonId::Minus, ButtonId::Set, ButtonId::Aux})
+        {
+            if (gestures.tracks(id) || gestures.accepts({id, ButtonAction::LongPress}, 0, false) ||
+                gestures.accepts({id, ButtonAction::Pressed}, 0, false, true) ||
+                !gestures.tracks(id) || gestures.accepts({id, ButtonAction::Repeat}, 0, false) ||
+                gestures.accepts({id, ButtonAction::LongPress}, 1, false) ||
+                gestures.accepts({id, ButtonAction::ShortPress}, 1, false) ||
+                !gestures.accepts({id, ButtonAction::Pressed}, 1, false) ||
+                !gestures.accepts({id, ButtonAction::ShortPress}, 1, false))
+                return false;
+        }
+        // A second button is independent of the wake-only gesture. The next
+        // Pressed replaces the old route even if its terminating event was lost.
+        if (gestures.accepts({ButtonId::Plus, ButtonAction::Pressed}, 0, false, true) ||
+            !gestures.accepts({ButtonId::Aux, ButtonAction::Pressed}, 0, false) ||
+            !gestures.accepts({ButtonId::Aux, ButtonAction::LongPress}, 1, false) ||
+            gestures.accepts({ButtonId::Plus, ButtonAction::Repeat}, 1, false) ||
+            !gestures.accepts({ButtonId::Plus, ButtonAction::Pressed}, 1, false) ||
+            !gestures.accepts({ButtonId::Plus, ButtonAction::Repeat}, 1, false))
+            return false;
+
+        ButtonState producer;
+        ButtonAction action{};
+        producer.reset(false, 0);
+        producer.update(true, 10, false, action);
+        if (!producer.update(true, 40, false, action))
+            return false;
+        producer.cancelGesture(); // Pressed failed to enqueue.
+        return !producer.update(true, 3040, false, action) &&
+               !producer.update(false, 3050, false, action) &&
+               !producer.update(false, 3080, false, action);
+    }
+
+    inline bool interactionTiming()
+    {
+        using State = PresenceController::State;
+        PresenceController controller;
+        PresenceConfig config;
+        config.inactivityTimeoutMs = 30000;
+        config.staleTimeoutMs = 60000;
+        controller.configure(config);
+        constexpr uint64_t start = UINT64_MAX - 10000;
+        const auto absent = [&](uint64_t elapsed)
+        {
+            const auto now = start + elapsed;
+            controller.observe({now, false, false, true, true}, now);
+            controller.update(now);
+        };
+        absent(0);
+        controller.noteActivity(start + 10000);
+        absent(39999);
+        if (controller.outputState() != State::Active)
+            return false;
+        controller.update(start + 40000);
+        if (controller.outputState() != State::Dimmed)
+            return false;
+        controller.noteActivity(start + 40000);
+        if (controller.outputState() != State::Active)
+            return false;
+        config.inactiveMode = PresenceInactiveMode::Off;
+        controller.configure(config);
+        absent(70000);
+        if (controller.outputState() != State::Off)
+            return false;
+        controller.noteActivity(start + 70000);
+        controller.noteActivity(start + 75000); // Recognised repeat while held.
+        absent(104999);
+        if (controller.outputState() != State::Active)
+            return false;
+        controller.update(start + 105000);
+        if (controller.outputState() != State::Off)
+            return false;
+        controller.setInteractionOverride(true, start + 105000);
+        controller.setInteractionOverride(true, start + 105100); // Overlay hands off to settings.
+        if (controller.outputState() != State::Active ||
+            controller.restrictBrightness(64, controller.outputState()) != 64)
+            return false;
+        controller.setInteractionOverride(false, start + 106000);
+        absent(135999);
+        if (controller.outputState() != State::Active)
+            return false;
+        controller.update(start + 136000);
+        if (controller.outputState() != State::Off)
+            return false;
+        controller.observe({}, start + 136001);
+        controller.noteActivity(start + 136002);
+        if (controller.outputState() != State::Active)
+            return false;
+        absent(136003);
+        return controller.outputState() == State::Active;
+    }
+
     inline bool policy()
     {
         using State = PresenceController::State;
@@ -38,15 +135,14 @@ namespace PresenceControllerTest
         controller.configure(config);
         controller.update(start + 30000);
         if (controller.state() != State::Dimmed || controller.restrictBrightness(64, State::Dimmed) != 6 ||
-            controller.restrictBrightness(1, State::Dimmed) != 1 || controller.outputState(true) != State::Active)
+            controller.restrictBrightness(1, State::Dimmed) != 1)
             return false;
         config.inactiveMode = PresenceInactiveMode::Off;
         controller.configure(config);
         controller.observe({start + 20000, false, false, false, true}, start + 31000);
         controller.update(start + 31000);
         if (controller.state() != State::Off || controller.restrictBrightness(255, State::Off) != 0 ||
-            MatrixColor(255, 255, 255, 255).scaled(controller.restrictBrightness(255, State::Off)) != MatrixColors::Black ||
-            controller.restrictBrightness(64, controller.outputState(true)) != 64)
+            MatrixColor(255, 255, 255, 255).scaled(controller.restrictBrightness(255, State::Off)) != MatrixColors::Black)
             return false;
         controller.update(start + 60000);
         if (controller.state() != State::Active || controller.reason() != Reason::Stale)

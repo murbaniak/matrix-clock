@@ -602,6 +602,18 @@ bool DisplayEngine::resumePresenceBlanking(uint64_t nowMs)
     return true;
 }
 
+bool DisplayEngine::registerButtonActivity()
+{
+    if (!isDisplayTaskContext())
+        return false;
+    const auto nowMs = monotonicMs();
+    _presence.noteActivity(nowMs);
+    if (!resumePresenceBlanking(nowMs))
+        return false;
+    _presenceResumed = true;
+    return true;
+}
+
 void DisplayEngine::resumeNormalAfterPause(uint64_t pausedMs)
 {
     if (!pausedMs)
@@ -812,8 +824,9 @@ void DisplayEngine::run()
         if (_overlay.expired(nowMs))
             resumeNormalAfterPause(_overlay.dismiss(nowMs));
 
+        _presence.setInteractionOverride(isModalViewActive() || _overlay.active(), nowMs);
         _presence.update(nowMs);
-        const auto output = _presence.outputState(isModalViewActive() || _overlay.active());
+        const auto output = _presence.outputState();
         const auto restricted = _presence.restrictBrightness(currentBrightness, output);
         _driver.setBrightness(restricted);
         if (output == PresenceController::State::Off)
@@ -829,10 +842,11 @@ void DisplayEngine::run()
         }
         else
         {
-            if (resumePresenceBlanking(nowMs))
+            if (resumePresenceBlanking(nowMs) || _presenceResumed)
                 reconcileAvailability(nowMs);
             else
                 updateActiveView(nowMs);
+            _presenceResumed = false;
 
             if (_overlay.active())
                 _overlay.render(_graphics, nowMs);

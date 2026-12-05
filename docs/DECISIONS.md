@@ -172,3 +172,13 @@ Use one nested appearance shape in schema 14. Decode legacy flat appearance
 only during migration. Compose one typed appearance configuration and reuse
 the existing presentation renderer and colour codec. Views and overlays keep
 their individual lifecycle and sequencing responsibilities.
+
+
+## Step 30.3 button wake and interaction overrides
+
+Set a wake-only route for the initiating button when the display is blanked.
+Keep that route for the whole gesture and replace it on the next press.
+Route overlapping gestures independently so another button can act after wake.
+Use a single interaction override for settings and brightness feedback.
+Restart the inactivity period when their combined visibility ends during
+fresh absence.

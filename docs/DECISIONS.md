@@ -182,3 +182,13 @@ Route overlapping gestures independently so another button can act after wake.
 Use a single interaction override for settings and brightness feedback.
 Restart the inactivity period when their combined visibility ends during
 fresh absence.
+
+
+## Step 30.4 sensor configuration menus
+
+Expose user-level presence policy and acquisition enablement through the
+existing settings transaction flow. Keep advanced sensor and brightness tuning
+in JSON. Show ambient illuminance from retained events using the existing
+read-only menu presentation.
+Reuse the existing sensor recovery and automatic brightness fallback paths
+after confirmed enablement changes.

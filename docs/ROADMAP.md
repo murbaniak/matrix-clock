@@ -51,12 +51,14 @@
 - Step 30.3 completed presence-aware button wake-up and interaction overrides.
   All 25 manual Wokwi acceptance tests passed.
 
+- Step 30.4 completed physical sensor configuration and persistence. All 36 manual
+  Wokwi acceptance tests passed. Ambient light, automatic brightness and presence
+  detection functional implementation are complete.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 29 / 29.1 | Automatic brightness calculation and correction grid. Separate runtime validation remains open. |
-| 30.4 | Physical sensor settings menu, runtime configuration, persistence validation and finalisation |
 | 31 | MAX6675 indoor temperature integration. SHT31-D and BME280 remain possible future replacements. |
 | 32 | Physical hardware integration and validation |
 | 33 | Application services and comprehensive versioned REST API |

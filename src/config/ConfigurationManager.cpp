@@ -347,6 +347,16 @@ ConfigurationManager::replaceConfiguration(
             persisted.blinkColon = _savedSettings.blinkColon;
         if (persisted.use24HourFormat == active.use24HourFormat)
             persisted.use24HourFormat = _savedSettings.use24HourFormat;
+        if (persisted.presenceEnabled == active.presenceEnabled)
+            persisted.presenceEnabled = _savedSettings.presenceEnabled;
+        if (persisted.presenceInactivityTimeoutMs == active.presenceInactivityTimeoutMs)
+            persisted.presenceInactivityTimeoutMs = _savedSettings.presenceInactivityTimeoutMs;
+        if (persisted.presenceInactiveMode == active.presenceInactiveMode)
+            persisted.presenceInactiveMode = _savedSettings.presenceInactiveMode;
+        if (persisted.presenceDimBrightnessPercent == active.presenceDimBrightnessPercent)
+            persisted.presenceDimBrightnessPercent = _savedSettings.presenceDimBrightnessPercent;
+        if (persisted.ambientLightEnabled == active.ambientLightEnabled)
+            persisted.ambientLightEnabled = _savedSettings.ambientLightEnabled;
         const auto requested = persisted.viewModes;
         uint8_t deferAppends = 0;
         for (size_t i = 0; i < NormalViewCount; ++i)

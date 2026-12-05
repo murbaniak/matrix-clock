@@ -6,6 +6,10 @@ enum class PresenceInactiveMode : uint8_t { Dimmed, Off };
 
 struct PresenceConfig
 {
+    static constexpr uint32_t MinInactivityTimeoutMs = 30000;
+    static constexpr uint32_t MaxInactivityTimeoutMs = 1800000;
+    static constexpr uint8_t MinDimBrightnessPercent = 5;
+    static constexpr uint8_t MaxDimBrightnessPercent = 100;
     static constexpr uint32_t DefaultInactivityTimeoutMs = 300000;
     bool enabled = true;
     uint32_t retryIntervalMs = 5000;

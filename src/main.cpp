@@ -206,6 +206,7 @@ bool initializeEventInfrastructure()
 
     if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView) ||
         !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine) ||
+        !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, settingsView) ||
         !eventDispatcher.subscribe(AppEvents::PresenceChanged, displayEngine))
     {
         Serial.println("[APP] Sensor event subscription failed");
@@ -595,11 +596,15 @@ void setup()
 void loop()
 {
 #if DIAGNOSTICS_LEVEL == 0
+    const auto reconcileSensors = []
+    {
+        ambientLightService.configure(configurationManager.ambientLightConfig());
+        const auto presencePolicy = configurationManager.presenceConfig();
+        presenceSensorService.configure(presencePolicy);
+        displayEngine.configurePresence(presencePolicy);
+    };
+    reconcileSensors();
     const auto ambientPolicy = configurationManager.ambientLightConfig();
-    ambientLightService.configure(ambientPolicy);
-    const auto presencePolicy = configurationManager.presenceConfig();
-    presenceSensorService.configure(presencePolicy);
-    displayEngine.configurePresence(presencePolicy);
     const auto& brightnessPolicy = configurationManager.brightnessConfig();
     static auto submittedBrightness = brightnessPolicy;
     static auto submittedStaleTimeout = ambientPolicy.staleTimeoutMs;
@@ -652,6 +657,8 @@ void loop()
         if (!systemResult)
         {
             status = configurationManager.applySetting(request.change, requestTime, viewRegistry, &appendedView);
+            if (status == ConfigurationUpdateResult::Success)
+                reconcileSensors();
         }
         else
         {

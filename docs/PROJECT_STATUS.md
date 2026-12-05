@@ -112,7 +112,9 @@ capacities are unchanged. Runtime stack usage remains unmeasured.
 
 ### Step 29 automatic brightness
 
-Implemented on `main` from `febdf5a`, awaiting manual Wokwi acceptance.
+Automatic brightness implementation is complete. Initial implementation used
+`main` from `febdf5a`. Step 30.4 acceptance includes ambient disablement,
+fallback and recovery.
 The display task consumes retained ambient events. Automatic brightness uses
 asymmetric sample-time filtering, a logarithmic calibration curve, correction,
 limits and target hysteresis. Fresh invalid data holds the accepted target.
@@ -123,8 +125,7 @@ automatic policy during migration. Both deployable profiles are schema 12.
 
 Focused native host checks passed for mapping, filtering, recovery, hysteresis,
 configuration migration and round trips, and the existing brightness controls,
-deferred-save timing, overlay and power limiting behavior. Wokwi mode switching,
-the live sensor event path and persistence across reboot remain manual checks.
+deferred-save timing, overlay and power limiting behavior.
 [Manual validation](DEVELOPMENT.md#automatic-brightness-manual-checks)
 
 | Firmware | Static RAM | App Flash | Change from Step 28 (RAM / Flash) |
@@ -145,7 +146,7 @@ Persisted off-grid values such as 25% remain valid under schema 12. Short presse
 and repeats align them only on adjustment. The existing boundary guard keeps
 overlay feedback and leaves the deferred save deadline unchanged. Focused host
 checks passed for the grid, production input routing and save scheduling, range
-validation and schema 12 round trips. Manual Wokwi acceptance remains pending.
+validation and schema 12 round trips.
 
 | Firmware | Static RAM | App Flash | Flash change from Step 29 |
 | --- | ---: | ---: | ---: |
@@ -287,6 +288,39 @@ brightness feedback, and preserved presentation timing.
 Basic builds used `pio run -e esp32dev -e esp32dev_wokwi`.
 Wokwi Extended compiled with `pio run -e esp32dev_wokwi` and
 `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+
+### Step 30.4 sensor configuration menus and finalisation
+
+Step 30.4 is complete. All 36 manual Wokwi acceptance tests passed.
+Final review used `main` at `838ba1c` with the Step 30.4 changes applied.
+Sensors contains Presence and Ambient Light. Presence edits enablement,
+inactivity timeout, inactive mode and dim brightness. Conditional visibility
+does not discard values. Ambient Light edits enablement and displays raw lux
+or measurement status. Confirmed edits use existing runtime reconciliation and
+deferred persistence. Schema 14 and both profile defaults are unchanged.
+[Manual checks](DEVELOPMENT.md#sensor-configuration-manual-checks)
+
+Manual acceptance validated runtime sensor configuration and persistence
+through the physical menu. The ambient light, automatic brightness and
+presence detection functional implementation milestones are complete.
+
+Focused host checks passed for menu navigation, all five editors, cancellation,
+unchanged drafts, conditional visibility, hidden value retention, lux statuses
+and scroll continuity, sensor recovery policies, automatic fallback and
+interaction override timing. The isolated LittleFS fixture for deferred sensor
+writes and preservation through an intervening brightness save compiled in
+Extended.
+
+| Firmware | Static RAM | App Flash | Change from Step 30.3 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,220 B (20.5%) | 1,238,190 B (63.0%) | +64 B / +1,700 B |
+| Wokwi Basic | 65,916 B (20.1%) | 1,220,186 B (62.1%) | +64 B / +1,748 B |
+| Wokwi Extended, compiled only | 53,432 B (16.3%) | 898,338 B (45.7%) | +48 B / +7,516 B |
+
+Both Basic targets built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+Basic images are ready and build overrides are clear.
 
 ### Deferred to Step 32 physical hardware validation
 

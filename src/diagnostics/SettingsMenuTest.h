@@ -8,6 +8,9 @@
 #include "../views/ClockHour.h"
 #include "../graphics/Font5x7.h"
 #include "../views/SettingsView.h"
+#include "../views/AmbientLightText.h"
+#include "../app/SettingsMailbox.h"
+#include "../app/AppEvents.h"
 
 namespace SettingsMenuTest
 {
@@ -187,8 +190,128 @@ namespace SettingsMenuTest
         return sequence.findNextAvailableEntry(0, SequenceSelection::Automatic, index) && index == 0;
     }
 
+    inline bool sensors()
+    {
+        SettingsView settings;
+        SettingsMailbox mailbox;
+        ApplicationConfig config;
+        auto values = EditableSettings::from(config);
+        settings.configure({}, values, &mailbox);
+        settings.onEnter(0);
+        uint64_t now = 0;
+        const auto command = [&](MenuCommand action) { return settings.interact(action, ++now); };
+        const auto move = [&] { return command(MenuCommand::Next) == MenuResult::Changed; };
+        const auto enter = [&] { return command(MenuCommand::Enter) == MenuResult::Changed; };
+        const auto edit = [&](SettingProperty property, const SettingValue& expected)
+        {
+            if (!enter())
+                return false;
+            command(MenuCommand::Previous);
+            command(MenuCommand::Enter);
+            SettingsRequest request;
+            if (!mailbox.take(request) || request.change.property != property ||
+                request.change.original != values.get(property) || request.change.proposed != expected ||
+                !values.set(property, request.change.proposed))
+                return false;
+            settings.receive({request.id, ConfigurationUpdateResult::Success, values}, ++now);
+            return true;
+        };
+        if (!move() || !move() || !move() || !enter() || !enter())
+            return false;
+        // Cancel and confirm an unchanged draft without submitting.
+        SettingsRequest ignored;
+        if (!enter())
+            return false;
+        command(MenuCommand::Previous);
+        command(MenuCommand::Back);
+        if (mailbox.take(ignored) || !enter())
+            return false;
+        command(MenuCommand::Enter);
+        if (mailbox.take(ignored) || !edit(SettingProperty::PresenceEnabled, false) ||
+            move() || !edit(SettingProperty::PresenceEnabled, true) ||
+            !move() || !edit(SettingProperty::PresenceInactivityTimeout, uint32_t{330000}) ||
+            !move() || !move() || !edit(SettingProperty::PresenceDimBrightness, uint32_t{15}))
+            return false;
+
+        // A changed snapshot can hide the selected item. Reconcile to Enabled.
+        values.presenceEnabled = false;
+        settings.receive({0, ConfigurationUpdateResult::Success, values}, ++now);
+        if (move() || !edit(SettingProperty::PresenceEnabled, true) || !move() || !move() ||
+            !edit(SettingProperty::PresenceInactiveMode, ChoiceValue{1}) ||
+            !move() || !edit(SettingProperty::PresenceEnabled, false))
+            return false;
+        command(MenuCommand::Back);
+        if (!move() || !enter() || !edit(SettingProperty::AmbientLightEnabled, false) ||
+            !move() || !enter() || mailbox.take(ignored))
+            return false;
+        command(MenuCommand::Back);
+        if (!move() || !edit(SettingProperty::AmbientLightEnabled, true))
+            return false;
+        values.apply(config);
+        return !config.sensors.presence.enabled && config.sensors.presence.inactivityTimeoutMs == 330000 &&
+               config.sensors.presence.inactiveMode == PresenceInactiveMode::Off &&
+               config.sensors.presence.dimBrightnessPercent == 15 && config.sensors.ambientLight.enabled &&
+               config.display.brightness.mode == BrightnessMode::Automatic;
+    }
+
+    inline bool ambientText()
+    {
+        const auto formatted = [](AmbientLightMeasurement sample, bool enabled, uint64_t now, const char* expected)
+        {
+            char value[24]{};
+            formatAmbientLight(sample, enabled, 3000, now, value, sizeof(value));
+            return std::strcmp(value, expected) == 0;
+        };
+        return formatted({10, 0, true, true}, true, 3009, "0.0 LX") &&
+               formatted({10, 0, true, true}, true, 3010, "STALE") &&
+               formatted({10, 123.24f, true, true}, true, 11, "123.2 LX") &&
+               formatted({10, 0, true, true}, false, 10, "OFF") &&
+               formatted({}, true, 10, "UNAVAILABLE") &&
+               formatted({10, 0, false, true}, true, 11, "INVALID");
+    }
+
+    inline bool liveAmbient()
+    {
+        SettingsView settings;
+        settings.configure({});
+        settings.onEnter(0);
+        for (const auto action : {MenuCommand::Previous, MenuCommand::Previous, MenuCommand::Enter,
+                                  MenuCommand::Next, MenuCommand::Enter, MenuCommand::Next, MenuCommand::Enter})
+            if (settings.interact(action, 0) != MenuResult::Changed)
+                return false;
+
+        FrameBuffer actual;
+        FrameBuffer expected;
+        Font5x7 font;
+        Graphics graphics(actual);
+        Graphics reference(expected);
+        graphics.setFont(font);
+        reference.setFont(font);
+        const auto matches = [&](const char* text, int16_t x, uint64_t now)
+        {
+            graphics.clear(settings.backgroundColor());
+            settings.render(graphics, now);
+            reference.clear(MatrixColors::Black);
+            reference.drawText(x, 1, text, MatrixColors::Cyan);
+            for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
+                if (actual.data()[i] != expected.data()[i])
+                    return false;
+            return true;
+        };
+        settings.onEvent(AppEvents::createAmbientLightChanged({50, 0, true, true}));
+        if (!matches("Light Level: 0.0 LX", 0, 100))
+            return false;
+        settings.onEvent(AppEvents::createAmbientLightChanged({650, 0, true, true}));
+        if (!matches("Light Level: 0.0 LX", -2, 700))
+            return false;
+        settings.onEvent(AppEvents::createAmbientLightChanged({750, 120, true, true}));
+        return matches("Light Level: 120.0 LX", 0, 800) &&
+               matches("Light Level: STALE", 0, 3750);
+    }
+
     inline bool run()
     {
-        return navigation() && routing() && view() && productionBindings();
+        return navigation() && routing() && view() && productionBindings() && sensors() &&
+               ambientText() && liveAmbient();
     }
 }

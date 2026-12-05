@@ -1,12 +1,13 @@
 #include "MenuNavigation.h"
 
-bool MenuNavigation::selectable(const MenuItem& item)
+bool MenuNavigation::selectable(const MenuItem& item) const
 {
     return item.id && *item.id && item.label && *item.label &&
-           (!item.available || item.available());
+           (!item.available || item.available()) &&
+           (!item.visible || (_values && item.visible(*_values)));
 }
 
-size_t MenuNavigation::firstAvailable(const MenuDefinition& menu)
+size_t MenuNavigation::firstAvailable(const MenuDefinition& menu) const
 {
     if (menu.items)
     {
@@ -17,10 +18,20 @@ size_t MenuNavigation::firstAvailable(const MenuDefinition& menu)
     return menu.count;
 }
 
-void MenuNavigation::reset(const MenuDefinition& root)
+void MenuNavigation::reset(const MenuDefinition& root, const EditableSettings* values)
 {
+    _values = values;
     _depth = 1;
     _levels[0] = {&root, firstAvailable(root)};
+}
+
+void MenuNavigation::reconcile()
+{
+    if (_depth && !selected())
+    {
+        auto& level = _levels[_depth - 1];
+        level.selection = firstAvailable(*level.menu);
+    }
 }
 
 const MenuItem* MenuNavigation::selected() const
@@ -85,8 +96,6 @@ MenuResult MenuNavigation::back()
         return MenuResult::Exit;
 
     --_depth;
-    auto& parent = _levels[_depth - 1];
-    if (!selected())
-        parent.selection = firstAvailable(*parent.menu);
+    reconcile();
     return MenuResult::Changed;
 }

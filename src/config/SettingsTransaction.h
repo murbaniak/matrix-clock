@@ -8,7 +8,8 @@
 enum class SettingProperty : uint8_t
 {
     BrightnessMode, ManualViewTimeout, BlinkColon, TimeFormat,
-    ClockMode, DateMode, IndoorMode, OutdoorMode, ScrollingMode
+    ClockMode, DateMode, IndoorMode, OutdoorMode, ScrollingMode,
+    PresenceEnabled, PresenceInactivityTimeout, PresenceInactiveMode, PresenceDimBrightness, AmbientLightEnabled
 };
 
 enum class SystemOperation : uint8_t { None, Restart, FactoryReset };
@@ -29,6 +30,12 @@ struct EditableSettings
     bool blinkColon = true;
     bool use24HourFormat = true;
     ViewModes viewModes{};
+    bool presenceEnabled = true;
+    uint32_t presenceInactivityTimeoutMs = PresenceConfig::DefaultInactivityTimeoutMs;
+    PresenceInactiveMode presenceInactiveMode = PresenceInactiveMode::Dimmed;
+    uint8_t presenceDimBrightnessPercent = 10;
+    bool ambientLightEnabled = true;
+    uint32_t ambientLightStaleTimeoutMs = AmbientLightConfig{}.staleTimeoutMs;
 
     static EditableSettings from(const ApplicationConfig& config);
     SettingValue get(SettingProperty property) const;

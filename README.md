@@ -17,7 +17,7 @@ feedback overlay shows the same sun icon and the selected percentage in either m
 preceded ambient light measurement. Presence-driven inactivity is available in Step 30.2. [Roadmap](docs/ROADMAP.md)
 
 Step 27.1 is complete and manually validated in Wokwi. The physical settings menu
-covers Display, Views, Time and System. Open it with SELECT long press or SET short
+covers Display, Views, Time, Sensors and System. Open it with SELECT long press or SET short
 press when brightness feedback is clear. Schema 7 adds menu appearance and inactivity
 settings. Step 27.2 is complete and manually validated. It adds reusable draft editors,
 read-only information, and confirmed actions. Confirmed settings apply at runtime and save after five seconds of inactivity.

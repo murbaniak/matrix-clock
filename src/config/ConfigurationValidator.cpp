@@ -387,10 +387,12 @@ void ConfigurationValidator::validatePresence(
     validatePositive(config.retryIntervalMs, "sensors.presence.retryIntervalMs", result);
     validatePositive(config.staleTimeoutMs, "sensors.presence.staleTimeoutMs", result);
     validatePositive(config.failureThreshold, "sensors.presence.failureThreshold", result);
-    if (config.inactivityTimeoutMs < 30000 || config.inactivityTimeoutMs > 1800000)
+    if (config.inactivityTimeoutMs < PresenceConfig::MinInactivityTimeoutMs ||
+        config.inactivityTimeoutMs > PresenceConfig::MaxInactivityTimeoutMs)
         result.addError(ValidationErrorCode::ValueOutOfRange, "sensors.presence.inactivityTimeoutMs",
                         "Presence inactivity timeout must be 30000 to 1800000 ms");
-    if (config.dimBrightnessPercent < 5 || config.dimBrightnessPercent > 100)
+    if (config.dimBrightnessPercent < PresenceConfig::MinDimBrightnessPercent ||
+        config.dimBrightnessPercent > PresenceConfig::MaxDimBrightnessPercent)
         result.addError(ValidationErrorCode::ValueOutOfRange, "sensors.presence.dimBrightnessPercent",
                         "Presence dim brightness must be 5 to 100 percent");
     if (config.inactiveMode != PresenceInactiveMode::Dimmed && config.inactiveMode != PresenceInactiveMode::Off)

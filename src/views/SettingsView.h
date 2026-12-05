@@ -1,6 +1,8 @@
 #pragma once
 
 #include "View.h"
+#include "../events/EventListener.h"
+#include "../services/AmbientLightMeasurement.h"
 #include "../config/SettingsMenuConfig.h"
 #include "../menu/MenuNavigation.h"
 #include "../menu/ValueEditor.h"
@@ -9,12 +11,13 @@ class SettingsMailbox;
 
 enum class MenuCommand : uint8_t { Previous, Next, Enter, Back, HoldEnter };
 
-class SettingsView : public View
+class SettingsView : public View, public EventListener
 {
 public:
     const char* name() const override { return "Settings"; }
     void configure(const SettingsMenuConfig& config, EditableSettings values = {},
                    SettingsMailbox* mailbox = nullptr);
+    void onEvent(const Event& event) override;
     void onEnter(uint64_t nowMs) override;
     void setAddressProvider(uint32_t (*provider)()) { _localAddress = provider; }
     void onExit(uint64_t nowMs) override;
@@ -42,6 +45,7 @@ private:
     ValueEditor _editor;
     ActionConfirmation _confirmation;
     EditableSettings _values;
+    AmbientLightMeasurement _ambient;
     SettingsMailbox* _mailbox = nullptr;
     uint32_t (*_localAddress)() = nullptr;
     SystemOperation _pendingOperation = SystemOperation::None;

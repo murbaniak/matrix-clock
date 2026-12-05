@@ -326,6 +326,31 @@ healthy and set the presence switch to absent.
    after the last override ends. Inject a radar fault and verify fail-open
    operation and a fresh interval when valid absence returns.
 
+### Sensor configuration manual checks
+
+All 36 Step 30.4 manual acceptance tests passed, including runtime sensor
+configuration and persistence through the physical menu.
+
+Use Wokwi Basic in a fresh tab. Open Settings ? Sensors and verify Presence
+and Ambient Light are the only children.
+
+1. Open Presence. Check 30-second timeout steps, DIMMED/OFF and five-point dim
+   brightness steps. Cancel a draft and confirm an unchanged draft. Verify no
+   save is requested in either case.
+2. Disable Presence and confirm the other three items hide. Re-enable it and
+   check the saved values return. Switch to OFF and confirm Dim Brightness
+   hides, then switch back and check its value is preserved. Check the menu
+   stays at normal brightness during absence. Close it and verify a fresh
+   inactivity interval with the confirmed policy.
+3. Open Ambient Light ? Light Level. Set the potentiometer to zero and another
+   position and verify raw lux updates. Leave the knob steady and check the
+   text continues its scroll. Introduce a fault and confirm status replaces the
+   lux reading. Recover, disable the sensor and verify the screen remains
+   accessible and shows OFF. Re-enable and verify lux and automatic brightness
+   recover without a mode change.
+4. After the deferred save, reboot and verify confirmed sensor values persist.
+   Repeat with a cancelled edit to verify the prior value survives.
+
 ## Diagnostics
 
 | Level | Coverage |

@@ -11,6 +11,7 @@ enum class MenuItemType : uint8_t
 enum class MenuAction : uint8_t { None, Exit };
 enum class MenuResult : uint8_t { Unchanged, Changed, Unavailable, Exit };
 
+struct EditableSettings;
 struct MenuDefinition;
 struct EditorBinding;
 struct ConfirmationBinding;
@@ -26,6 +27,7 @@ struct MenuItem
     const EditorBinding* editor = nullptr;
     void (*information)(char*, size_t) = nullptr;
     const ConfirmationBinding* confirmation = nullptr;
+    bool (*visible)(const EditableSettings&) = nullptr;
 };
 
 struct MenuDefinition
@@ -39,7 +41,8 @@ class MenuNavigation
 public:
     static constexpr size_t MaxDepth = 4;
 
-    void reset(const MenuDefinition& root);
+    void reset(const MenuDefinition& root, const EditableSettings* values = nullptr);
+    void reconcile();
     const MenuItem* selected() const;
     MenuResult move(bool previous);
     MenuResult activate();
@@ -52,8 +55,9 @@ private:
         size_t selection = 0;
     };
 
-    static bool selectable(const MenuItem& item);
-    static size_t firstAvailable(const MenuDefinition& menu);
+    bool selectable(const MenuItem& item) const;
+    size_t firstAvailable(const MenuDefinition& menu) const;
+    const EditableSettings* _values = nullptr;
     Level _levels[MaxDepth]{};
     size_t _depth = 0;
 };

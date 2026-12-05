@@ -397,6 +397,33 @@ namespace
                               UpdateResult::ValidationFailed,
               "Configuration owner rejects disabling the last normal view");
 
+        const auto beforeSensors = manager->editableSettings();
+        const auto sensorRevision = manager->getRevision();
+        check(statistics,
+              manager->applySetting({SettingProperty::PresenceEnabled, true, true}, 20000, registry) ==
+                  UpdateResult::Success && manager->getRevision() == sensorRevision &&
+              !manager->settingsSaveReady(25000) &&
+              manager->applySetting({SettingProperty::PresenceEnabled, true, false}, 20000, registry) ==
+                  UpdateResult::Success &&
+              manager->applySetting({SettingProperty::AmbientLightEnabled, true, false}, 20000, registry) ==
+                  UpdateResult::Success &&
+              manager->applySetting({SettingProperty::PresenceEnabled, true, false}, 20000, registry) ==
+                  UpdateResult::RevisionConflict &&
+              !manager->presenceConfig().enabled && !manager->ambientLightConfig().enabled &&
+              !manager->settingsSaveReady(24999),
+              "Sensor menu patches apply immediately, reject conflicts and defer writes");
+        check(statistics,
+              manager->commitBrightness({80, 0}, registry) == UpdateResult::Success &&
+              storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) == ConfigurationStorageResult::Success &&
+              fixture.snapshot.sensors.presence.enabled && fixture.snapshot.sensors.ambientLight.enabled &&
+              manager->persistSettings(25000, registry, {}) == UpdateResult::Success &&
+              storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) == ConfigurationStorageResult::Success &&
+              !fixture.snapshot.sensors.presence.enabled && !fixture.snapshot.sensors.ambientLight.enabled &&
+              fixture.snapshot.sensors.presence.inactivityTimeoutMs == beforeSensors.presenceInactivityTimeoutMs &&
+              fixture.snapshot.sensors.presence.dimBrightnessPercent == beforeSensors.presenceDimBrightnessPercent &&
+              fixture.snapshot.display.brightness.mode == beforeSensors.brightnessMode,
+              "An intervening save preserves deferral, and sensor persistence preserves hidden values");
+
         if (!LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath))
         {
             check(statistics, false, "Block isolated reset staging");

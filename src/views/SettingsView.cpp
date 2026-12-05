@@ -4,7 +4,9 @@
 #include <cstring>
 #include <Arduino.h>
 #include "../app/SettingsMailbox.h"
+#include "../app/AppEvents.h"
 #include "../services/LocalAddress.h"
+#include "AmbientLightText.h"
 
 namespace
 {
@@ -41,6 +43,31 @@ namespace
         {SettingProperty::OutdoorMode, EditorType::Enumeration, ViewModeChoices, 3},
         {SettingProperty::ScrollingMode, EditorType::Enumeration, ViewModeChoices, 3}
     };
+    constexpr EditorBinding PresenceEnabledEditor{SettingProperty::PresenceEnabled, EditorType::Boolean};
+    constexpr EditorBinding PresenceTimeoutEditor{
+        SettingProperty::PresenceInactivityTimeout, EditorType::Numeric, nullptr, 0,
+        PresenceConfig::MinInactivityTimeoutMs, PresenceConfig::MaxInactivityTimeoutMs, 30000,
+        "", "ON", "OFF", timeoutSeconds
+    };
+    constexpr EditorChoice PresenceModeChoices[] = {
+        {{static_cast<uint8_t>(PresenceInactiveMode::Dimmed)}, "DIMMED"},
+        {{static_cast<uint8_t>(PresenceInactiveMode::Off)}, "OFF"}
+    };
+    constexpr EditorBinding PresenceModeEditor{
+        SettingProperty::PresenceInactiveMode, EditorType::Enumeration, PresenceModeChoices, 2
+    };
+    constexpr EditorBinding PresenceDimEditor{
+        SettingProperty::PresenceDimBrightness, EditorType::Numeric, nullptr, 0,
+        PresenceConfig::MinDimBrightnessPercent, PresenceConfig::MaxDimBrightnessPercent, 5, "%"
+    };
+    constexpr EditorBinding AmbientEnabledEditor{SettingProperty::AmbientLightEnabled, EditorType::Boolean};
+
+    bool presenceEnabled(const EditableSettings& values) { return values.presenceEnabled; }
+    bool presenceDimming(const EditableSettings& values)
+    {
+        return values.presenceEnabled && values.presenceInactiveMode == PresenceInactiveMode::Dimmed;
+    }
+
     constexpr ConfirmationBinding Restart{"RESTART", false, nullptr, SystemOperation::Restart};
     constexpr ConfirmationBinding Reset{"HOLD SET TO RESET", true, nullptr, SystemOperation::FactoryReset};
 
@@ -60,6 +87,19 @@ namespace
     constexpr MenuItem TimeItems[] = {
         {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor}
     };
+    constexpr MenuItem PresenceItems[] = {
+        {"presenceEnabled", "Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &PresenceEnabledEditor},
+        {"presenceTimeout", "Inactivity Timeout", Type::Numeric, nullptr, MenuAction::None,
+         nullptr, &PresenceTimeoutEditor, nullptr, nullptr, presenceEnabled},
+        {"presenceMode", "Inactive Mode", Type::Enumeration, nullptr, MenuAction::None,
+         nullptr, &PresenceModeEditor, nullptr, nullptr, presenceEnabled},
+        {"presenceDim", "Dim Brightness", Type::Numeric, nullptr, MenuAction::None,
+         nullptr, &PresenceDimEditor, nullptr, nullptr, presenceDimming}
+    };
+    constexpr MenuItem AmbientItems[] = {
+        {"ambientEnabled", "Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &AmbientEnabledEditor},
+        {"lightLevel", "Light Level", Type::Information}
+    };
     constexpr MenuItem SystemItems[] = {
         {"ipAddress", "IP Address", Type::Information},
         {"restart", "Restart", Type::ConfirmedAction, nullptr, MenuAction::None, nullptr, nullptr, nullptr, &Restart},
@@ -72,6 +112,11 @@ namespace
         return std::strcmp(item.id, "ipAddress") == 0;
     }
 
+    bool isLightLevelItem(const MenuItem& item)
+    {
+        return std::strcmp(item.id, "lightLevel") == 0;
+    }
+
     template<size_t N>
     constexpr MenuDefinition menu(const MenuItem (&items)[N])
     {
@@ -81,11 +126,19 @@ namespace
     constexpr auto Display = menu(DisplayItems);
     constexpr auto Views = menu(ViewItems);
     constexpr auto Time = menu(TimeItems);
+    constexpr auto Presence = menu(PresenceItems);
+    constexpr auto Ambient = menu(AmbientItems);
+    constexpr MenuItem SensorItems[] = {
+        {"presence", "Presence", Type::Submenu, &Presence},
+        {"ambientLight", "Ambient Light", Type::Submenu, &Ambient}
+    };
+    constexpr auto Sensors = menu(SensorItems);
     constexpr auto System = menu(SystemItems);
     constexpr MenuItem RootItems[] = {
         {"display", "Display", Type::Submenu, &Display},
         {"views", "Views", Type::Submenu, &Views},
         {"time", "Time", Type::Submenu, &Time},
+        {"sensors", "Sensors", Type::Submenu, &Sensors},
         {"system", "System", Type::Submenu, &System}
     };
     constexpr auto Root = menu(RootItems);
@@ -99,9 +152,15 @@ void SettingsView::configure(const SettingsMenuConfig& config, EditableSettings 
     _mailbox = mailbox;
 }
 
+void SettingsView::onEvent(const Event& event)
+{
+    if (event.id() == AppEvents::AmbientLightChanged)
+        event.getPayload(_ambient);
+}
+
 void SettingsView::onEnter(uint64_t nowMs)
 {
-    _navigation.reset(Root);
+    _navigation.reset(Root, &_values);
     _lastInteractionMs = nowMs;
     setMode(Mode::Navigate, nowMs);
 }
@@ -170,7 +229,7 @@ MenuResult SettingsView::navigate(MenuCommand command, uint64_t nowMs)
                 setMode(Mode::Edit, nowMs);
                 return MenuResult::Changed;
             }
-            if (item && item->type == Type::Information && (item->information || isIpItem(*item)))
+            if (item && item->type == Type::Information && (item->information || isIpItem(*item) || isLightLevelItem(*item)))
             {
                 setMode(Mode::Information, nowMs);
                 return MenuResult::Changed;
@@ -282,7 +341,13 @@ MenuResult SettingsView::interact(MenuCommand command, uint64_t nowMs, bool repe
 
 void SettingsView::receive(const SettingsResult& result, uint64_t nowMs)
 {
+    const auto* previousItem = _navigation.selected();
+    if (_values.ambientLightEnabled != result.values.ambientLightEnabled)
+        _ambient = {};
     _values = result.values;
+    _navigation.reconcile();
+    if (_navigation.selected() != previousItem)
+        setMode(Mode::Navigate, nowMs);
     if (_mode != Mode::Pending || result.id != _pendingRequest)
         return;
 
@@ -331,6 +396,9 @@ void SettingsView::render(Graphics& graphics, uint64_t nowMs)
         {
             if (isIpItem(*item))
                 formatLocalAddress(_localAddress ? _localAddress() : 0, value, sizeof(value));
+            else if (isLightLevelItem(*item))
+                formatAmbientLight(_ambient, _values.ambientLightEnabled, _values.ambientLightStaleTimeoutMs,
+                                   nowMs, value, sizeof(value));
             else if (item->information)
                 item->information(value, sizeof(value));
             std::snprintf(content, sizeof(content), "%s: %s", label, value);

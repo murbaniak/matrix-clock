@@ -287,3 +287,25 @@ Schema 14 groups the brightness overlay and settings menu under
 overlay defaults and value equality. The same appearance codec and validator
 serve all components. Settings, temporary overlays and normal views keep their
 existing priority and independent scrolling state.
+
+
+## Physical sensor settings
+
+The root menu places Sensors between Time and System. Sensors contains
+Presence and Ambient Light submenus. Visibility predicates read the latest
+authoritative settings snapshot on the display task. When a selected item
+becomes hidden, navigation selects the first available item. Hidden values
+remain in configuration.
+
+Sensor edits use the existing draft, confirmation, targeted transaction,
+conflict detection and deferred save flow. The owner task reconciles sensor
+and presence policy settings before returning an accepted edit. The menu
+remains an interaction override. Closing it during fresh absence starts a new
+inactivity interval under the current policy.
+
+The settings view subscribes to retained ambient samples. The Light Level
+screen formats raw lux or a status from the newest event and its age, without
+starting a read. Identical formatted text keeps the existing scroll position.
+Sensor disablement invalidates retained measurements. Presence restores active
+output and automatic brightness uses its configured fallback until fresh
+measurements recover.

@@ -106,8 +106,8 @@ high-resolution conversion. Retry must be positive, the stale timeout must
 exceed the sample interval, and the consecutive failure threshold is 1 to 255.
 Disable stops measurement reads and recovery attempts. Re-enable initializes
 the sensor and waits for a valid sample. The configuration owner relays changes
-to the sensor task. Step 30.4 will provide user-facing runtime sensor configuration
-and validate persistence end to end. The display consumes ambient samples in
+to the sensor task. Ambient Light in the physical settings menu can enable or
+disable acquisition. The display consumes ambient samples in
 automatic brightness mode.
 
 Versions 1 through 10 move the legacy `services.ambientLight` setting to
@@ -126,8 +126,8 @@ The display policy fields are `inactivityTimeoutMs` (30000?1800000, default
 300000 in production and 30000 in Wokwi), `inactiveMode` (`dimmed` or `off`, default `dimmed`) and
 `dimBrightnessPercent` (5?100, default 10). After the inactivity timeout, the
 selected mode either scales normal brightness or blanks the display. Button wake-up
-and menu or overlay overrides use this same timeout. Step 30.4
-covers user-facing configuration and persistence.
+and menu or overlay overrides use this same timeout. The physical Presence
+submenu edits the enable flag, timeout, inactive mode and dim brightness.
 
 Migration preserves the legacy `services.presence.enabled` value and other
 unrelated settings. The new policy defaults replace the unused legacy polling
@@ -369,6 +369,28 @@ Both reboot confirmations start at NO. PLUS selects YES and MINUS selects NO.
 SELECT cancels and short SET at NO dismisses the prompt. Restart requires short SET
 at YES. Factory Reset requires a fresh long SET at YES, and short SET leaves the
 confirmation open.
+
+The root order is **Display ? Views ? Time ? Sensors ? System**. Sensors
+contains two submenus.
+
+| Submenu | Item | Property or value |
+| --- | --- | --- |
+| Presence | Enabled | `sensors.presence.enabled`, ON/OFF |
+| Presence | Inactivity Timeout | `sensors.presence.inactivityTimeoutMs`, 30?1800 seconds in 30-second steps, stored in milliseconds |
+| Presence | Inactive Mode | `sensors.presence.inactiveMode`, DIMMED/OFF |
+| Presence | Dim Brightness | `sensors.presence.dimBrightnessPercent`, 5?100% in five-point steps |
+| Ambient Light | Enabled | `sensors.ambientLight.enabled`, ON/OFF |
+| Ambient Light | Light Level | Read-only fresh raw lux, or OFF, UNAVAILABLE, INVALID or STALE |
+
+Disabling Presence hides its three dependent items. Dim Brightness is shown
+only when Presence is enabled and mode is DIMMED. Hidden values are preserved.
+Light Level stays available while disabled and distinguishes valid zero lux
+from a missing reading. Confirmed edits apply at runtime and use the existing
+deferred save. Unchanged and cancelled edits leave persistence alone.
+Disabling either sensor stops acquisition and retries. Presence fails open to
+normal display output. Automatic brightness uses its configured fallback while
+ambient light is disabled, and resumes tracking on a fresh valid sample after
+re-enablement. The selected brightness mode is preserved.
 
 The System menu's Restart flushes pending confirmed settings and brightness before it
 reboots. A write failure leaves the changes pending for retry and shows SAVE FAILED.

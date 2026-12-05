@@ -1,0 +1,84 @@
+#pragma once
+
+#include "../config/PresenceConfig.h"
+#include "PresenceMeasurement.h"
+
+class PresenceMonitor
+{
+public:
+    static constexpr uint32_t ReportWindowMs = 500;
+
+    bool configure(const PresenceConfig& config, uint64_t now)
+    {
+        const bool reset = !_configured || _config.enabled != config.enabled;
+        _config = config;
+        if (reset)
+        {
+            _configured = true;
+            _started = false;
+            _retrying = false;
+            _failures = 0;
+            _lastWindow = now;
+            _sample = {};
+        }
+        return reset;
+    }
+
+    bool readyToStart(uint64_t now) const
+    {
+        return _config.enabled && !_started &&
+               (!_retrying || now - _lastWindow >= _config.retryIntervalMs);
+    }
+
+    void started(uint64_t now)
+    {
+        _started = true;
+        _lastWindow = now;
+        _failures = 0;
+    }
+
+    bool tick(uint64_t now)
+    {
+        if (!_started)
+            return false;
+
+        const bool wasValid = _sample.valid;
+        const bool wasAvailable = _sample.available;
+        if (now - _lastWindow >= ReportWindowMs)
+        {
+            _lastWindow = now;
+            _sample.valid = false;
+            if (++_failures >= _config.failureThreshold)
+            {
+                _sample.available = false;
+                _started = false;
+                _retrying = true;
+            }
+        }
+        if (_sample.valid && now - _sample.monotonicMs >= _config.staleTimeoutMs)
+            _sample.valid = false;
+        return wasValid != _sample.valid || wasAvailable != _sample.available;
+    }
+
+    bool observe(uint8_t targets, uint64_t now)
+    {
+        if (!_started || targets > 3)
+            return false;
+        _lastWindow = now;
+        _failures = 0;
+        _sample = {now, (targets & 1) != 0, (targets & 2) != 0, true, true};
+        return true;
+    }
+
+    bool running() const { return _started; }
+    const PresenceMeasurement& measurement() const { return _sample; }
+
+private:
+    PresenceConfig _config;
+    PresenceMeasurement _sample;
+    uint64_t _lastWindow = 0;
+    uint8_t _failures = 0;
+    bool _configured = false;
+    bool _started = false;
+    bool _retrying = false;
+};

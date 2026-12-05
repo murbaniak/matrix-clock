@@ -39,17 +39,23 @@
 - Step 29.2 unified the brightness overlay icon and layout in both modes.
   All four manual acceptance tests passed.
 
+- Step 30.1 completed LD2410C acquisition, Wokwi simulation and schema 13 migration.
+  All eight manual Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
 | 29 / 29.1 | Automatic brightness calculation and correction grid. Separate runtime validation remains open. |
-| 30 | Presence detection |
-| 30.1 | Indoor temperature with MAX6675. SHT31-D and BME280 are potential future replacements. |
-| 30.2 | Physical hardware validation, including BH1750 and outstanding Step 27.4 checks |
-| 31 | Application services and comprehensive versioned REST API, including user-facing runtime sensor configuration and end-to-end sensor settings persistence validation |
-| 32 | Lightweight embedded web interface using HTML, CSS and vanilla JavaScript |
-| 33 | Wi-Fi provisioning and recovery |
+| 30.2 | PresenceController and display integration |
+| 30.3 | Button wake-up and interaction overrides |
+| 30.4 | Physical sensor settings menu, runtime configuration, persistence validation and finalisation |
+| 31 | MAX6675 indoor temperature integration. SHT31-D and BME280 remain possible future replacements. |
+| 32 | Physical hardware integration and validation |
+| 33 | Application services and comprehensive versioned REST API |
+| 34 | Lightweight embedded web interface |
+| 35 | Wi-Fi provisioning and recovery |
+| 36 | Final integration and release readiness |
 
 Future client work includes a mobile application and home automation integration.
 
@@ -60,8 +66,10 @@ transactions. Factory reset remains a confirmed operation. See the
 Other backlog work includes an OpenWeather adapter, runtime location and provider
 selection, and Google Calendar integration. Physical commissioning remains open.
 
-## Step 30.2 physical hardware validation milestone
+## Step 32 physical hardware validation milestone
 
+Physical LD2410C UART communication, radar performance and electrical validation
+remain outstanding.
 Physical BH1750 operation, alternate-address verification, conversion timing,
 I²C timeout and electrical fault recovery remain outstanding. The following
 Step 27.4 checks also remain outstanding.

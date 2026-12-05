@@ -72,6 +72,7 @@ bool ConfigurationValidator::validate(
 
     validateServices(config.services, result);
     validateAmbientLight(config.sensors.ambientLight, result);
+    validatePresence(config.sensors.presence, result);
 
     validateDisplay(config.display, result);
 
@@ -256,7 +257,6 @@ void ConfigurationValidator::validateServices(
     validateDateTime(config.dateTime, result);
 
 
-    validatePresence(config.presence, result);
 
     const auto& weather = config.weather;
     if (weather.provider != WeatherProviderType::OpenMeteo)
@@ -384,22 +384,18 @@ void ConfigurationValidator::validatePresence(
     ValidationResult& result
 )
 {
-    validatePositive(
-        config.pollIntervalMs,
-        "services.presence.pollIntervalMs",
-        result
-    );
-
-    if (config.unavailableTimeoutMs <=
-        config.pollIntervalMs)
-    {
-        result.addError(
-            ValidationErrorCode::ConflictingValues,
-            "services.presence.unavailableTimeoutMs",
-            "Unavailability timeout must exceed "
-            "the polling interval"
-        );
-    }
+    validatePositive(config.retryIntervalMs, "sensors.presence.retryIntervalMs", result);
+    validatePositive(config.staleTimeoutMs, "sensors.presence.staleTimeoutMs", result);
+    validatePositive(config.failureThreshold, "sensors.presence.failureThreshold", result);
+    if (config.inactivityTimeoutMs < 30000 || config.inactivityTimeoutMs > 1800000)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "sensors.presence.inactivityTimeoutMs",
+                        "Presence inactivity timeout must be 30000 to 1800000 ms");
+    if (config.dimBrightnessPercent < 5 || config.dimBrightnessPercent > 100)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "sensors.presence.dimBrightnessPercent",
+                        "Presence dim brightness must be 5 to 100 percent");
+    if (config.inactiveMode != PresenceInactiveMode::Dimmed && config.inactiveMode != PresenceInactiveMode::Off)
+        result.addError(ValidationErrorCode::InvalidEnumValue, "sensors.presence.inactiveMode",
+                        "Expected dimmed or off");
 }
 
 void ConfigurationValidator::validateDisplayBrightness(
@@ -560,36 +556,6 @@ void ConfigurationValidator::validateBrightnessCurve(
                 "Brightness levels must be non-decreasing"
             );
         }
-    }
-}
-
-void ConfigurationValidator::validateDisplayPresence(
-    const DisplayPresenceConfig& config,
-    ValidationResult& result
-)
-{
-    if (config.dimming.brightnessPercent == 0 ||
-        config.dimming.brightnessPercent > 100)
-    {
-        result.addError(
-            ValidationErrorCode::ValueOutOfRange,
-            "display.presence.dimming.brightnessPercent",
-            "Dimming brightness must be "
-            "between 1 and 100 percent"
-        );
-    }
-
-    if (config.dimming.enabled &&
-        config.switchOff.enabled &&
-        config.switchOff.timeoutMs <=
-            config.dimming.timeoutMs)
-    {
-        result.addError(
-            ValidationErrorCode::ConflictingValues,
-            "display.presence.switchOff.timeoutMs",
-            "Switch-off timeout must exceed "
-            "dimming timeout"
-        );
     }
 }
 
@@ -915,10 +881,6 @@ void ConfigurationValidator::validateDisplay(
         result
     );
 
-    validateDisplayPresence(
-        config.presence,
-        result
-    );
 
     validateDisplaySequence(
         config.sequence,

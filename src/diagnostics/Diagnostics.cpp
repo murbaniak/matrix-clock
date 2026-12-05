@@ -62,6 +62,7 @@ void Diagnostics::reportBasic(
 #include "WeatherTest.h"
 #include "ButtonTest.h"
 #include "AmbientLightTest.h"
+#include "PresenceSensorTest.h"
 #include "AutomaticBrightnessTest.h"
 #include "BrightnessFeedbackTest.h"
 #include "SettingsMenuTest.h"
@@ -105,6 +106,8 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
 
     reportResult(totals, "Weather and location", runWeatherTests());
     reportResult(totals, "Ambient light", assertionResult(AmbientLightTest::monitor() && AmbientLightTest::events()));
+    reportResult(totals, "Presence sensor", assertionResult(PresenceSensorTest::parser() &&
+                 PresenceSensorTest::monitor() && PresenceSensorTest::events()));
     reportResult(totals, "Automatic brightness", assertionResult(AutomaticBrightnessTest::run()));
     reportResult(totals, "Button timing", assertionResult(ButtonTest::run()));
     reportResult(totals, "Brightness feedback", assertionResult(BrightnessFeedbackTest::run()));

@@ -11,7 +11,7 @@ The firmware targets the PlatformIO `esp32dev` board. The project target is a 30
 
 [diagram.json](../diagram.json) models the ESP32, RGB matrix, five buttons and ambient light controls. ButtonService enables the internal pull-ups and treats a grounded input as pressed.
 A button held during initialization is ignored until released. Radar-driven behavior
-remains future work. Step 30.1 retains MAX6675 as the planned indoor temperature
+remains future work. Step 31 retains MAX6675 as the planned indoor temperature
 interface. SHT31-D and BME280 are potential future replacements.
 
 The design target is a regulated 5 V, 10 A supply with a proposed 74AHCT125 level shifter. Firmware limits estimated matrix current to 8 A using 20 mA per active color channel at full scale and 1 mA idle per pixel. These are model inputs. Confirm actual current, supply and ground distribution, voltage drop, signal integrity, matrix orientation and all peripheral wiring during commissioning. The simulator power connections describe the virtual circuit.
@@ -40,7 +40,7 @@ The Wokwi-only potentiometer and fault switch use GPIO34 and GPIO35, named
 `D34` and `D35` on the DevKit v1 diagram. Those
 controls are separate from the production I2C wiring. Physical probing,
 alternate-address operation and electrical fault recovery still need hardware
-validation in Step 30.2.
+validation in Step 32.
 
 ## Flash layout
 
@@ -57,3 +57,16 @@ partition label. The physical migration requires a new partition table and files
 | `app1` | `0x1F0000` | 1,920 KiB |
 | LittleFS (`spiffs`) | `0x3D0000` | 128 KiB |
 | Core dump | `0x3F0000` | 64 KiB |
+
+
+## Presence sensor wiring
+
+On production, cross LD2410C TX to ESP32 UART2 RX (GPIO16) and radar RX to
+ESP32 UART2 TX (GPIO17), with common ground. The module uses a 5 V supply and
+3.3 V UART signalling. The firmware listens at 256000 baud, 8N1. GPIO25 is
+reserved for the radar OUT signal. Step 32 covers physical UART communication,
+radar performance and electrical validation, including supply and signal levels.
+
+Wokwi uses the upper presence switch on `D18` and the lower radar fault switch
+on `D19`. Both switches connect left to ground and right to 3.3 V. The default
+positions are right for presence and left for a healthy sensor.

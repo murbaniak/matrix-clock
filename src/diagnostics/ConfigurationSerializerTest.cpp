@@ -459,10 +459,14 @@ namespace
 
         // Presence service
 
-        config.services.presence.enabled = false;
-        config.services.presence.pollIntervalMs = 200;
-        config.services.presence.sensorAbsenceTimeoutSeconds = 10;
-        config.services.presence.unavailableTimeoutMs = 5000;
+        auto& presence = config.sensors.presence;
+        presence.enabled = false;
+        presence.retryIntervalMs = 2000;
+        presence.staleTimeoutMs = 5000;
+        presence.failureThreshold = 4;
+        presence.inactiveMode = PresenceInactiveMode::Off;
+        presence.inactivityTimeoutMs = 180000;
+        presence.dimBrightnessPercent = 30;
 
         // Display brightness
 
@@ -485,19 +489,6 @@ namespace
         brightness.curve[1] = {12.5f, 20};
         brightness.curve[2] = {125.25f, 80};
         brightness.curve[3] = {1500.0f, 100};
-
-        // Display presence policy
-
-        auto& presence = config.display.presence;
-
-        presence.enabled = false;
-
-        presence.dimming.enabled = false;
-        presence.dimming.timeoutMs = 45000;
-        presence.dimming.brightnessPercent = 30;
-
-        presence.switchOff.enabled = true;
-        presence.switchOff.timeoutMs = 180000;
 
         // Display sequence, including repeated view IDs.
 
@@ -617,8 +608,8 @@ namespace
         config.services.dateTime.syncIntervalMs =
             std::numeric_limits<uint32_t>::max();
 
-        config.services.presence.sensorAbsenceTimeoutSeconds =
-            std::numeric_limits<uint16_t>::max();
+        config.sensors.presence.retryIntervalMs =
+            std::numeric_limits<uint32_t>::max();
 
         auto& brightness = config.display.brightness;
 
@@ -1119,23 +1110,23 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 12 round-trips manual timeout and manual-only entry");
+              "Schema 13 round-trips manual timeout and manual-only entry");
         check(statistics, fixture.restored.display.views.date.mode == ViewMode::Off,
-              "Schema 12 preserves disabled view availability");
+              "Schema 13 preserves disabled view availability");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 12 round-trips foreground and background appearance");
+              "Schema 13 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 12 round-trips presentation");
+              "Schema 13 round-trips presentation");
         check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
               fixture.restored.display.brightnessOverlay.durationMs == 4500,
-              "Schema 12 round-trips brightness settings and overlay");
+              "Schema 13 round-trips brightness settings and overlay");
         check(statistics, fixture.restored.display.settingsMenu.inactivityTimeoutMs == 12345 &&
               fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Green,
-              "Schema 12 round-trips menu appearance and timeout");
+              "Schema 13 round-trips menu appearance and timeout");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1145,23 +1136,34 @@ namespace
         }
 
         check(statistics, fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Yellow,
-              "Schema 12 round-trips the editing color");
+              "Schema 13 round-trips the editing color");
         legacy["display"]["settingsMenu"].remove("editingForegroundColor");
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && !migrated &&
               fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColor(255, 191, 0, 0),
-              "Schema 12 defaults the optional editing color");
+              "Schema 13 defaults the optional editing color");
 
         check(statistics, fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Content &&
               fixture.restored.display.views.date.duration.minimumDurationMs == 25 &&
               fixture.restored.display.views.date.duration.maximumDurationMs == 65000,
-              "Schema 12 round-trips per-view timing");
+              "Schema 13 round-trips per-view timing");
 
         fixture.restored.display.views.date.duration.maximumDurationMs = 24;
         check(statistics, !ConfigurationValidator::validate(fixture.restored, registry, fixture.validation) &&
               containsValidationError(fixture.validation, ValidationErrorCode::ValueOutOfRange,
                        "display.views.date.maximumDurationMs"),
               "Reject a duration maximum shorter than its minimum");
+
+        legacy["schemaVersion"] = 12;
+        useLegacyPresence(legacy, false);
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
+              !fixture.restored.sensors.presence.enabled &&
+              fixture.restored.sensors.presence.retryIntervalMs == 5000 &&
+              fixture.restored.sensors.presence.inactiveMode == PresenceInactiveMode::Dimmed &&
+              fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
+              fixture.restored.display.manualViewTimeoutMs == 7400,
+              "Schema 12 preserves enablement and unrelated settings while moving presence to sensors");
 
         legacy["schemaVersion"] = 11;
         useLegacyBrightness(legacy);
@@ -2328,8 +2330,8 @@ namespace
 
         check(
             statistics,
-            !config.services.presence.enabled &&
-            config.services.presence.sensorAbsenceTimeoutSeconds == 10,
+            !config.sensors.presence.enabled && config.sensors.presence.retryIntervalMs == 2000 &&
+            config.sensors.presence.staleTimeoutMs == 5000 && config.sensors.presence.failureThreshold == 4,
             "Presence sensor settings restored"
         );
 
@@ -2355,8 +2357,8 @@ namespace
 
         check(
             statistics,
-            !config.display.presence.enabled &&
-            config.display.presence.switchOff.timeoutMs == 180000,
+            config.sensors.presence.inactiveMode == PresenceInactiveMode::Off &&
+            config.sensors.presence.inactivityTimeoutMs == 180000 && config.sensors.presence.dimBrightnessPercent == 30,
             "Display presence settings restored"
         );
 

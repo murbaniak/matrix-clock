@@ -223,3 +223,22 @@ recovery sample reseeds the filter. The display task checks freshness even witho
 events. Authoritative automatic policy updates reach the display through a copied
 latest-value handoff. Existing input and settings paths own manual level, mode and
 correction changes.
+
+
+## Presence acquisition
+
+PresenceSensorService runs on core 0 at priority 1 with a 4,096-byte stack.
+Production drains up to 320 bytes per poll from Arduino's UART2 and parses
+Hi-Link basic and engineering reports with the in-tree read-only
+`Ld2410Parser`. There is no added library dependency. Wokwi produces reports
+every 100 ms while healthy. Both
+paths share the acquisition monitor, config handoff and event publishing. Each
+healthy report refreshes the monotonic timestamp. A 500 ms report gap invalidates
+the sample. Consecutive missed report windows mark it unavailable and schedule
+a retry. The configured stale timeout independently invalidates an aged sample.
+Disabling stops acquisition and retries and publishes invalid, unavailable state.
+
+`PresenceChanged` carries moving and stationary flags, validity, availability
+and the last valid timestamp. The queue replaces pending samples and the
+dispatcher retains the latest. A valid absent report has both target flags
+clear. Step 30.1 has no presence consumer controlling the display.

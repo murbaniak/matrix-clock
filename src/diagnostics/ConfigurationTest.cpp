@@ -375,15 +375,14 @@ void testServiceConfigurationValidation(ApplicationConfig& config, ValidationRes
 
     reset();
 
-    config.services.presence.unavailableTimeoutMs =
-        config.services.presence.pollIntervalMs;
+    config.sensors.presence.staleTimeoutMs = 0;
 
     expect(
         "Invalid presence timeout",
         !ConfigurationValidator::validate(config, result) &&
         hasError(
-            "services.presence.unavailableTimeoutMs",
-            ValidationErrorCode::ConflictingValues
+            "sensors.presence.staleTimeoutMs",
+            ValidationErrorCode::ValueOutOfRange
         )
     );
 
@@ -472,7 +471,7 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
     };
 
     auto& brightness = config.display.brightness;
-    auto& presence = config.display.presence;
+    auto& presence = config.sensors.presence;
 
     // Test 1: Factory defaults.
 
@@ -711,88 +710,34 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
 
     expect("Curve clamping permitted", valid());
 
-    // Test 18: Zero dimming percentage.
-
+    for (const uint8_t percent : {4, 5, 100, 101})
+    {
+        reset();
+        presence.dimBrightnessPercent = percent;
+        expect("Presence dim range", percent == 5 || percent == 100 ? valid() :
+            invalid("sensors.presence.dimBrightnessPercent", ValidationErrorCode::ValueOutOfRange));
+    }
+    for (const uint32_t timeout : {29999, 30000, 1800000, 1800001})
+    {
+        reset();
+        presence.inactivityTimeoutMs = timeout;
+        expect("Presence inactivity range", timeout == 30000 || timeout == 1800000 ? valid() :
+            invalid("sensors.presence.inactivityTimeoutMs", ValidationErrorCode::ValueOutOfRange));
+    }
     reset();
-
-    presence.dimming.brightnessPercent = 0;
-
-    expect(
-        "Zero dimming percentage",
-        invalid(
-            "display.presence.dimming.brightnessPercent",
-            ValidationErrorCode::ValueOutOfRange
-        )
-    );
-
-    // Test 19: Excessive dimming percentage.
-
+    presence.inactiveMode = PresenceInactiveMode::Off;
+    expect("Off presence mode", valid());
+    presence.inactiveMode = static_cast<PresenceInactiveMode>(2);
+    expect("Unknown presence mode",
+           invalid("sensors.presence.inactiveMode", ValidationErrorCode::InvalidEnumValue));
     reset();
-
-    presence.dimming.brightnessPercent = 101;
-
-    expect(
-        "Excessive dimming percentage",
-        invalid(
-            "display.presence.dimming.brightnessPercent",
-            ValidationErrorCode::ValueOutOfRange
-        )
-    );
-
-    // Test 20: Equal absence timeouts.
-
+    presence.failureThreshold = 0;
+    expect("Positive presence failure threshold",
+           invalid("sensors.presence.failureThreshold", ValidationErrorCode::ValueOutOfRange));
     reset();
-
-    presence.switchOff.timeoutMs =
-        presence.dimming.timeoutMs;
-
-    expect(
-        "Equal absence timeouts",
-        invalid(
-            "display.presence.switchOff.timeoutMs",
-            ValidationErrorCode::ConflictingValues
-        )
-    );
-
-    // Test 21: Switch-off before dimming.
-
-    reset();
-
-    presence.switchOff.timeoutMs = 1000;
-
-    expect(
-        "Switch-off before dimming",
-        invalid(
-            "display.presence.switchOff.timeoutMs",
-            ValidationErrorCode::ConflictingValues
-        )
-    );
-
-    // Test 22: Immediate dimming.
-
-    reset();
-
-    presence.dimming.timeoutMs = 0;
-
-    expect("Immediate dimming", valid());
-
-    // Test 23: Immediate switch-off without dimming.
-
-    reset();
-
-    presence.dimming.enabled = false;
-    presence.switchOff.timeoutMs = 0;
-
-    expect("Immediate switch-off", valid());
-
-    // Test 24: Both presence actions disabled.
-
-    reset();
-
-    presence.dimming.enabled = false;
-    presence.switchOff.enabled = false;
-
-    expect("Both presence actions disabled", valid());
+    presence.retryIntervalMs = 0;
+    expect("Positive presence retry interval",
+           invalid("sensors.presence.retryIntervalMs", ValidationErrorCode::ValueOutOfRange));
 
     // Test 25: Restore configuration.
 
@@ -1669,8 +1614,8 @@ void testCrossConfigurationValidation(
 
     reset();
 
-    config.services.presence.enabled = false;
-    config.display.presence.enabled = true;
+    config.sensors.presence.enabled = false;
+    config.sensors.presence.inactiveMode = PresenceInactiveMode::Off;
 
     expect(
         "Presence management without sensor",
@@ -1681,8 +1626,8 @@ void testCrossConfigurationValidation(
 
     reset();
 
-    config.services.presence.enabled = true;
-    config.display.presence.enabled = false;
+    config.sensors.presence.enabled = true;
+    config.sensors.presence.inactiveMode = PresenceInactiveMode::Dimmed;
 
     expect(
         "Presence sensor without management",

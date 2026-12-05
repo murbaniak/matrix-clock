@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 12,
+  "schemaVersion": 13,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -36,12 +36,6 @@
         "time.google.com"
       ],
       "syncIntervalMs": 3600000
-    },
-    "presence": {
-      "enabled": true,
-      "pollIntervalMs": 100,
-      "sensorAbsenceTimeoutSeconds": 5,
-      "unavailableTimeoutMs": 3000
     }
   },
   "sensors": {
@@ -51,6 +45,15 @@
       "retryIntervalMs": 5000,
       "staleTimeoutMs": 3000,
       "failureThreshold": 3
+    },
+    "presence": {
+      "enabled": true,
+      "retryIntervalMs": 5000,
+      "staleTimeoutMs": 3000,
+      "failureThreshold": 3,
+      "inactivityTimeoutMs": 300000,
+      "inactiveMode": "dimmed",
+      "dimBrightnessPercent": 10
     }
   },
   "display": {
@@ -113,18 +116,6 @@
         "scrollStartDelayMs": 500,
         "scrollEndDelayMs": 500,
         "scrollGapPixels": 5
-      }
-    },
-    "presence": {
-      "enabled": true,
-      "dimming": {
-        "enabled": true,
-        "timeoutMs": 60000,
-        "brightnessPercent": 25
-      },
-      "switchOff": {
-        "enabled": true,
-        "timeoutMs": 300000
       }
     },
     "sequence": [

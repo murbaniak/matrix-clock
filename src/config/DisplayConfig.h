@@ -1,7 +1,6 @@
 #pragma once
 
 #include "BrightnessConfig.h"
-#include "DisplayPresenceConfig.h"
 #include "DisplaySequenceConfig.h"
 #include "ViewsConfig.h"
 #include "BrightnessOverlayConfig.h"
@@ -16,7 +15,6 @@ struct DisplayConfig
     BrightnessOverlayConfig brightnessOverlay;
     SettingsMenuConfig settingsMenu;
 
-    DisplayPresenceConfig presence;
 
     DisplaySequenceConfig sequence;
 

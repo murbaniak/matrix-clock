@@ -82,10 +82,7 @@ private:
         ValidationResult& result
     );
 
-    static void validateDisplayPresence(
-        const DisplayPresenceConfig& config,
-        ValidationResult& result
-    );    
+
 
     static void validateDisplaySequence(
         const DisplaySequenceConfig& config,

@@ -23,8 +23,29 @@ inline void useLegacyBrightness(JsonDocument& doc)
     }
 }
 
+inline void useLegacyPresence(JsonDocument& doc, bool enabled = true)
+{
+    doc["sensors"].as<JsonObject>().remove("presence");
+    auto service = doc["services"]["presence"].to<JsonObject>();
+    service["enabled"] = enabled;
+    service["pollIntervalMs"] = 100;
+    service["sensorAbsenceTimeoutSeconds"] = 5;
+    service["unavailableTimeoutMs"] = 3000;
+    auto display = doc["display"]["presence"].to<JsonObject>();
+    display["enabled"] = true;
+    auto dimming = display["dimming"].to<JsonObject>();
+    dimming["enabled"] = true;
+    dimming["timeoutMs"] = 60000;
+    dimming["brightnessPercent"] = 25;
+    auto off = display["switchOff"].to<JsonObject>();
+    off["enabled"] = true;
+    off["timeoutMs"] = 300000;
+}
+
 inline void useLegacyAmbientLight(JsonDocument& doc, bool enabled = true, uint32_t pollMs = 500)
 {
+    if (doc["services"]["presence"].isUnbound())
+        useLegacyPresence(doc);
     useLegacyBrightness(doc);
     doc.remove("sensors");
     auto ambient = doc["services"]["ambientLight"].to<JsonObject>();

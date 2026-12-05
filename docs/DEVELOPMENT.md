@@ -237,6 +237,24 @@ Manual output should remain fixed. Switch to AUTO to reuse the fresh filter.
 After five seconds without editing, use the temporary AUX reboot to check that
 manual brightness and correction persist independently.
 
+### Presence sensor manual checks
+
+Open a fresh Wokwi Basic tab. Confirm normal clock startup and watch
+`[PRESENCE]`. The upper switch starts right (present); the lower fault switch
+starts left (healthy). Move the upper switch left and confirm valid absence.
+Leave it in either healthy position through consecutive five-second serial
+reports and verify that timestamps advance while the state stays stable.
+
+Move the lower switch right. Check that valid readings stop, then availability
+drops after three missed report windows (about 1.5 seconds by default). Toggle the
+upper switch while faulted and confirm neither position creates a valid report.
+Move the lower switch left and allow the next retry (every five seconds by
+default) to recover the currently selected presence state. Confirm that
+buttons, clock, cycling and existing brightness behavior continue throughout.
+Presence-driven display changes follow in Step 30.2. Runtime settings and
+persistence acceptance follow in Step 30.4. Physical UART communication, radar
+performance and electrical validation follow in Step 32.
+
 ## Diagnostics
 
 | Level | Coverage |

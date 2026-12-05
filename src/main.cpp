@@ -29,6 +29,7 @@
 
 #include "config/ConfigurationManager.h"
 #include "services/AmbientLightService.h"
+#include "services/PresenceSensorService.h"
 #include "config/ConfigurationStorage.h"
 #include "config/CredentialStorage.h"
 #include "config/WiFiCredentials.h"
@@ -136,6 +137,7 @@ OutdoorTemperatureView outdoorTemperatureView;
 ScrollingTextView scrollingTextView;
 SettingsView settingsView;
 AmbientLightService ambientLightService(eventQueue);
+PresenceSensorService presenceSensorService(eventQueue);
 SettingsMailbox settingsMailbox;
 BrightnessChanges brightnessChanges;
 InputController inputController(displayEngine, settingsView, brightnessChanges);
@@ -463,6 +465,8 @@ bool initializeApplicationConfiguration()
 
     if (!ambientLightService.begin(config->sensors.ambientLight))
         Serial.println("[APP] AmbientLightService could not start");
+    if (!presenceSensorService.begin(config->sensors.presence))
+        Serial.println("[APP] PresenceSensorService could not start");
 
     if (!weatherService.begin(config->services.weather, configurationManager.locationResolutionRequest()))
         Serial.println("[APP] WeatherService could not start");
@@ -591,6 +595,7 @@ void loop()
 #if DIAGNOSTICS_LEVEL == 0
     const auto ambientPolicy = configurationManager.ambientLightConfig();
     ambientLightService.configure(ambientPolicy);
+    presenceSensorService.configure(configurationManager.presenceConfig());
     const auto& brightnessPolicy = configurationManager.brightnessConfig();
     static auto submittedBrightness = brightnessPolicy;
     static auto submittedStaleTimeout = ambientPolicy.staleTimeoutMs;

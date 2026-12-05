@@ -6,7 +6,7 @@
 namespace ConfigurationLimits
 {
     // Configuration schema
-    constexpr uint16_t SchemaVersion = 12;
+    constexpr uint16_t SchemaVersion = 13;
     constexpr uint32_t MaxBrightnessFilterTimeMs = 60000;
     constexpr size_t MaxPostalCodeLength = 16;
     constexpr size_t MaxLocationNameLength = 63;

@@ -4,6 +4,7 @@
 #include "../services/ButtonEvent.h"
 #include "../services/WeatherData.h"
 #include "../services/AmbientLightMeasurement.h"
+#include "../services/PresenceMeasurement.h"
 #include "../config/SettingsTransaction.h"
 
 namespace AppEvents
@@ -60,6 +61,12 @@ namespace AppEvents
     }
 
     constexpr EventId SettingsUpdated = 6;
+
+    constexpr EventId PresenceChanged = 8;
+    inline Event createPresenceChanged(const PresenceMeasurement& sample)
+    {
+        return Event::create(PresenceChanged, DateTimePolicy, sample);
+    }
 
     inline Event createSettingsUpdated(const SettingsResult& result)
     {

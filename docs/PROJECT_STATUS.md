@@ -96,7 +96,7 @@ passed, including stable stationary measurements, the full 0 to 1000 lux range,
 sensor failure and automatic recovery. Compile-time checks also passed for the
 12-bit ADC conversion endpoints and intermediate values.
 
-Step 31 owns user-facing runtime sensor configuration and end-to-end persistence
+Step 30.4 owns user-facing runtime sensor configuration and end-to-end persistence
 validation. Disabling the sensor stops firmware reads and retries. Powering down
 the physical BH1750 on disable remains minor technical debt.
 
@@ -176,7 +176,36 @@ Both Basic targets built with `pio run -e esp32dev -e esp32dev_wokwi`.
 Wokwi Extended compiled using `pio run -e esp32dev_wokwi` with
 `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
 
-### Deferred to Step 30.2 physical hardware validation
+### Step 30.1 LD2410C presence acquisition
+
+Step 30.1 is complete. Final review used `main` at `f60a768` with the
+Step 30.1 changes applied. Production accepts basic and engineering
+UART reports. Wokwi uses two switches to exercise the same monitor, event
+publication and retry path. Schema 13 adds `sensors.presence` and migrates
+the previous acquisition enablement. Display policy stays inactive until
+Step 30.2. Step 30.4 owns user-facing runtime configuration and persistence.
+
+Focused host tests passed for parser framing, absence and both target types,
+freshness and rollover, retry, disable and re-enable, retained event replacement,
+and configuration validation, migration and exact round trips.
+
+All eight manual Wokwi acceptance tests passed.
+[Manual checks](DEVELOPMENT.md#presence-sensor-manual-checks)
+
+| Firmware | Static RAM | App Flash | Change from `f60a768` (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,052 B (20.5%) | 1,231,978 B (62.7%) | +24 B / +2,476 B |
+| Wokwi Basic | 65,764 B (20.1%) | 1,213,850 B (61.7%) | +24 B / +2,168 B |
+| Wokwi Extended, compiled only | 53,280 B (16.3%) | 879,058 B (44.7%) | +24 B / +3,008 B |
+
+Both Basic targets used `pio run -e esp32dev -e esp32dev_wokwi`. Wokwi
+Extended used `pio run -e esp32dev_wokwi` with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+The presence task allocates a separate 4,096-byte runtime stack.
+
+### Deferred to Step 32 physical hardware validation
+
+- Physical LD2410C UART communication, radar performance and electrical validation.
 
 - Physical BH1750 operation, alternate address, conversion timing, I²C timeout
   and electrical fault recovery.

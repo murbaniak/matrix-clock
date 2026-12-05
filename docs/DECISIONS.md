@@ -127,7 +127,7 @@ stall rendering, buttons, networking or configuration saves. Availability and
 reading validity remain separate. Every valid sample updates the retained event,
 including equal values and zero. The first valid reading confirms recovery.
 The Wokwi pin-driven provider is simulation-only. Brightness mapping remains
-Step 29, and the planned Step 30.1 temperature interface remains MAX6675.
+Step 29, and the planned Step 31 temperature interface remains MAX6675.
 
 
 ## Step 29 automatic brightness
@@ -145,3 +145,12 @@ Step 29.1 aligns automatic correction to a ten-point button grid from 20% to
 200%. Schema 12 still accepts every integer in range, preserving off-grid values
 until a button adjustment. Boundary gestures keep feedback and leave persistence
 unchanged.
+
+
+## Step 30.1 presence acquisition
+
+Use a bounded read-only parser for standard LD2410C reports. The service
+leaves sensor sensitivity, gate configuration and detection settings in place.
+Share recovery and event logic between the UART and the Wokwi switches.
+Schema 13 keeps the sensor enabled setting and replaces the dormant presence
+configuration with explicit acquisition settings and future display policy.

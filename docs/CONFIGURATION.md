@@ -1,13 +1,13 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 12 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 13 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
 | `device` | Device name and geographical location |
-| `services` | Wi-Fi, date/time, presence, weather |
-| `sensors` | Ambient light measurement and recovery |
-| `display` | Brightness, presence behavior, sequence, manual view timeout and per-view settings |
+| `services` | Wi-Fi, date/time, weather |
+| `sensors` | Ambient light and presence measurement and recovery |
+| `display` | Brightness, sequence, manual view timeout and per-view settings |
 
 Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config.json) as runnable examples. [ConfigurationDefaults](../src/config/ConfigurationDefaults.cpp), [ConfigurationLimits](../src/config/ConfigurationLimits.h), [ConfigurationSerializer](../src/config/ConfigurationSerializer.cpp) and [ConfigurationValidator](../src/config/ConfigurationValidator.cpp) own defaults, constraints, JSON conversion and semantic checks. Register views before validating references to them. Keep these sources and both profiles aligned when extending the schema.
 
@@ -106,7 +106,7 @@ high-resolution conversion. Retry must be positive, the stale timeout must
 exceed the sample interval, and the consecutive failure threshold is 1 to 255.
 Disable stops measurement reads and recovery attempts. Re-enable initializes
 the sensor and waits for a valid sample. The configuration owner relays changes
-to the sensor task. Step 31 will provide user-facing runtime sensor configuration
+to the sensor task. Step 30.4 will provide user-facing runtime sensor configuration
 and validate persistence end to end. The display consumes ambient samples in
 automatic brightness mode.
 
@@ -116,6 +116,20 @@ interval, clamped to the 180 ms conversion floor. Legacy smoothing and
 unavailability settings had no runtime consumer. Migration uses the new
 defaults, raising stale timeout above the sample interval when necessary.
 Other properties and previous migration rules are preserved.
+
+## Presence sensor
+
+Schema 13 stores presence under `sensors.presence` in both profiles. Defaults
+are `enabled: true`, `retryIntervalMs: 5000`, `staleTimeoutMs: 3000` and
+`failureThreshold: 3`. The timers must be positive and the threshold is 1?255.
+The display policy fields are `inactivityTimeoutMs` (30000?1800000, default
+300000), `inactiveMode` (`dimmed` or `off`, default `dimmed`) and
+`dimBrightnessPercent` (5?100, default 10). These fields take effect starting
+with Step 30.2. Step 30.4 covers user-facing configuration and persistence.
+
+Migration preserves the legacy `services.presence.enabled` value and other
+unrelated settings. The new policy defaults replace the unused legacy polling
+and display fields. Sensor-side calibration is outside this JSON schema.
 
 ## View availability and display sequence
 
@@ -357,9 +371,9 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 11 migrate to version 12 through the existing validated save
+Versions 1 through 12 migrate to version 13 through the existing validated save
 path. Versions 1 through 9 receive the factory duration policy and bounds for
-each view. Versions 10 and 11 keep their configured duration policies and bounds. All
+each view. Versions 10 through 12 keep their configured duration policies and bounds. All
 migrations preserve the manual timeout, sequence durations, and existing
 appearance and presentation settings. Versions 1 through 8 also pass through
 the availability migration below.

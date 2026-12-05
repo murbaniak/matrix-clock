@@ -1967,9 +1967,7 @@ namespace
 
         dateTime.syncIntervalMs = UINT32_MAX;
 
-        configuration.services.presence
-            .sensorAbsenceTimeoutSeconds =
-                UINT16_MAX;
+        configuration.sensors.presence.retryIntervalMs = UINT32_MAX;
 
         auto& brightness =
             configuration.display.brightness;

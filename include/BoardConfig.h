@@ -28,6 +28,8 @@ namespace BoardConfig
 #ifdef WOKWI_SIMULATION
     constexpr uint8_t AMBIENT_SIM_LEVEL = 34;
     constexpr uint8_t AMBIENT_SIM_FAULT = 35;
+    constexpr uint8_t PRESENCE_SIM_LEVEL = 18;
+    constexpr uint8_t PRESENCE_SIM_FAULT = 19;
 #endif
 
     // LD2410C presence sensor

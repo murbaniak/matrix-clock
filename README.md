@@ -14,7 +14,7 @@ restoration after an AUX software reboot. Manual brightness uses five-percentage
 steps from 5% to 100%. Automatic correction uses a 20% to 200% grid in ten-point
 increments, with a 100% default. Both values are stored independently, and the
 feedback overlay shows the same sun icon and the selected percentage in either mode. The settings menu
-preceded ambient light measurement. Presence integration remains planned. [Roadmap](docs/ROADMAP.md)
+preceded ambient light measurement. Presence display behavior remains planned. [Roadmap](docs/ROADMAP.md)
 
 Step 27.1 is complete and manually validated in Wokwi. The physical settings menu
 covers Display, Views, Time and System. Open it with SELECT long press or SET short
@@ -32,6 +32,10 @@ validation remains outstanding. [Review report](docs/STEP_27_4_REVIEW.md)
 Step 28 completed ambient light measurement and recovery, with manual Wokwi
 acceptance. Step 29 uses those measurements for automatic brightness. The shared
 sun overlay in Step 29.2 passed all four manual acceptance tests.
+
+Step 30.1 completed LD2410C presence acquisition over UART and Wokwi switch
+controls. All eight manual Wokwi acceptance tests passed.
+Presence-driven display behavior follows in Step 30.2.
 [Ambient light configuration](docs/CONFIGURATION.md#ambient-light-sensor)
 
 ## Project features and plans
@@ -49,7 +53,7 @@ Component	Description
 ESP32-WROOM-32	30-pin development board
 SK6812 RGBW	27 × 9 addressable LED matrix
 BH1750	I2C ambient light sensor
-MAX6675	Planned K-type thermocouple interface for indoor temperature in Step 30.1
+MAX6675	Planned K-type thermocouple interface for indoor temperature in Step 31
 HLK-LD2410C	24 GHz human presence radar
 Push buttons	Four or five momentary switches
 Power supply	Regulated 5 V DC, 10 A

@@ -59,7 +59,7 @@
   "display": {
     "manualViewTimeoutMs": 4000,
     "brightness": {
-      "mode": "manual",
+      "mode": "automatic",
       "manualPercent": 100,
       "automaticCorrectionPercent": 100,
       "minBrightnessPercent": 1,

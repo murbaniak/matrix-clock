@@ -6,15 +6,19 @@
 #include "BrightnessOverlayConfig.h"
 #include "SettingsMenuConfig.h"
 
+struct DisplayOverlaysConfig
+{
+    BrightnessOverlayConfig brightness;
+    SettingsMenuConfig settings;
+};
+
 struct DisplayConfig
 {
     uint32_t manualViewTimeoutMs = 5000;
 
     BrightnessConfig brightness;
 
-    BrightnessOverlayConfig brightnessOverlay;
-    SettingsMenuConfig settingsMenu;
-
+    DisplayOverlaysConfig overlays;
 
     DisplaySequenceConfig sequence;
 

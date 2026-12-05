@@ -236,6 +236,32 @@ Both Basic builds used `pio run -e esp32dev -e esp32dev_wokwi`. Wokwi
 Extended used `pio run -e esp32dev_wokwi` with
 `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in a separate build directory.
 
+### Step 30.2.1 configuration and presentation model consolidation
+
+Step 30.2.1 is complete. All 16 manual Wokwi acceptance tests passed.
+Final review used `main` at `dcbfd69` with the Step 30.2.1 changes applied.
+Schema 14 nests appearance under every normal view and groups the two overlays
+under `display.overlays`. Both profiles and older schemas use the same typed
+appearance model. Migration retains effective values, including saved presence
+timeouts from schema 13. View sequencing and overlay priority are preserved.
+[Manual checks](DEVELOPMENT.md#schema-14-presentation-manual-checks)
+
+Focused native checks passed for both committed schema 13 profiles, customized
+appearance, an older schema migration, exact round trips, invalid properties,
+named and hexadecimal colours, targeted settings edits, factory defaults and
+existing rendering and scroll timing. The broader device fixtures compiled in
+Wokwi Extended. The previously deferred hardware checks remain open.
+
+| Firmware | Static RAM | App Flash | Change from Step 30.2 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,156 B (20.5%) | 1,236,186 B (62.9%) | +8 B / +2,812 B |
+| Wokwi Basic | 65,852 B (20.1%) | 1,218,102 B (62.0%) | −8 B / +2,820 B |
+| Wokwi Extended, compiled only | 53,384 B (16.3%) | 889,714 B (45.3%) | +8 B / +6,824 B |
+
+Both Basic builds used `pio run -e esp32dev -e esp32dev_wokwi`. Wokwi Extended
+used `pio run -e esp32dev_wokwi` with `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`
+in a separate build directory. Basic firmware and LittleFS images are ready.
+
 ### Deferred to Step 32 physical hardware validation
 
 - Physical LD2410C UART communication, radar performance and electrical validation.

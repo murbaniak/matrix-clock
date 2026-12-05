@@ -49,7 +49,8 @@ public:
         ApplicationConfig& configuration,
         const ViewRegistry& registry,
         ValidationResult& validation,
-        bool* migrated = nullptr
+        bool* migrated = nullptr,
+        uint16_t* sourceVersion = nullptr
     );
 
     ConfigurationStorageResult save(
@@ -63,7 +64,8 @@ public:
         ApplicationConfig& configuration,
         const ViewRegistry& registry,
         ValidationResult& validation,
-        bool* migrated = nullptr
+        bool* migrated = nullptr,
+        uint16_t* sourceVersion = nullptr
     );
 
     ConfigurationStorageResult restoreFactoryConfiguration(

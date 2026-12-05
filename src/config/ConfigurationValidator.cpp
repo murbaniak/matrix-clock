@@ -606,9 +606,10 @@ void ConfigurationValidator::validateDisplaySequence(
     }
 }
 
-void ConfigurationValidator::validatePresentation(
-    const ContentPresentationConfig& config, const char* path, ValidationResult& result)
+void ConfigurationValidator::validateAppearance(
+    const ViewAppearanceConfig& appearance, const char* path, ValidationResult& result)
 {
+    const auto& config = appearance.presentation;
     if (config.alignment > ContentAlignment::Right || config.overflow > ContentOverflow::Scroll ||
         config.scrollMode > ScrollMode::Bounce)
     {
@@ -636,11 +637,11 @@ void ConfigurationValidator::validateViews(
         result.addError(ValidationErrorCode::ConflictingValues, "display.views",
                         "At least one normal view must be available");
 
-    validatePresentation(config.time.appearance.presentation, "display.views.time", result);
-    validatePresentation(config.date.appearance.presentation, "display.views.date", result);
-    validatePresentation(config.indoor.appearance.presentation, "display.views.indoor", result);
-    validatePresentation(config.outdoor.appearance.presentation, "display.views.outdoor", result);
-    validatePresentation(config.scrolling.appearance.presentation, "display.views.scrolling", result);
+    validateAppearance(config.time.appearance, "display.views.time.appearance", result);
+    validateAppearance(config.date.appearance, "display.views.date.appearance", result);
+    validateAppearance(config.indoor.appearance, "display.views.indoor.appearance", result);
+    validateAppearance(config.outdoor.appearance, "display.views.outdoor.appearance", result);
+    validateAppearance(config.scrolling.appearance, "display.views.scrolling.appearance", result);
 
     const ViewDurationConfig durations[] = {config.time.duration, config.date.duration,
         config.indoor.duration, config.outdoor.duration, config.scrolling.duration};
@@ -871,10 +872,10 @@ void ConfigurationValidator::validateDisplay(
 {
     validatePositive(config.manualViewTimeoutMs, "display.manualViewTimeoutMs", result);
 
-    validatePositive(config.settingsMenu.inactivityTimeoutMs, "display.settingsMenu.inactivityTimeoutMs", result);
-    validatePresentation(config.settingsMenu.appearance.presentation, "display.settingsMenu.appearance", result);
-    validatePositive(config.brightnessOverlay.durationMs, "display.brightnessOverlay.durationMs", result);
-    validatePresentation(config.brightnessOverlay.appearance.presentation, "display.brightnessOverlay", result);
+    validatePositive(config.overlays.settings.inactivityTimeoutMs, "display.overlays.settings.inactivityTimeoutMs", result);
+    validateAppearance(config.overlays.settings.appearance, "display.overlays.settings.appearance", result);
+    validatePositive(config.overlays.brightness.durationMs, "display.overlays.brightness.durationMs", result);
+    validateAppearance(config.overlays.brightness.appearance, "display.overlays.brightness.appearance", result);
 
     validateDisplayBrightness(
         config.brightness,

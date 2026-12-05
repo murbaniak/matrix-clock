@@ -449,9 +449,9 @@ bool initializeApplicationConfiguration()
     }
 
     displayEngine.setViewAvailability(views.modes());
-    settingsView.configure(config->display.settingsMenu, EditableSettings::from(*config), &settingsMailbox);
+    settingsView.configure(config->display.overlays.settings, EditableSettings::from(*config), &settingsMailbox);
     settingsView.setAddressProvider([] { return wifiService.localAddress(); });
-    inputController.configureBrightness(config->display.brightness, config->display.brightnessOverlay);
+    inputController.configureBrightness(config->display.brightness, config->display.overlays.brightness);
     if (!displayEngine.configureBrightness(config->display.brightness, config->sensors.ambientLight.staleTimeoutMs))
     {
         Serial.println("[APP] Brightness configuration failed");

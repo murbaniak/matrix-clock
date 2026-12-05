@@ -69,6 +69,7 @@ bool ConfigurationManager::begin(
     bool configurationLoaded = false;
     bool firstBoot = false;
     bool migrated = false;
+    uint16_t sourceVersion = 0;
 
     if (_configurationStorage != nullptr)
     {
@@ -76,7 +77,7 @@ bool ConfigurationManager::begin(
             _configurationStorage->loadConfiguration(
                 _config,
                 viewRegistry,
-                result, &migrated
+                result, &migrated, &sourceVersion
             );
 
         configurationLoaded =
@@ -151,8 +152,9 @@ bool ConfigurationManager::begin(
         if (migrated)
         {
             // Earlier schemas had no active presence inactivity policy.
-            _config.sensors.presence.inactivityTimeoutMs =
-                ConfigurationDefaults::presenceInactivityTimeoutMs(profile);
+            if (sourceVersion < 13)
+                _config.sensors.presence.inactivityTimeoutMs =
+                    ConfigurationDefaults::presenceInactivityTimeoutMs(profile);
             const auto saved = _configurationStorage->saveConfiguration(
                 _config, viewRegistry, result);
             if (saved == ConfigurationStorageResult::Success)

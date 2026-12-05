@@ -343,7 +343,7 @@ void SettingsView::render(Graphics& graphics, uint64_t nowMs)
     const auto& appearance = _config.appearance;
     const auto color = _mode == Mode::Edit || _mode == Mode::Confirm || _mode == Mode::Pending
         ? _config.editingForegroundColor : appearance.foregroundColor;
-    const ContentRun run{*content ? content : label, color.scaled(appearance.foregroundBrightness)};
+    const ContentRun run{*content ? content : label, appearance.applyForeground(color)};
     graphics.drawContent(0, FrameBuffer::Width, (FrameBuffer::Height - graphics.getFontHeight()) / 2,
                          &run, 1, _scroller, appearance.presentation, nowMs);
 }

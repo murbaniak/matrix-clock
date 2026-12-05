@@ -21,7 +21,7 @@ public:
     MatrixColor backgroundColor() const
     {
         const auto* config = appearance();
-        return config ? config->backgroundColor.scaled(config->backgroundBrightness)
+        return config ? config->effectiveBackground()
                       : MatrixColors::Black;
     }
 
@@ -80,7 +80,7 @@ protected:
     MatrixColor foregroundColor() const
     {
         const auto* config = appearance();
-        return config ? config->foregroundColor.scaled(config->foregroundBrightness)
+        return config ? config->effectiveForeground()
                       : MatrixColors::White;
     }
 };

@@ -16,7 +16,7 @@ bool TemporaryOverlay::show(Graphics& graphics, const ContentRun* runs, size_t c
     for (size_t i = 0; i < count; ++i)
     {
         _runs[i] = runs[i];
-        _runs[i].color = runs[i].color.scaled(appearance.foregroundBrightness);
+        _runs[i].color = appearance.applyForeground(runs[i].color);
         if (runs[i].text)
         {
             std::strcpy(_text[i], runs[i].text);
@@ -67,7 +67,7 @@ void TemporaryOverlay::render(Graphics& graphics, uint64_t nowMs)
     }
 
     _endpointRendered = nowMs - _updatedAt >= _endpointMs;
-    graphics.clear(_appearance.backgroundColor.scaled(_appearance.backgroundBrightness));
+    graphics.clear(_appearance.effectiveBackground());
     graphics.drawContent(0, FrameBuffer::Width,
                          (FrameBuffer::Height - graphics.getFontHeight()) / 2,
                          _runs, _count, _scroller, _appearance.presentation, nowMs);

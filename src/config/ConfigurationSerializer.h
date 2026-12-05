@@ -28,7 +28,8 @@ public:
         size_t inputSize,
         ApplicationConfig& config,
         ValidationResult& result,
-        bool* migrated = nullptr
+        bool* migrated = nullptr,
+        uint16_t* sourceVersion = nullptr
     );
 
 private:

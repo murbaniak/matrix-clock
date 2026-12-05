@@ -42,8 +42,30 @@ inline void useLegacyPresence(JsonDocument& doc, bool enabled = true)
     off["timeoutMs"] = 300000;
 }
 
+inline void useLegacyAppearance(JsonDocument& doc)
+{
+    auto display = doc["display"].as<JsonObject>();
+    auto overlays = display["overlays"].as<JsonObject>();
+    if (overlays.isNull())
+        return;
+
+    const auto flatten = [](JsonObject component)
+    {
+        for (JsonPair property : component["appearance"].as<JsonObject>())
+            component[property.key()] = property.value();
+        component.remove("appearance");
+    };
+    for (JsonPair view : display["views"].as<JsonObject>())
+        flatten(view.value().as<JsonObject>());
+    display["brightnessOverlay"] = overlays["brightness"];
+    flatten(display["brightnessOverlay"].as<JsonObject>());
+    display["settingsMenu"] = overlays["settings"];
+    display.remove("overlays");
+}
+
 inline void useLegacyAmbientLight(JsonDocument& doc, bool enabled = true, uint32_t pollMs = 500)
 {
+    useLegacyAppearance(doc);
     if (doc["services"]["presence"].isUnbound())
         useLegacyPresence(doc);
     useLegacyBrightness(doc);

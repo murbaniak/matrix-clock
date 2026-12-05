@@ -164,3 +164,11 @@ Use a separate OFF pause that hands off to the existing menu and overlay pause
 accounting. Presence transitions do not write configuration.
 Production defaults to 300000 ms and Wokwi to 30000 ms. Existing schema 13
 configurations keep their saved timeout.
+
+
+## Step 30.2.1 appearance consolidation
+
+Use one nested appearance shape in schema 14. Decode legacy flat appearance
+only during migration. Compose one typed appearance configuration and reuse
+the existing presentation renderer and colour codec. Views and overlays keep
+their individual lifecycle and sequencing responsibilities.

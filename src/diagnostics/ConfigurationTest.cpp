@@ -1302,7 +1302,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     expect(
         "Zero scrolling speed",
         invalid(
-            "display.views.scrolling.scrollSpeed",
+            "display.views.scrolling.appearance.scrollSpeed",
             ValidationErrorCode::ValueOutOfRange
         )
     );

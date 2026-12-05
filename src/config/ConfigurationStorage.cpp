@@ -578,7 +578,7 @@ namespace
         ApplicationConfig& configuration,
         const ViewRegistry& registry,
         ValidationResult& validation,
-        bool* migrated = nullptr)
+        bool* migrated = nullptr, uint16_t* sourceVersion = nullptr)
     {
         validation.clear();
 
@@ -594,7 +594,7 @@ namespace
                 primaryPath,
                 configuration,
                 registry,
-                validation, migrated
+                validation, migrated, sourceVersion
             );
 
         if (primaryResult == ConfigurationStorageResult::Success)
@@ -619,7 +619,7 @@ namespace
                 backupPath,
                 configuration,
                 registry,
-                validation, migrated
+                validation, migrated, sourceVersion
             );
 
         if (backupResult == ConfigurationStorageResult::Success)
@@ -684,7 +684,7 @@ namespace
                     primaryPath,
                     configuration,
                     registry,
-                    validation, migrated
+                    validation, migrated, sourceVersion
                 );
 
             if (result == ConfigurationStorageResult::Success)
@@ -802,7 +802,7 @@ ConfigurationStorageResult ConfigurationStorage::load(
     ApplicationConfig& configuration,
     const ViewRegistry& registry,
     ValidationResult& validation,
-    bool* migrated)
+    bool* migrated, uint16_t* sourceVersion)
 {
     validation.clear();
 
@@ -914,12 +914,13 @@ ConfigurationStorageResult ConfigurationStorage::load(
     // ----------------------------------------
 
     bool legacy = false;
+    uint16_t version = 0;
     const bool deserialized =
         ConfigurationSerializer::deserialize(
             buffer.get(),
             fileSize,
             *candidate,
-            validation, &legacy
+            validation, &legacy, &version
         );
 
     // The input buffer is no longer required.
@@ -959,6 +960,8 @@ ConfigurationStorageResult ConfigurationStorage::load(
     configuration = *candidate;
     if (migrated)
         *migrated = legacy;
+    if (sourceVersion)
+        *sourceVersion = version;
 
     return ConfigurationStorageResult::Success;
 }
@@ -1180,7 +1183,7 @@ ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
     ApplicationConfig& configuration,
     const ViewRegistry& registry,
     ValidationResult& validation,
-    bool* migrated)
+    bool* migrated, uint16_t* sourceVersion)
 {
     return loadConfigurationWithRecovery(
         *this,
@@ -1196,7 +1199,7 @@ ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
 #endif
         configuration,
         registry,
-        validation, migrated
+        validation, migrated, sourceVersion
     );
 }
 

@@ -118,7 +118,7 @@ both when dismissed if the underlying view is still enabled. Hold PLUS or MINUS 
 does not change until a new gesture. Adjust brightness just before opening settings
 and verify that the pending save still completes. Observe a long menu label scrolling
 and a short label staying centered. For faster timeout testing, use a temporary
-shorter `display.settingsMenu.inactivityTimeoutMs`; confirm navigation extends it and
+shorter `display.overlays.settings.inactivityTimeoutMs`; confirm navigation extends it and
 scrolling alone does not. Restore the normal configuration afterwards.
 
 ### Settings editor checks
@@ -281,6 +281,23 @@ and `[POWER]` to compare unrestricted and restricted brightness.
    Recover with the presence switch absent and verify a new inactivity period.
 5. Verify the stored manual percentage and automatic correction survive the
    presence transitions. Restore the original Wokwi profile after the checks.
+
+### Schema 14 presentation manual checks
+
+All 16 Step 30.2.1 manual acceptance tests passed. Use the following procedure
+to reproduce the migration and presentation checks.
+
+Use a fresh Wokwi Basic tab with a disposable filesystem. Boot once with a
+schema 13 configuration containing distinct view colours, scroll settings, a
+custom brightness overlay duration and a custom settings editing colour. Confirm
+migration saves schema 14 with nested appearance under every view and both
+overlays. Compare the remaining settings, including sequence and presence
+timeout, to the starting file. Reboot and verify the same settings load.
+
+Compare view cycling and manual selection, scrolling of oversized content,
+brightness feedback and settings editing. Check that settings take priority
+over the brightness overlay and that dismissing either resumes the underlying
+view. Verify DIMMED and OFF still follow the existing presence policy.
 
 ## Diagnostics
 

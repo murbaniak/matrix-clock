@@ -264,3 +264,12 @@ accounting shifts visible-time and scrolling timestamps on resumption.
 Menus and overlays override the restriction while visible. They receive normal
 brightness and continue to suspend the underlying presentation. Button wake-up
 and gesture consumption follow in Step 30.3.
+
+## Shared view and overlay appearance
+
+Schema 14 groups the brightness overlay and settings menu under
+`DisplayOverlaysConfig`. Normal views and both overlay configs compose
+`ViewAppearanceConfig`. It supplies shared foreground and background scaling,
+overlay defaults and value equality. The same appearance codec and validator
+serve all components. Settings, temporary overlays and normal views keep their
+existing priority and independent scrolling state.

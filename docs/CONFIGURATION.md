@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 13 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 14 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -131,7 +131,7 @@ covers user-facing configuration and persistence.
 Migration preserves the legacy `services.presence.enabled` value and other
 unrelated settings. The new policy defaults replace the unused legacy polling
 and display fields. Startup migration and factory reset use the active profile?s
-timeout default. Existing schema 13 files keep their saved timeout, including
+timeout default. Existing schema 13 and 14 files keep their saved timeout, including
 300000 ms in Wokwi. Sensor-side calibration is outside this JSON schema.
 
 ## View availability and display sequence
@@ -206,10 +206,11 @@ The clocks count visible active time. Menus and overlays pause both timing and
 scrolling. Short SELECT can advance immediately. Availability and sequence
 ordering retain their existing rules. These fields have no physical menu editors.
 
-## View appearance
+## View and overlay appearance
 
-Each object under `display.views` defines flat `foregroundColor`, `foregroundBrightness`,
-`backgroundColor` and `backgroundBrightness` properties. Colors accept names or `#RRGGBBWW`.
+Every object under `display.views`, plus `display.overlays.brightness` and
+`display.overlays.settings`, contains an `appearance` object. It contains foreground
+and background colors and brightness, plus the shared content presentation fields. Colors accept names or `#RRGGBBWW`.
 Brightness values are integers from 0 through 255. The defaults are the view's original
 foreground color at 255 and black background at 0.
 
@@ -241,8 +242,19 @@ exact matches and retain the custom indoor and outdoor foregrounds as hex.
 
 ```json
 {
-  "foregroundColor": "#FFBD6000",
-  "backgroundColor": "black"
+  "appearance": {
+    "foregroundColor": "#FFBD6000",
+    "foregroundBrightness": 255,
+    "backgroundColor": "black",
+    "backgroundBrightness": 0,
+    "alignment": "center",
+    "overflow": "clip",
+    "scrollMode": "bounce",
+    "scrollSpeed": 10,
+    "scrollStartDelayMs": 1000,
+    "scrollEndDelayMs": 1000,
+    "scrollGapPixels": 5
+  }
 }
 ```
 
@@ -258,7 +270,8 @@ hexadecimal-only configuration when downgrading.
 
 ## Content presentation
 
-All view objects under `display.views` accept these flat properties.
+Views and overlays accept these properties in their `appearance` objects. The
+table shows the normal-view defaults.
 
 | Property | Valid values | Default |
 | --- | --- | --- |
@@ -314,8 +327,8 @@ duration, with the earlier manual-level migration where applicable. The new
 automatic policy uses factory defaults in place of the old level-based tuning,
 including the old fixed fallback level. Filtered lux and targets are transient.
 
-`display.brightnessOverlay` has a positive `durationMs` (default 3000) plus the flat
-appearance and presentation fields used by views. Its defaults are white on black,
+`display.overlays.brightness` has a positive `durationMs` (default 3000)
+and the shared nested `appearance` object. Its defaults are white on black,
 foreground/background brightness 255/0, center alignment, scroll overflow, bounce mode,
 10 pixels per second, 500 ms at each endpoint, and a five-pixel loop gap. The timeout can
 extend to cover the latest forward traversal and endpoint delay. The overlay uses global
@@ -323,7 +336,7 @@ brightness and power limiting.
 
 ## Physical settings menu
 
-`display.settingsMenu.inactivityTimeoutMs` is a positive integer and defaults to
+`display.overlays.settings.inactivityTimeoutMs` is a positive integer and defaults to
 60000. Its nested `appearance` object uses the same color, relative brightness and
 presentation properties as the views. Defaults are cyan (`#00FFFF00`) at brightness
 255 on black at 0, centered alignment, scroll overflow, bounce mode, 10 pixels per
@@ -374,9 +387,14 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 12 migrate to version 13 through the existing validated save
-path. Versions 1 through 9 receive the factory duration policy and bounds for
-each view. Versions 10 through 12 keep their configured duration policies and bounds. All
+Versions 1 through 13 migrate to schema 14 through the existing validated save
+path. Schema 13 flat view appearance moves into each view's `appearance`.
+`display.brightnessOverlay` becomes `display.overlays.brightness`, with nested
+appearance. `display.settingsMenu` becomes `display.overlays.settings`, keeping
+its existing appearance object. Durations, availability, content, editing colour,
+sensor defaults and unrelated values are preserved. Current schema requires
+the nested locations. Versions 1 through 9 receive the factory duration policy and bounds for
+each view. Versions 10 through 13 keep their configured duration policies and bounds. All
 migrations preserve the manual timeout, sequence durations, and existing
 appearance and presentation settings. Versions 1 through 8 also pass through
 the availability migration below.

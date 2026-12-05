@@ -89,7 +89,7 @@ private:
         ValidationResult& result
     );    
 
-    static void validatePresentation(const ContentPresentationConfig& config, const char* path,
+    static void validateAppearance(const ViewAppearanceConfig& appearance, const char* path,
                                      ValidationResult& result);
 
     static void validateViews(

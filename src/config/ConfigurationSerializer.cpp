@@ -315,7 +315,7 @@ namespace
         JsonObject object,
         const TimeViewConfig& config)
     {
-        serializeAppearance(object, config.appearance);
+        serializeAppearance(object["appearance"].to<JsonObject>(), config.appearance);
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
 
@@ -330,7 +330,7 @@ namespace
         JsonObject object,
         const DateViewConfig& config)
     {
-        serializeAppearance(object, config.appearance);
+        serializeAppearance(object["appearance"].to<JsonObject>(), config.appearance);
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
 
@@ -342,7 +342,7 @@ namespace
         JsonObject object,
         const TemperatureViewConfig& config)
     {
-        serializeAppearance(object, config.appearance);
+        serializeAppearance(object["appearance"].to<JsonObject>(), config.appearance);
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
 
@@ -359,7 +359,7 @@ namespace
     {
         object["text"] = config.text;
 
-        serializeAppearance(object, config.appearance);
+        serializeAppearance(object["appearance"].to<JsonObject>(), config.appearance);
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
     }
@@ -409,14 +409,15 @@ namespace
             config.brightness
         );
 
-        auto overlay = object["brightnessOverlay"].to<JsonObject>();
-        overlay["durationMs"] = config.brightnessOverlay.durationMs;
-        serializeAppearance(overlay, config.brightnessOverlay.appearance);
+        auto overlays = object["overlays"].to<JsonObject>();
+        auto overlay = overlays["brightness"].to<JsonObject>();
+        overlay["durationMs"] = config.overlays.brightness.durationMs;
+        serializeAppearance(overlay["appearance"].to<JsonObject>(), config.overlays.brightness.appearance);
 
-        auto settingsMenu = object["settingsMenu"].to<JsonObject>();
-        settingsMenu["inactivityTimeoutMs"] = config.settingsMenu.inactivityTimeoutMs;
-        serializeColor(settingsMenu, "editingForegroundColor", config.settingsMenu.editingForegroundColor);
-        serializeAppearance(settingsMenu["appearance"].to<JsonObject>(), config.settingsMenu.appearance);
+        auto settingsMenu = overlays["settings"].to<JsonObject>();
+        settingsMenu["inactivityTimeoutMs"] = config.overlays.settings.inactivityTimeoutMs;
+        serializeColor(settingsMenu, "editingForegroundColor", config.overlays.settings.editingForegroundColor);
+        serializeAppearance(settingsMenu["appearance"].to<JsonObject>(), config.overlays.settings.appearance);
 
         serializeSequence(
             object["sequence"].to<JsonArray>(),
@@ -1961,6 +1962,28 @@ namespace
         return valid;
     }
 
+    bool readAppearance(JsonVariantConst value, const char* path,
+                        ViewAppearanceConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst fields;
+        return readObject(value, path, fields, result) &&
+               deserializeAppearance<5>(fields, path, config, result);
+    }
+
+    template<uint8_t Version, typename... Properties>
+    bool deserializeComponentAppearance(JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
+                                         ValidationResult& result, Properties... properties)
+    {
+        if constexpr (Version < 14)
+            return deserializeAppearance<Version>(object, path, config, result, properties...);
+        else
+        {
+            const char* fields[] = {"appearance", properties...};
+            return validateProperties(object, path, fields, result) &&
+                   readProperty(object, path, "appearance", config, result, readAppearance);
+        }
+    }
+
     template<uint8_t Version, typename... Properties>
     bool deserializeViewAppearance(JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
                                    ViewMode& mode, ViewDurationConfig& duration, ValidationResult& result,
@@ -1969,12 +1992,12 @@ namespace
         if constexpr (Version < 8)
         {
             mode = ViewMode::Manual;
-            return deserializeAppearance<Version>(object, path, config, result, properties...);
+            return deserializeComponentAppearance<Version>(object, path, config, result, properties...);
         }
         else if constexpr (Version == 8)
         {
             bool enabled = false;
-            const bool valid = deserializeAppearance<Version>(object, path, config, result, properties..., "enabled") &&
+            const bool valid = deserializeComponentAppearance<Version>(object, path, config, result, properties..., "enabled") &&
                                readProperty(object, path, "enabled", enabled, result, readBoolean);
             mode = enabled ? ViewMode::Manual : ViewMode::Off;
             return valid;
@@ -1983,7 +2006,7 @@ namespace
         {
             if constexpr (Version >= 10)
             {
-                if (!deserializeAppearance<Version>(object, path, config, result, properties..., "mode",
+                if (!deserializeComponentAppearance<Version>(object, path, config, result, properties..., "mode",
                                                      "durationPolicy", "minimumDurationMs", "maximumDurationMs"))
                     return false;
 
@@ -1997,7 +2020,7 @@ namespace
                 if (!valid)
                     return false;
             }
-            else if (!deserializeAppearance<Version>(object, path, config, result, properties..., "mode"))
+            else if (!deserializeComponentAppearance<Version>(object, path, config, result, properties..., "mode"))
             {
                 return false;
             }
@@ -2239,12 +2262,13 @@ namespace
     // Display configuration deserialization
     // --------------------------------------------------
 
+    template<uint8_t Version>
     bool deserializeBrightnessOverlay(JsonVariantConst value, const char* path,
                                       BrightnessOverlayConfig& config, ValidationResult& result)
     {
         JsonObjectConst object;
         if (!readObject(value, path, object, result) ||
-            !deserializeAppearance<5>(object, path, config.appearance, result, "durationMs"))
+            !deserializeComponentAppearance<Version>(object, path, config.appearance, result, "durationMs"))
             return false;
 
         return readProperty(object, path, "durationMs", config.durationMs, result, readUnsigned<uint32_t>);
@@ -2268,17 +2292,23 @@ namespace
 
         bool valid = readProperty(object, path, "inactivityTimeoutMs", config.inactivityTimeoutMs,
                                   result, readUnsigned<uint32_t>);
-        valid &= readProperty(object, path, "appearance", config.appearance, result,
-            [](JsonVariantConst appearance, const char* appearancePath,
-               ViewAppearanceConfig& output, ValidationResult& validation)
-            {
-                JsonObjectConst fields;
-                return readObject(appearance, appearancePath, fields, validation) &&
-                       deserializeAppearance<5>(fields, appearancePath, output, validation);
-            });
+        valid &= readProperty(object, path, "appearance", config.appearance, result, readAppearance);
         if (hasEditingColor)
             valid &= readProperty(object, path, "editingForegroundColor", config.editingForegroundColor,
                                   result, readColor);
+        return valid;
+    }
+
+    bool deserializeOverlays(JsonVariantConst value, const char* path,
+                             DisplayOverlaysConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"brightness", "settings"};
+        if (!readObject(value, path, object, result) || !validateProperties(object, path, fields, result))
+            return false;
+        bool valid = readProperty(object, path, "brightness", config.brightness,
+                                  result, deserializeBrightnessOverlay<14>);
+        valid &= readProperty(object, path, "settings", config.settings, result, deserializeSettingsMenu);
         return valid;
     }
 
@@ -2319,6 +2349,9 @@ namespace
         constexpr const char* sensorProperties[] = {
             "brightness", "sequence", "views", "manualViewTimeoutMs", "brightnessOverlay", "settingsMenu"
         };
+        constexpr const char* consolidatedProperties[] = {
+            "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays"
+        };
         const bool legacyTimeout = schemaVersion < 3;
         const bool legacyMenu = schemaVersion < 7;
         const bool legacyBrightness = schemaVersion < 6;
@@ -2326,7 +2359,8 @@ namespace
               : legacyBrightness ? validateProperties(object, path, currentProperties, result)
               : legacyMenu ? validateProperties(object, path, overlayProperties, result)
               : schemaVersion < 13 ? validateProperties(object, path, menuProperties, result)
-              : validateProperties(object, path, sensorProperties, result)))
+              : schemaVersion < 14 ? validateProperties(object, path, sensorProperties, result)
+              : validateProperties(object, path, consolidatedProperties, result)))
         {
             return false;
         }
@@ -2348,13 +2382,17 @@ namespace
             schemaVersion < 12 ? deserializeBrightness<1> : deserializeBrightness<2>
         );
 
-        if (!legacyBrightness)
-            valid &= readProperty(object, path, "brightnessOverlay", config.brightnessOverlay,
-                                  result, deserializeBrightnessOverlay);
-
-        if (!legacyMenu)
-            valid &= readProperty(object, path, "settingsMenu", config.settingsMenu,
-                                  result, deserializeSettingsMenu);
+        if (schemaVersion >= 14)
+            valid &= readProperty(object, path, "overlays", config.overlays, result, deserializeOverlays);
+        else
+        {
+            if (!legacyBrightness)
+                valid &= readProperty(object, path, "brightnessOverlay", config.overlays.brightness,
+                                      result, deserializeBrightnessOverlay<5>);
+            if (!legacyMenu)
+                valid &= readProperty(object, path, "settingsMenu", config.overlays.settings,
+                                      result, deserializeSettingsMenu);
+        }
 
         if (schemaVersion < 13)
         {
@@ -2375,7 +2413,8 @@ namespace
             schemaVersion < 5 ? deserializeViews<4> :
             schemaVersion < 8 ? deserializeViews<5> :
             schemaVersion == 8 ? deserializeViews<8> :
-            schemaVersion == 9 ? deserializeViews<9> : deserializeViews<10>
+            schemaVersion == 9 ? deserializeViews<9> :
+            schemaVersion < 14 ? deserializeViews<10> : deserializeViews<14>
         );
 
         if (valid && schemaVersion < 9)
@@ -2547,7 +2586,7 @@ namespace
         TInput& input,
         ApplicationConfig& config,
         ValidationResult& result,
-        bool* migrated = nullptr)
+        bool* migrated = nullptr, uint16_t* sourceVersion = nullptr)
     {
         result.clear();
 
@@ -2652,7 +2691,8 @@ namespace
             return false;
         }
 
-        const bool legacy = candidate->schemaVersion < ConfigurationLimits::SchemaVersion;
+        const auto version = candidate->schemaVersion;
+        const bool legacy = version < ConfigurationLimits::SchemaVersion;
         if (legacy)
         {
             // The decoded fields are preserved and new fields already hold
@@ -2663,6 +2703,9 @@ namespace
         }
         if (migrated)
             *migrated = legacy;
+
+        if (sourceVersion)
+            *sourceVersion = version;
 
         // Commit only after successful decoding.
 
@@ -2755,7 +2798,7 @@ bool ConfigurationSerializer::deserialize(
     size_t inputSize,
     ApplicationConfig& config,
     ValidationResult& result,
-    bool* migrated)
+    bool* migrated, uint16_t* sourceVersion)
 {
     result.clear();
 
@@ -2779,6 +2822,6 @@ bool ConfigurationSerializer::deserialize(
         reader,
         config,
         result,
-        migrated
+        migrated, sourceVersion
     );
 }

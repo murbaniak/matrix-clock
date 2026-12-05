@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -87,35 +87,39 @@
         { "lux": 1000, "brightnessPercent": 100 }
       ]
     },
-    "brightnessOverlay": {
-      "durationMs": 3000,
-      "foregroundColor": "white",
-      "foregroundBrightness": 255,
-      "backgroundColor": "black",
-      "backgroundBrightness": 0,
-      "alignment": "center",
-      "overflow": "scroll",
-      "scrollMode": "bounce",
-      "scrollSpeed": 10,
-      "scrollStartDelayMs": 500,
-      "scrollEndDelayMs": 500,
-      "scrollGapPixels": 5
-    },
-    "settingsMenu": {
-      "inactivityTimeoutMs": 60000,
-      "editingForegroundColor": "amber",
-      "appearance": {
-        "foregroundColor": "cyan",
-        "foregroundBrightness": 255,
-        "backgroundColor": "black",
-        "backgroundBrightness": 0,
-        "alignment": "center",
-        "overflow": "scroll",
-        "scrollMode": "bounce",
-        "scrollSpeed": 10,
-        "scrollStartDelayMs": 500,
-        "scrollEndDelayMs": 500,
-        "scrollGapPixels": 5
+    "overlays": {
+      "brightness": {
+        "durationMs": 3000,
+        "appearance": {
+          "foregroundColor": "white",
+          "foregroundBrightness": 255,
+          "backgroundColor": "black",
+          "backgroundBrightness": 0,
+          "alignment": "center",
+          "overflow": "scroll",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 500,
+          "scrollEndDelayMs": 500,
+          "scrollGapPixels": 5
+        }
+      },
+      "settings": {
+        "inactivityTimeoutMs": 60000,
+        "editingForegroundColor": "amber",
+        "appearance": {
+          "foregroundColor": "cyan",
+          "foregroundBrightness": 255,
+          "backgroundColor": "black",
+          "backgroundBrightness": 0,
+          "alignment": "center",
+          "overflow": "scroll",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 500,
+          "scrollEndDelayMs": 500,
+          "scrollGapPixels": 5
+        }
       }
     },
     "sequence": [
@@ -146,75 +150,83 @@
         "durationPolicy": "timed",
         "minimumDurationMs": 3000,
         "maximumDurationMs": 120000,
-        "foregroundColor": "white",
-        "foregroundBrightness": 255,
-        "backgroundColor": "black",
-        "backgroundBrightness": 0,
-        "alignment": "center",
-        "overflow": "clip",
-        "scrollMode": "bounce",
-        "scrollSpeed": 10,
-        "scrollStartDelayMs": 1000,
-        "scrollEndDelayMs": 1000,
-        "scrollGapPixels": 5,
         "use24HourFormat": true,
-        "blinkColon": true
+        "blinkColon": true,
+        "appearance": {
+          "foregroundColor": "white",
+          "foregroundBrightness": 255,
+          "backgroundColor": "black",
+          "backgroundBrightness": 0,
+          "alignment": "center",
+          "overflow": "clip",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
       },
       "date": {
         "mode": "auto",
         "durationPolicy": "timed",
         "minimumDurationMs": 3000,
         "maximumDurationMs": 120000,
-        "foregroundColor": "white",
-        "foregroundBrightness": 255,
-        "backgroundColor": "black",
-        "backgroundBrightness": 0,
-        "alignment": "center",
-        "overflow": "clip",
-        "scrollMode": "bounce",
-        "scrollSpeed": 10,
-        "scrollStartDelayMs": 1000,
-        "scrollEndDelayMs": 1000,
-        "scrollGapPixels": 5,
-        "format": "dayMonth"
+        "format": "dayMonth",
+        "appearance": {
+          "foregroundColor": "white",
+          "foregroundBrightness": 255,
+          "backgroundColor": "black",
+          "backgroundBrightness": 0,
+          "alignment": "center",
+          "overflow": "clip",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
       },
       "indoor": {
         "mode": "auto",
         "durationPolicy": "timed",
         "minimumDurationMs": 3000,
         "maximumDurationMs": 120000,
-        "foregroundColor": "#FFBD6000",
-        "foregroundBrightness": 255,
-        "backgroundColor": "black",
-        "backgroundBrightness": 0,
-        "alignment": "center",
-        "overflow": "clip",
-        "scrollMode": "bounce",
-        "scrollSpeed": 10,
-        "scrollStartDelayMs": 1000,
-        "scrollEndDelayMs": 1000,
-        "scrollGapPixels": 5,
         "unit": "celsius",
-        "showIcon": true
+        "showIcon": true,
+        "appearance": {
+          "foregroundColor": "#FFBD6000",
+          "foregroundBrightness": 255,
+          "backgroundColor": "black",
+          "backgroundBrightness": 0,
+          "alignment": "center",
+          "overflow": "clip",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
       },
       "outdoor": {
         "mode": "auto",
         "durationPolicy": "timed",
         "minimumDurationMs": 3000,
         "maximumDurationMs": 120000,
-        "foregroundColor": "#59BAFF00",
-        "foregroundBrightness": 255,
-        "backgroundColor": "black",
-        "backgroundBrightness": 0,
-        "alignment": "center",
-        "overflow": "clip",
-        "scrollMode": "bounce",
-        "scrollSpeed": 10,
-        "scrollStartDelayMs": 1000,
-        "scrollEndDelayMs": 1000,
-        "scrollGapPixels": 5,
         "unit": "celsius",
-        "showIcon": true
+        "showIcon": true,
+        "appearance": {
+          "foregroundColor": "#59BAFF00",
+          "foregroundBrightness": 255,
+          "backgroundColor": "black",
+          "backgroundBrightness": 0,
+          "alignment": "center",
+          "overflow": "clip",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
       },
       "scrolling": {
         "mode": "manual",
@@ -222,17 +234,19 @@
         "minimumDurationMs": 3000,
         "maximumDurationMs": 120000,
         "text": "MATRIX CLOCK",
-        "foregroundColor": "lime",
-        "foregroundBrightness": 255,
-        "backgroundColor": "black",
-        "backgroundBrightness": 0,
-        "alignment": "left",
-        "overflow": "scroll",
-        "scrollMode": "bounce",
-        "scrollSpeed": 10,
-        "scrollStartDelayMs": 1000,
-        "scrollEndDelayMs": 1000,
-        "scrollGapPixels": 5
+        "appearance": {
+          "foregroundColor": "lime",
+          "foregroundBrightness": 255,
+          "backgroundColor": "black",
+          "backgroundBrightness": 0,
+          "alignment": "left",
+          "overflow": "scroll",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
       }
     }
   }

@@ -1077,10 +1077,11 @@ namespace
         fixture.restored.display.views.date.mode = ViewMode::Off;
         fixture.restored.display.brightness.manualPercent = 80;
         fixture.restored.display.brightness.automaticCorrectionPercent = 170;
-        fixture.restored.display.brightnessOverlay.durationMs = 4500;
-        fixture.restored.display.settingsMenu.inactivityTimeoutMs = 12345;
-        fixture.restored.display.settingsMenu.editingForegroundColor = MatrixColors::Yellow;
-        fixture.restored.display.settingsMenu.appearance.foregroundColor = MatrixColors::Green;
+        fixture.restored.display.overlays.brightness.durationMs = 4500;
+        fixture.restored.display.overlays.settings.inactivityTimeoutMs = 12345;
+        fixture.restored.display.overlays.settings.editingForegroundColor = MatrixColors::Yellow;
+        fixture.restored.display.overlays.settings.appearance.foregroundColor = MatrixColors::Green;
+        fixture.restored.sensors.presence.inactivityTimeoutMs = 47000;
         auto& appearance = fixture.restored.display.views.time.appearance;
         appearance.foregroundColor = MatrixColor(9, 8, 7, 6);
         appearance.foregroundBrightness = 130;
@@ -1088,6 +1089,18 @@ namespace
         appearance.backgroundBrightness = 60;
         appearance.presentation = {ContentAlignment::Right, ContentOverflow::Scroll,
                                    ScrollMode::Once, 13, 1400, 800, 9};
+        ViewAppearanceConfig* otherAppearances[] = {
+            &fixture.restored.display.views.date.appearance, &fixture.restored.display.views.indoor.appearance,
+            &fixture.restored.display.views.outdoor.appearance, &fixture.restored.display.views.scrolling.appearance,
+            &fixture.restored.display.overlays.brightness.appearance, &fixture.restored.display.overlays.settings.appearance
+        };
+        uint8_t offset = 1;
+        for (auto* other : otherAppearances)
+        {
+            other->backgroundColor = {offset, 11, 22, 33};
+            other->backgroundBrightness = offset;
+            other->presentation.scrollSpeed = 10 + offset++;
+        }
         fixture.restored.display.sequence.entries[0].durationMs = 0;
         fixture.restored.display.views.time.mode = ViewMode::Manual;
         fixture.restored.display.views.date.duration = {ViewDurationPolicy::Content, 25, 65000};
@@ -1110,23 +1123,23 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 13 round-trips manual timeout and manual-only entry");
+              "Schema 14 round-trips manual timeout and manual-only entry");
         check(statistics, fixture.restored.display.views.date.mode == ViewMode::Off,
-              "Schema 13 preserves disabled view availability");
+              "Schema 14 preserves disabled view availability");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 13 round-trips foreground and background appearance");
+              "Schema 14 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 13 round-trips presentation");
+              "Schema 14 round-trips presentation");
         check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
-              fixture.restored.display.brightnessOverlay.durationMs == 4500,
-              "Schema 13 round-trips brightness settings and overlay");
-        check(statistics, fixture.restored.display.settingsMenu.inactivityTimeoutMs == 12345 &&
-              fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Green,
-              "Schema 13 round-trips menu appearance and timeout");
+              fixture.restored.display.overlays.brightness.durationMs == 4500,
+              "Schema 14 round-trips brightness settings and overlay");
+        check(statistics, fixture.restored.display.overlays.settings.inactivityTimeoutMs == 12345 &&
+              fixture.restored.display.overlays.settings.appearance.foregroundColor == MatrixColors::Green,
+              "Schema 14 round-trips menu appearance and timeout");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1135,18 +1148,34 @@ namespace
             return;
         }
 
-        check(statistics, fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Yellow,
-              "Schema 13 round-trips the editing color");
-        legacy["display"]["settingsMenu"].remove("editingForegroundColor");
+        check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
+              "Schema 14 round-trips the editing color");
+        JsonDocument schema13 = legacy;
+        schema13["schemaVersion"] = 13;
+        useLegacyAppearance(schema13);
+        fixture.restoredJson.clear();
+        const bool encodedLegacy = serializeJson(schema13, fixture.restoredJson) != 0;
+        uint16_t sourceVersion = 0;
+        check(statistics, encodedLegacy &&
+              ConfigurationSerializer::deserialize(
+                  reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
+                  fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &sourceVersion) &&
+              migrated && sourceVersion == 13 && fixture.restored.sensors.presence.inactivityTimeoutMs == 47000,
+              "Migrate schema 13 with distinct appearance for every component");
+        fixture.restoredJson.clear();
+        check(statistics, ConfigurationSerializer::serialize(fixture.restored, fixture.restoredJson, false) &&
+              fixture.originalJson.content() == fixture.restoredJson.content(),
+              "Schema 13 migration preserves the entire effective configuration");
+        legacy["display"]["overlays"]["settings"].remove("editingForegroundColor");
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && !migrated &&
-              fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColor(255, 191, 0, 0),
-              "Schema 13 defaults the optional editing color");
+              fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColor(255, 191, 0, 0),
+              "Schema 14 defaults the optional editing color");
 
         check(statistics, fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Content &&
               fixture.restored.display.views.date.duration.minimumDurationMs == 25 &&
               fixture.restored.display.views.date.duration.maximumDurationMs == 65000,
-              "Schema 13 round-trips per-view timing");
+              "Schema 14 round-trips per-view timing");
 
         fixture.restored.display.views.date.duration.maximumDurationMs = 24;
         check(statistics, !ConfigurationValidator::validate(fixture.restored, registry, fixture.validation) &&
@@ -1155,6 +1184,7 @@ namespace
               "Reject a duration maximum shorter than its minimum");
 
         legacy["schemaVersion"] = 12;
+        useLegacyAppearance(legacy);
         useLegacyPresence(legacy, false);
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
@@ -1257,9 +1287,9 @@ namespace
         legacy["display"].remove("settingsMenu");
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
-              fixture.restored.display.settingsMenu.inactivityTimeoutMs == 60000 &&
-              fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Cyan &&
-              fixture.restored.display.brightnessOverlay.durationMs == 4500 &&
+              fixture.restored.display.overlays.settings.inactivityTimeoutMs == 60000 &&
+              fixture.restored.display.overlays.settings.appearance.foregroundColor == MatrixColors::Cyan &&
+              fixture.restored.display.overlays.brightness.durationMs == 4500 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170,
               "Schema 6 migration defaults the menu and preserves brightness");
 
@@ -1272,8 +1302,8 @@ namespace
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
               migrated && fixture.restored.display.brightness.manualPercent == 25 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 100 &&
-              fixture.restored.display.brightnessOverlay.durationMs == 3000 &&
-              fixture.restored.display.brightnessOverlay.appearance.presentation.scrollStartDelayMs == 500,
+              fixture.restored.display.overlays.brightness.durationMs == 3000 &&
+              fixture.restored.display.overlays.brightness.appearance.presentation.scrollStartDelayMs == 500,
               "Schema 5 brightness migration preserves level and adds correction and overlay defaults");
 
         legacy["schemaVersion"] = 4;
@@ -1340,25 +1370,35 @@ namespace
 
         testModifiedJson(
             fixture, statistics, "Unsupported alignment",
-            [](JsonDocument& doc) { doc["display"]["views"]["time"]["alignment"] = "middle"; },
-            Code::InvalidEnumValue, "display.views.time.alignment"
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["appearance"]["alignment"] = "middle"; },
+            Code::InvalidEnumValue, "display.views.time.appearance.alignment"
+        );
+        testModifiedJson(
+            fixture, statistics, "Reject flat schema 14 view appearance",
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["foregroundColor"] = "white"; },
+            Code::UnknownProperty, "display.views.time.foregroundColor"
+        );
+        testModifiedJson(
+            fixture, statistics, "Reject unknown overlay appearance property",
+            [](JsonDocument& doc) { doc["display"]["overlays"]["settings"]["appearance"]["mode"] = "off"; },
+            Code::UnknownProperty, "display.overlays.settings.appearance.mode"
         );
         testModifiedJson(
             fixture, statistics, "Scroll speed overflow",
-            [](JsonDocument& doc) { doc["display"]["views"]["time"]["scrollSpeed"] = 65536; },
-            Code::ValueOutOfRange, "display.views.time.scrollSpeed"
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["appearance"]["scrollSpeed"] = 65536; },
+            Code::ValueOutOfRange, "display.views.time.appearance.scrollSpeed"
         );
 
         testModifiedJson(
             fixture, statistics, "Foreground brightness overflow",
-            [](JsonDocument& doc) { doc["display"]["views"]["time"]["foregroundBrightness"] = 256; },
-            Code::ValueOutOfRange, "display.views.time.foregroundBrightness"
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["appearance"]["foregroundBrightness"] = 256; },
+            Code::ValueOutOfRange, "display.views.time.appearance.foregroundBrightness"
         );
 
         testModifiedJson(
             fixture, statistics, "Negative background brightness",
-            [](JsonDocument& doc) { doc["display"]["views"]["date"]["backgroundBrightness"] = -1; },
-            Code::ValueOutOfRange, "display.views.date.backgroundBrightness"
+            [](JsonDocument& doc) { doc["display"]["views"]["date"]["appearance"]["backgroundBrightness"] = -1; },
+            Code::ValueOutOfRange, "display.views.date.appearance.backgroundBrightness"
         );
 
         testModifiedJson(
@@ -1647,11 +1687,11 @@ namespace
             "Unsigned 16-bit overflow",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["scrolling"]
+                doc["display"]["views"]["scrolling"]["appearance"]
                 ["scrollSpeed"] = 65536;
             },
             Code::ValueOutOfRange,
-            "display.views.scrolling.scrollSpeed"
+            "display.views.scrolling.appearance.scrollSpeed"
         );
 
         testModifiedJson(
@@ -1830,11 +1870,11 @@ namespace
             "RGB instead of RGBW color",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["foregroundColor"] =
+                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
                     "#FFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.foregroundColor"
+            "display.views.time.appearance.foregroundColor"
         );
 
         testModifiedJson(
@@ -1843,11 +1883,11 @@ namespace
             "Missing color prefix",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["foregroundColor"] =
+                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
                     "FFFFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.foregroundColor"
+            "display.views.time.appearance.foregroundColor"
         );
 
         testModifiedJson(
@@ -1856,11 +1896,11 @@ namespace
             "Invalid hexadecimal color",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["foregroundColor"] =
+                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
                     "#GGFFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.foregroundColor"
+            "display.views.time.appearance.foregroundColor"
         );
     }
 
@@ -2611,9 +2651,9 @@ namespace
         testModifiedJson(fixture, statistics, "Unknown color name",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["foregroundColor"] = "ultrared";
+                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] = "ultrared";
             },
-            ValidationErrorCode::InvalidValue, "display.views.time.foregroundColor");
+            ValidationErrorCode::InvalidValue, "display.views.time.appearance.foregroundColor");
 
         for (auto profile : {ConfigurationProfile::Production, ConfigurationProfile::Wokwi})
         {
@@ -2635,11 +2675,11 @@ namespace
 
         if (!prepareModifiedJson(fixture, [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["foregroundColor"] = "RGBWhite";
-                doc["display"]["views"]["date"]["backgroundColor"] = "#ABCDEF12";
-                doc["display"]["settingsMenu"]["appearance"]["backgroundColor"] = "AqUa";
-                doc["display"]["settingsMenu"]["editingForegroundColor"] = "FuChSiA";
-                doc["display"]["brightnessOverlay"]["foregroundColor"] = "WhItE";
+                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] = "RGBWhite";
+                doc["display"]["views"]["date"]["appearance"]["backgroundColor"] = "#ABCDEF12";
+                doc["display"]["overlays"]["settings"]["appearance"]["backgroundColor"] = "AqUa";
+                doc["display"]["overlays"]["settings"]["editingForegroundColor"] = "FuChSiA";
+                doc["display"]["overlays"]["brightness"]["appearance"]["foregroundColor"] = "WhItE";
             }))
         {
             check(statistics, false, "Prepare mixed named and hexadecimal JSON");
@@ -2650,9 +2690,9 @@ namespace
         check(statistics, accepted &&
               fixture.restored.display.views.time.appearance.foregroundColor == MatrixColors::RGBWhite &&
               fixture.restored.display.views.date.appearance.backgroundColor == MatrixColor(0xAB, 0xCD, 0xEF, 0x12) &&
-              fixture.restored.display.settingsMenu.appearance.backgroundColor == MatrixColors::Cyan &&
-              fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Magenta &&
-              fixture.restored.display.brightnessOverlay.appearance.foregroundColor == MatrixColors::White,
+              fixture.restored.display.overlays.settings.appearance.backgroundColor == MatrixColors::Cyan &&
+              fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Magenta &&
+              fixture.restored.display.overlays.brightness.appearance.foregroundColor == MatrixColors::White,
               "Mixed JSON uses the same color parser across views, menu and overlay");
         if (!accepted)
             return;
@@ -2661,9 +2701,9 @@ namespace
         JsonDocument canonical;
         check(statistics, ConfigurationSerializer::serialize(fixture.restored, fixture.originalJson, false) &&
               !deserializeJson(canonical, fixture.originalJson.content()) &&
-              canonical["display"]["settingsMenu"]["appearance"]["backgroundColor"] == "cyan" &&
-              canonical["display"]["settingsMenu"]["editingForegroundColor"] == "magenta" &&
-              canonical["display"]["views"]["date"]["backgroundColor"] == "#ABCDEF12",
+              canonical["display"]["overlays"]["settings"]["appearance"]["backgroundColor"] == "cyan" &&
+              canonical["display"]["overlays"]["settings"]["editingForegroundColor"] == "magenta" &&
+              canonical["display"]["views"]["date"]["appearance"]["backgroundColor"] == "#ABCDEF12",
               "JSON emits canonical names and uppercase unnamed colors");
     }
 
@@ -2682,10 +2722,10 @@ namespace
                 fixture,
                 [](JsonDocument& doc)
                 {
-                    doc["display"]["views"]["time"]["foregroundColor"] =
+                    doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
                         "#abcdef12";
 
-                    doc["display"]["views"]["date"]["foregroundColor"] =
+                    doc["display"]["views"]["date"]["appearance"]["foregroundColor"] =
                         "#AbCdEf12";
                 }
             );

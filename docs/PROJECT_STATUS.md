@@ -110,6 +110,72 @@ Both Basic builds and LittleFS images were restored. The ambient task's
 4,096-byte runtime stack is separate from static RAM. Event queue and retention
 capacities are unchanged. Runtime stack usage remains unmeasured.
 
+### Step 29 automatic brightness
+
+Implemented on `main` from `febdf5a`, awaiting manual Wokwi acceptance.
+The display task consumes retained ambient events. Automatic brightness uses
+asymmetric sample-time filtering, a logarithmic calibration curve, correction,
+limits and target hysteresis. Fresh invalid data holds the accepted target.
+Sensor unavailability or expiry switches to fallback and the next usable
+measurement reseeds the filter. The existing transition and power limiter still
+apply. Schema 12 retains the user brightness settings and initializes the new
+automatic policy during migration. Both deployable profiles are schema 12.
+
+Focused native host checks passed for mapping, filtering, recovery, hysteresis,
+configuration migration and round trips, and the existing brightness controls,
+deferred-save timing, overlay and power limiting behavior. Wokwi mode switching,
+the live sensor event path and persistence across reboot remain manual checks.
+[Manual validation](DEVELOPMENT.md#automatic-brightness-manual-checks)
+
+| Firmware | Static RAM | App Flash | Change from Step 28 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,028 B (20.5%) | 1,229,466 B (62.5%) | +576 B / +7,440 B |
+| Wokwi Basic | 65,740 B (20.1%) | 1,211,646 B (61.6%) | +576 B / +7,400 B |
+| Wokwi Extended, compiled only | 53,256 B (16.3%) | 875,698 B (44.5%) | +392 B / +8,040 B |
+
+Basic builds used `pio run -e esp32dev -e esp32dev_wokwi` with the normal
+LittleFS automation. Extended used `pio run -e esp32dev_wokwi` with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+No complete diagnostic suites or automated Wokwi sessions ran.
+
+### Step 29.1 correction grid
+
+Automatic correction uses a 20% to 200% ten-point grid with a 100% default.
+Persisted off-grid values such as 25% remain valid under schema 12. Short presses
+and repeats align them only on adjustment. The existing boundary guard keeps
+overlay feedback and leaves the deferred save deadline unchanged. Focused host
+checks passed for the grid, production input routing and save scheduling, range
+validation and schema 12 round trips. Manual Wokwi acceptance remains pending.
+
+| Firmware | Static RAM | App Flash | Flash change from Step 29 |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,028 B (20.5%) | 1,229,510 B (62.5%) | +44 B |
+| Wokwi Basic | 65,740 B (20.1%) | 1,211,690 B (61.6%) | +44 B |
+| Wokwi Extended, compiled only | 53,256 B (16.3%) | 875,870 B (44.5%) | +172 B |
+
+Both Basic targets were built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled using `pio run -e esp32dev_wokwi` with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+
+### Step 29.2 shared brightness overlay
+
+Step 29.2 is complete. All four manual Wokwi acceptance tests passed.
+Final review used `main` at `febdf5a` with Steps 29 through 29.2 applied.
+Manual brightness and automatic correction now show the same sun glyph and
+percentage layout. Schema 12 and the overlay presentation settings are unchanged.
+Focused host rendering checks passed for the scroll endpoint and extended
+overlay lifetime of 100% and 200%.
+
+| Firmware | Static RAM | App Flash |
+| --- | ---: | ---: |
+| Production Basic | 67,028 B (20.5%) | 1,229,502 B (62.5%) |
+| Wokwi Basic | 65,740 B (20.1%) | 1,211,682 B (61.6%) |
+| Wokwi Extended, compiled only | 53,256 B (16.3%) | 876,050 B (44.6%) |
+
+Both Basic targets built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled using `pio run -e esp32dev_wokwi` with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+
 ### Deferred to Step 30.2 physical hardware validation
 
 - Physical BH1750 operation, alternate address, conversion timing, I²C timeout

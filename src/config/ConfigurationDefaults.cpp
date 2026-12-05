@@ -30,5 +30,4 @@ void ConfigurationDefaults::applyWokwiOverrides(
     auto& brightness = config.display.brightness;
 
     brightness.manualPercent = 100;
-    brightness.fallbackLevel = 255;
 }

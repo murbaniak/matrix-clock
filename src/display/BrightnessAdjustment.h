@@ -22,11 +22,13 @@ namespace BrightnessAdjustment
         return static_cast<uint8_t>(std::min(255, (calculated * percent + 50) / 100));
     }
 
-    inline uint8_t adjust(BrightnessMode mode, uint8_t value, bool increase)
+    constexpr uint8_t adjust(BrightnessMode mode, uint8_t value, bool increase)
     {
-        const bool manual = mode == BrightnessMode::Manual;
-        const int step = manual ? 5 : 10;
-        return static_cast<uint8_t>(std::clamp(value + (increase ? step : -step),
-                                              manual ? 5 : 25, manual ? 100 : 200));
+        if (mode == BrightnessMode::Manual)
+            return static_cast<uint8_t>(std::clamp(value + (increase ? 5 : -5), 5, 100));
+
+        using namespace AutomaticCorrection;
+        const int slot = increase ? value / Step + 1 : (static_cast<int>(value) - 1) / Step;
+        return static_cast<uint8_t>(std::clamp(slot * Step, Minimum, Maximum));
     }
 }

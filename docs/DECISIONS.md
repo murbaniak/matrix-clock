@@ -128,3 +128,20 @@ reading validity remain separate. Every valid sample updates the retained event,
 including equal values and zero. The first valid reading confirms recovery.
 The Wokwi pin-driven provider is simulation-only. Brightness mapping remains
 Step 29, and the planned Step 30.1 temperature interface remains MAX6675.
+
+
+## Step 29 automatic brightness
+
+Keep calculation on the display task and independent of the sensor driver. Filter
+by sample timestamps with separate rise and fall time constants. Map filtered lux
+through the configurable logarithmic curve and compare quantized candidates to the
+accepted target. Apply explicit changes and configured endpoints regardless of
+hysteresis. Preserve a fresh target during temporary read failures, then use a
+correction-independent fallback. Continue using the existing transition and power
+limiter. Schema 12 preserves user controls and replaces the previous level-based
+automatic policy with factory calibration and fallback defaults.
+
+Step 29.1 aligns automatic correction to a ten-point button grid from 20% to
+200%. Schema 12 still accepts every integer in range, preserving off-grid values
+until a button adjustment. Boundary gestures keep feedback and leave persistence
+unchanged.

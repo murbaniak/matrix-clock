@@ -202,9 +202,10 @@ bool initializeEventInfrastructure()
         return false;
     }
 
-    if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView))
+    if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView) ||
+        !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine))
     {
-        Serial.println("[APP] Weather event subscription failed");
+        Serial.println("[APP] Sensor event subscription failed");
         return false;
     }
 
@@ -448,7 +449,7 @@ bool initializeApplicationConfiguration()
     settingsView.configure(config->display.settingsMenu, EditableSettings::from(*config), &settingsMailbox);
     settingsView.setAddressProvider([] { return wifiService.localAddress(); });
     inputController.configureBrightness(config->display.brightness, config->display.brightnessOverlay);
-    if (!displayEngine.configureBrightness(config->display.brightness))
+    if (!displayEngine.configureBrightness(config->display.brightness, config->sensors.ambientLight.staleTimeoutMs))
     {
         Serial.println("[APP] Brightness configuration failed");
         return false;
@@ -588,7 +589,18 @@ void setup()
 void loop()
 {
 #if DIAGNOSTICS_LEVEL == 0
-    ambientLightService.configure(configurationManager.ambientLightConfig());
+    const auto ambientPolicy = configurationManager.ambientLightConfig();
+    ambientLightService.configure(ambientPolicy);
+    const auto& brightnessPolicy = configurationManager.brightnessConfig();
+    static auto submittedBrightness = brightnessPolicy;
+    static auto submittedStaleTimeout = ambientPolicy.staleTimeoutMs;
+    if (!submittedBrightness.sameAutomaticPolicy(brightnessPolicy) ||
+        submittedStaleTimeout != ambientPolicy.staleTimeoutMs)
+    {
+        displayEngine.submitBrightnessPolicy(brightnessPolicy, ambientPolicy.staleTimeoutMs);
+        submittedBrightness = brightnessPolicy;
+        submittedStaleTimeout = ambientPolicy.staleTimeoutMs;
+    }
     static uint64_t submittedLocation = configurationManager.locationResolutionRequest().generation;
     static WeatherService::Resolution pendingLocation{};
     static uint64_t nextLocationSaveMs = 0;

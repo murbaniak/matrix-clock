@@ -209,4 +209,17 @@ published, including unchanged lux. The FIFO slot can replace a pending
 ambient event and the dispatcher retains the latest event. A rejected publish
 leaves the latest state pending for retry. Stale and individual invalid samples
 can coexist with an available sensor. Recovery is announced on a valid read.
-No display or brightness component subscribes to ambient measurements in Step 28.
+The display task subscribes to the retained ambient measurement in Step 29.
+AutomaticBrightness updates an asymmetric elapsed-time EMA for each fresh sample,
+including in manual mode. It applies logarithmic interpolation, user correction,
+limits and hysteresis against the accepted target. The existing BrightnessController
+transitions to that target. View-relative brightness and PowerLimiter keep their
+existing positions in the rendering pipeline.
+
+Before a usable sample, automatic mode waits at fallback. An invalid sample can
+hold the last accepted target while the sensor is available and the last valid sample
+is fresh. Unavailability or expiry selects correction-independent fallback. A fresh
+recovery sample reseeds the filter. The display task checks freshness even without
+events. Authoritative automatic policy updates reach the display through a copied
+latest-value handoff. Existing input and settings paths own manual level, mode and
+correction changes.

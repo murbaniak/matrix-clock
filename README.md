@@ -11,9 +11,9 @@ content. Schema 5 exposes speed, delays, and loop gap in both firmware profiles.
 
 Step 26.4 is complete and manually validated in Wokwi, including saved brightness
 restoration after an AUX software reboot. Manual brightness uses five-percentage-point
-steps from 5% to 100%. Automatic correction uses ten-percentage-point steps from 25% to
-200% and leaves LED output at the configured fallback until automatic brightness calculation is implemented in Step 29. Schema 6 stores the two values
-independently, and the feedback overlay shows the selected value. The settings menu
+steps from 5% to 100%. Automatic correction uses a 20% to 200% grid in ten-point
+increments, with a 100% default. Both values are stored independently, and the
+feedback overlay shows the same sun icon and the selected percentage in either mode. The settings menu
 preceded ambient light measurement. Presence integration remains planned. [Roadmap](docs/ROADMAP.md)
 
 Step 27.1 is complete and manually validated in Wokwi. The physical settings menu
@@ -30,7 +30,8 @@ Step 27.4 is complete for the current development stage. Physical hardware
 validation remains outstanding. [Review report](docs/STEP_27_4_REVIEW.md)
 
 Step 28 completed ambient light measurement and recovery, with manual Wokwi
-acceptance. Automatic brightness calculation follows in Step 29.
+acceptance. Step 29 uses those measurements for automatic brightness. The shared
+sun overlay in Step 29.2 passed all four manual acceptance tests.
 [Ambient light configuration](docs/CONFIGURATION.md#ambient-light-sensor)
 
 ## Project features and plans

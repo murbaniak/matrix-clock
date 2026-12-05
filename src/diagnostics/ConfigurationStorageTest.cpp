@@ -1007,10 +1007,10 @@ namespace
         );
 
         fixture.source.display
-            .brightness.minimumLevel = 200;
+            .brightness.minBrightnessPercent = 90;
 
         fixture.source.display
-            .brightness.maximumLevel = 100;
+            .brightness.maxBrightnessPercent = 50;
 
         const bool semanticPrepared =
             writeSerializedConfiguration(
@@ -1691,10 +1691,10 @@ namespace
         // --------------------------------------------
 
         fixture.source.display
-            .brightness.minimumLevel = 200;
+            .brightness.minBrightnessPercent = 90;
 
         fixture.source.display
-            .brightness.maximumLevel = 100;
+            .brightness.maxBrightnessPercent = 50;
 
         testRejectedSave(
             storage,
@@ -1779,10 +1779,10 @@ namespace
         // --------------------------------------------
 
         fixture.source.display
-            .brightness.minimumLevel = 200;
+            .brightness.minBrightnessPercent = 90;
 
         fixture.source.display
-            .brightness.maximumLevel = 100;
+            .brightness.maxBrightnessPercent = 50;
 
         const ConfigurationStorageResult invalidSave =
             storage.save(
@@ -1974,11 +1974,11 @@ namespace
         auto& brightness =
             configuration.display.brightness;
 
-        brightness.minimumLevel = 0;
-        brightness.maximumLevel = 255;
+        brightness.minBrightnessPercent = 1;
+        brightness.maxBrightnessPercent = 100;
         brightness.manualPercent = 100;
-        brightness.fallbackLevel = 255;
-        brightness.deadband = 255;
+        brightness.fallbackBrightnessPercent = 100;
+        brightness.hysteresis.absoluteLevels = 255;
         brightness.transitionMs = UINT32_MAX;
 
         brightness.curvePointCount =
@@ -1994,9 +1994,9 @@ namespace
             brightness.curve[i].lux =
                 static_cast<float>(i * 100);
 
-            brightness.curve[i].level =
+            brightness.curve[i].brightnessPercent =
                 static_cast<uint8_t>(
-                    i * 255 /
+                    i * 100 /
                     (brightness.curvePointCount - 1)
                 );
         }
@@ -2850,10 +2850,10 @@ namespace
         );
 
         fixture.source.display.brightness
-            .minimumLevel = 200;
+            .minBrightnessPercent = 90;
 
         fixture.source.display.brightness
-            .maximumLevel = 100;
+            .maxBrightnessPercent = 50;
 
         const auto semanticResult = storage.save(
             ConfigTestFilePath,

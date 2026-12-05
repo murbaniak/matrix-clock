@@ -138,7 +138,7 @@ void InputController::adjustBrightness(bool increase)
     std::snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(current));
     const auto& appearance = _brightnessOverlay.appearance;
     const ContentRun runs[] = {
-        {nullptr, appearance.foregroundColor, manual ? FontSymbols::Sun : static_cast<uint32_t>('A')},
+        {nullptr, appearance.foregroundColor, FontSymbols::Sun},
         {percent, appearance.foregroundColor}
     };
     _displayEngine.showOverlay(runs, 2, appearance, _brightnessOverlay.durationMs);

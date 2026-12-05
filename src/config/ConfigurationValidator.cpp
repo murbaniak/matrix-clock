@@ -421,27 +421,42 @@ void ConfigurationValidator::validateDisplayBrightness(
         result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.manualPercent",
                         "Manual brightness must be 5 to 100 percent");
 
-    if (config.automaticCorrectionPercent < 25 || config.automaticCorrectionPercent > 200)
+    if (config.automaticCorrectionPercent < AutomaticCorrection::Minimum ||
+        config.automaticCorrectionPercent > AutomaticCorrection::Maximum)
         result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.automaticCorrectionPercent",
-                        "Automatic correction must be 25 to 200 percent");
+                        "Automatic correction must be 20 to 200 percent");
 
-    if (config.minimumLevel > config.maximumLevel)
+    if (config.minBrightnessPercent < 1 || config.maxBrightnessPercent > 100)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness",
+                        "Automatic limits must be within 1 to 100 percent");
+
+    if (!config.filter.riseTimeConstantMs || !config.filter.fallTimeConstantMs ||
+        config.filter.riseTimeConstantMs > ConfigurationLimits::MaxBrightnessFilterTimeMs ||
+        config.filter.fallTimeConstantMs > ConfigurationLimits::MaxBrightnessFilterTimeMs)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.filter",
+                        "Time constants must be 1 to 60000 ms");
+
+    if (config.hysteresis.relativePercent > 100)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.hysteresis.relativePercent",
+                        "Relative hysteresis must be 0 to 100 percent");
+
+    if (config.minBrightnessPercent > config.maxBrightnessPercent)
     {
         result.addError(
             ValidationErrorCode::ConflictingValues,
-            "display.brightness.minimumLevel",
+            "display.brightness.minBrightnessPercent",
             "Minimum brightness must not exceed "
             "maximum brightness"
         );
     }
     else
     {
-        if (config.fallbackLevel < config.minimumLevel ||
-            config.fallbackLevel > config.maximumLevel)
+        if (config.fallbackBrightnessPercent < config.minBrightnessPercent ||
+            config.fallbackBrightnessPercent > config.maxBrightnessPercent)
         {
             result.addError(
                 ValidationErrorCode::ValueOutOfRange,
-                "display.brightness.fallbackLevel",
+                "display.brightness.fallbackBrightnessPercent",
                 "Fallback brightness must be within "
                 "configured brightness limits"
             );
@@ -500,6 +515,14 @@ void ConfigurationValidator::validateBrightnessCurve(
             );
         }
 
+        if (point.brightnessPercent > 100)
+        {
+            std::snprintf(path, sizeof(path), "display.brightness.curve[%u].brightnessPercent",
+                          static_cast<unsigned>(i));
+            result.addError(ValidationErrorCode::ValueOutOfRange, path,
+                            "Curve brightness must be 0 to 100 percent");
+        }
+
         if (i == 0)
         {
             continue;
@@ -522,12 +545,12 @@ void ConfigurationValidator::validateBrightnessCurve(
             );
         }
 
-        if (point.level < previous.level)
+        if (point.brightnessPercent < previous.brightnessPercent)
         {
             std::snprintf(
                 path,
                 sizeof(path),
-                "display.brightness.curve[%u].level",
+                "display.brightness.curve[%u].brightnessPercent",
                 static_cast<unsigned>(i)
             );
 

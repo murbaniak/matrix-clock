@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 11,
+  "schemaVersion": 12,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -59,19 +59,29 @@
       "mode": "automatic",
       "manualPercent": 25,
       "automaticCorrectionPercent": 100,
-      "minimumLevel": 2,
-      "maximumLevel": 255,
-      "fallbackLevel": 64,
-      "deadband": 2,
+      "minBrightnessPercent": 1,
+      "maxBrightnessPercent": 100,
+      "fallbackBrightnessPercent": 20,
+      "filter": {
+        "riseTimeConstantMs": 2000,
+        "fallTimeConstantMs": 5000
+      },
+      "hysteresis": {
+        "absoluteLevels": 1,
+        "relativePercent": 3
+      },
       "transitionMs": 500,
       "curve": [
-        { "lux": 0, "level": 2 },
-        { "lux": 5, "level": 5 },
-        { "lux": 20, "level": 15 },
-        { "lux": 100, "level": 40 },
-        { "lux": 300, "level": 80 },
-        { "lux": 1000, "level": 160 },
-        { "lux": 2000, "level": 255 }
+        { "lux": 0, "brightnessPercent": 1 },
+        { "lux": 1, "brightnessPercent": 2 },
+        { "lux": 5, "brightnessPercent": 4 },
+        { "lux": 10, "brightnessPercent": 6 },
+        { "lux": 25, "brightnessPercent": 10 },
+        { "lux": 50, "brightnessPercent": 15 },
+        { "lux": 100, "brightnessPercent": 25 },
+        { "lux": 250, "brightnessPercent": 45 },
+        { "lux": 500, "brightnessPercent": 70 },
+        { "lux": 1000, "brightnessPercent": 100 }
       ]
     },
     "brightnessOverlay": {

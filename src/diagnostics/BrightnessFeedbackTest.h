@@ -22,10 +22,38 @@ namespace BrightnessFeedbackTest
                manualLevel(25) == 64 && manualLevel(100) == 255 &&
                manualPercent(0) == 5 && manualPercent(64) == 25 &&
                adjust(BrightnessMode::Automatic, 100, false) == 90 &&
-               adjust(BrightnessMode::Automatic, 29, false) == 25 &&
+               adjust(BrightnessMode::Automatic, 29, false) == 20 &&
                adjust(BrightnessMode::Automatic, 198, true) == 200 &&
                correctedLevel(64, 100) == 64 && correctedLevel(64, 150) == 96 &&
                correctedLevel(200, 200) == 255;
+    }
+
+    inline bool correctionGrid()
+    {
+        constexpr auto mode = BrightnessMode::Automatic;
+        constexpr uint8_t cases[][3] = {
+            {20, 30, 20}, {25, 30, 20}, {30, 40, 20}, {95, 100, 90},
+            {100, 110, 90}, {105, 110, 100}, {195, 200, 190}, {200, 200, 190}
+        };
+        for (const auto& row : cases)
+        {
+            for (const auto gesture : {ButtonAction::ShortPress, ButtonAction::Repeat})
+            {
+                if (inputAction({ButtonId::Plus, gesture}, false) != InputAction::MoreBrightness ||
+                    inputAction({ButtonId::Minus, gesture}, false) != InputAction::LessBrightness ||
+                    BrightnessAdjustment::adjust(mode, row[0], true) != row[1] ||
+                    BrightnessAdjustment::adjust(mode, row[0], false) != row[2])
+                    return false;
+            }
+        }
+
+        uint8_t fromMinimum = AutomaticCorrection::Minimum;
+        uint8_t fromMaximum = AutomaticCorrection::Maximum;
+        for (int i = AutomaticCorrection::Minimum; i < AutomaticCorrection::Default; i += AutomaticCorrection::Step)
+            fromMinimum = BrightnessAdjustment::adjust(mode, fromMinimum, true);
+        for (int i = AutomaticCorrection::Maximum; i > AutomaticCorrection::Default; i -= AutomaticCorrection::Step)
+            fromMaximum = BrightnessAdjustment::adjust(mode, fromMaximum, false);
+        return fromMinimum == AutomaticCorrection::Default && fromMaximum == AutomaticCorrection::Default;
     }
 
     inline bool gestures()
@@ -141,28 +169,34 @@ namespace BrightnessFeedbackTest
         config.appearance.presentation.scrollSpeed = 1;
         config.appearance.presentation.scrollStartDelayMs = 700;
         config.appearance.presentation.scrollEndDelayMs = 900;
-        const ContentRun longRuns[] = {
-            {nullptr, MatrixColors::White, 'A'}, {"200%", MatrixColors::Green}
-        };
-        const int32_t overflow = graphics.measureContent(longRuns, 2) - FrameBuffer::Width;
-        if (overflow <= 0 || !overlay.show(graphics, longRuns, 2, config.appearance, 100, 4000))
-            return false;
-        overlay.render(graphics, 4010);
-        const uint64_t endpoint = 4010 + 700 + overflow * 1000;
-        const uint64_t expiry = endpoint + 900;
-        if (overlay.expired(expiry))
-            return false;
-        overlay.render(graphics, endpoint);
-        if (overlay.expired(expiry - 1) || !overlay.expired(expiry))
-            return false;
-        if (!overlay.show(graphics, longRuns, 2, config.appearance, 100, expiry))
-            return false;
-        overlay.render(graphics, expiry);
-        return !overlay.expired(expiry + 100) && overlay.dismiss(expiry + 101) == expiry + 101 - 4000;
+        for (const char* percent : {"100%", "200%"})
+        {
+            const ContentRun longRuns[] = {
+                {nullptr, MatrixColors::White, FontSymbols::Sun}, {percent, MatrixColors::Green}
+            };
+            const int32_t overflow = graphics.measureContent(longRuns, 2) - FrameBuffer::Width;
+            if (overflow <= 0 || !overlay.show(graphics, longRuns, 2, config.appearance, 100, 4000))
+                return false;
+            overlay.render(graphics, 4010);
+            const uint64_t endpoint = 4010 + 700 + overflow * 1000;
+            const uint64_t expiry = endpoint + 900;
+            if (overlay.expired(expiry))
+                return false;
+            overlay.render(graphics, endpoint);
+            if (buffer.getPixel(FrameBuffer::Width - 1, 2) != MatrixColor(0, 128, 0, 0) ||
+                overlay.expired(expiry - 1) || !overlay.expired(expiry))
+                return false;
+            if (!overlay.show(graphics, longRuns, 2, config.appearance, 100, expiry))
+                return false;
+            overlay.render(graphics, expiry);
+            if (overlay.expired(expiry + 100) || overlay.dismiss(expiry + 101) != expiry + 101 - 4000)
+                return false;
+        }
+        return true;
     }
 
     inline bool run()
     {
-        return values() && gestures() && temporaryRestartGesture() && persistence() && overlay();
+        return values() && correctionGrid() && gestures() && temporaryRestartGesture() && persistence() && overlay();
     }
 }

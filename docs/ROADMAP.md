@@ -36,12 +36,14 @@
 
 - Step 28 integrated BH1750 ambient light measurement and schema 11 migration.
   Targeted Wokwi acceptance checks passed after the DevKit v1 pin naming correction.
+- Step 29.2 unified the brightness overlay icon and layout in both modes.
+  All four manual acceptance tests passed.
 
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 29 | Automatic brightness calculation |
+| 29 / 29.1 | Automatic brightness calculation and correction grid. Separate runtime validation remains open. |
 | 30 | Presence detection |
 | 30.1 | Indoor temperature with MAX6675. SHT31-D and BME280 are potential future replacements. |
 | 30.2 | Physical hardware validation, including BH1750 and outstanding Step 27.4 checks |

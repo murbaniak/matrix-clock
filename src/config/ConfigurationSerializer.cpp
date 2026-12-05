@@ -215,17 +215,15 @@ namespace
         object["manualPercent"] = config.manualPercent;
         object["automaticCorrectionPercent"] = config.automaticCorrectionPercent;
 
-        object["minimumLevel"] =
-            config.minimumLevel;
-
-        object["maximumLevel"] =
-            config.maximumLevel;
-
-        object["fallbackLevel"] =
-            config.fallbackLevel;
-
-        object["deadband"] =
-            config.deadband;
+        object["minBrightnessPercent"] = config.minBrightnessPercent;
+        object["maxBrightnessPercent"] = config.maxBrightnessPercent;
+        object["fallbackBrightnessPercent"] = config.fallbackBrightnessPercent;
+        auto filter = object["filter"].to<JsonObject>();
+        filter["riseTimeConstantMs"] = config.filter.riseTimeConstantMs;
+        filter["fallTimeConstantMs"] = config.filter.fallTimeConstantMs;
+        auto hysteresis = object["hysteresis"].to<JsonObject>();
+        hysteresis["absoluteLevels"] = config.hysteresis.absoluteLevels;
+        hysteresis["relativePercent"] = config.hysteresis.relativePercent;
 
         object["transitionMs"] =
             config.transitionMs;
@@ -243,7 +241,7 @@ namespace
                 curve.add<JsonObject>();
 
             entry["lux"] = point.lux;
-            entry["level"] = point.level;
+            entry["brightnessPercent"] = point.brightnessPercent;
         }
     }
 
@@ -1539,94 +1537,29 @@ namespace
     // Brightness curve point deserialization
     // --------------------------------------------------
 
-    bool deserializeBrightnessCurvePoint(
-        JsonVariantConst value,
-        const char* path,
-        BrightnessCurvePoint& config,
-        ValidationResult& result)
+    template<uint8_t Format>
+    bool deserializeBrightness(JsonVariantConst value, const char* path,
+                               BrightnessConfig& config, ValidationResult& result)
     {
         JsonObjectConst object;
-
         if (!readObject(value, path, object, result))
-        {
             return false;
-        }
 
-        static constexpr const char* properties[] =
-        {
-            "lux",
-            "level"
-        };
-
-        if (!validateProperties(
-                object, path, properties, result))
-        {
+        constexpr const char* oldManual[] = {"mode", "manualLevel", "minimumLevel",
+            "maximumLevel", "fallbackLevel", "deadband", "transitionMs", "curve"};
+        constexpr const char* oldPercent[] = {"mode", "manualPercent", "automaticCorrectionPercent",
+            "minimumLevel", "maximumLevel", "fallbackLevel", "deadband", "transitionMs", "curve"};
+        constexpr const char* current[] = {"mode", "manualPercent", "automaticCorrectionPercent",
+            "minBrightnessPercent", "maxBrightnessPercent", "fallbackBrightnessPercent",
+            "filter", "hysteresis", "transitionMs", "curve"};
+        if (!(Format == 0 ? validateProperties(object, path, oldManual, result) :
+              Format == 1 ? validateProperties(object, path, oldPercent, result) :
+                            validateProperties(object, path, current, result)))
             return false;
-        }
 
-        bool valid = true;
-
-        valid &= readProperty(
-            object, path, "lux",
-            config.lux, result, readFloat
-        );
-
-        valid &= readProperty(
-            object, path, "level",
-            config.level, result, readUnsigned<uint8_t>
-        );
-
-        return valid;
-    }
-
-    // --------------------------------------------------
-    // Brightness configuration deserialization
-    // --------------------------------------------------
-
-    template<bool Legacy>
-    bool deserializeBrightness(
-        JsonVariantConst value,
-        const char* path,
-        BrightnessConfig& config,
-        ValidationResult& result)
-    {
-        JsonObjectConst object;
-
-        if (!readObject(value, path, object, result))
-        {
-            return false;
-        }
-
-        static constexpr const char* properties[] =
-        {
-            "mode",
-            "manualLevel",
-            "minimumLevel",
-            "maximumLevel",
-            "fallbackLevel",
-            "deadband",
-            "transitionMs",
-            "curve"
-        };
-
-        constexpr const char* currentProperties[] = {
-            "mode", "manualPercent", "automaticCorrectionPercent", "minimumLevel",
-            "maximumLevel", "fallbackLevel", "deadband", "transitionMs", "curve"
-        };
-        if (!(Legacy ? validateProperties(object, path, properties, result)
-                     : validateProperties(object, path, currentProperties, result)))
-        {
-            return false;
-        }
-
-        bool valid = true;
-
-        valid &= readProperty(
-            object, path, "mode",
-            config.mode, result, readBrightnessMode
-        );
-
-        if (Legacy)
+        bool valid = readProperty(object, path, "mode", config.mode, result, readBrightnessMode);
+        valid &= readProperty(object, path, "transitionMs", config.transitionMs, result, readUnsigned<uint32_t>);
+        if constexpr (Format == 0)
         {
             uint8_t level = 0;
             valid &= readProperty(object, path, "manualLevel", level, result, readUnsigned<uint8_t>);
@@ -1634,97 +1567,106 @@ namespace
         }
         else
         {
-            valid &= readProperty(object, path, "manualPercent", config.manualPercent,
+            valid &= readProperty(object, path, "manualPercent", config.manualPercent, result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "automaticCorrectionPercent", config.automaticCorrectionPercent,
                                   result, readUnsigned<uint8_t>);
-            valid &= readProperty(object, path, "automaticCorrectionPercent",
-                                  config.automaticCorrectionPercent, result, readUnsigned<uint8_t>);
         }
 
-        valid &= readProperty(
-            object, path, "minimumLevel",
-            config.minimumLevel, result,
-            readUnsigned<uint8_t>
-        );
+        uint8_t oldMin = 0, oldMax = 0, oldFallback = 0, oldDeadband = 0;
+        if constexpr (Format < 2)
+        {
+            valid &= readProperty(object, path, "minimumLevel", oldMin, result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "maximumLevel", oldMax, result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "fallbackLevel", oldFallback, result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "deadband", oldDeadband, result, readUnsigned<uint8_t>);
+            if (valid && (oldMin > oldMax || oldFallback < oldMin || oldFallback > oldMax))
+            {
+                result.addError(ValidationErrorCode::ConflictingValues, path, "Invalid legacy brightness limits");
+                valid = false;
+            }
+        }
+        else
+        {
+            valid &= readProperty(object, path, "minBrightnessPercent", config.minBrightnessPercent,
+                                  result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "maxBrightnessPercent", config.maxBrightnessPercent,
+                                  result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "fallbackBrightnessPercent", config.fallbackBrightnessPercent,
+                                  result, readUnsigned<uint8_t>);
+            valid &= readProperty(object, path, "filter", config.filter, result,
+                [](JsonVariantConst value, const char* memberPath, BrightnessConfig::Filter& filter,
+                   ValidationResult& errors)
+                {
+                    JsonObjectConst fields;
+                    constexpr const char* names[] = {"riseTimeConstantMs", "fallTimeConstantMs"};
+                    if (!readObject(value, memberPath, fields, errors) ||
+                        !validateProperties(fields, memberPath, names, errors))
+                        return false;
+                    bool valid = readProperty(fields, memberPath, names[0], filter.riseTimeConstantMs,
+                                              errors, readUnsigned<uint32_t>);
+                    valid &= readProperty(fields, memberPath, names[1], filter.fallTimeConstantMs,
+                                          errors, readUnsigned<uint32_t>);
+                    return valid;
+                });
+            valid &= readProperty(object, path, "hysteresis", config.hysteresis, result,
+                [](JsonVariantConst value, const char* memberPath, BrightnessConfig::Hysteresis& hysteresis,
+                   ValidationResult& errors)
+                {
+                    JsonObjectConst fields;
+                    constexpr const char* names[] = {"absoluteLevels", "relativePercent"};
+                    if (!readObject(value, memberPath, fields, errors) ||
+                        !validateProperties(fields, memberPath, names, errors))
+                        return false;
+                    bool valid = readProperty(fields, memberPath, names[0], hysteresis.absoluteLevels,
+                                              errors, readUnsigned<uint8_t>);
+                    valid &= readProperty(fields, memberPath, names[1], hysteresis.relativePercent,
+                                          errors, readUnsigned<uint8_t>);
+                    return valid;
+                });
+        }
 
-        valid &= readProperty(
-            object, path, "maximumLevel",
-            config.maximumLevel, result,
-            readUnsigned<uint8_t>
-        );
-
-        valid &= readProperty(
-            object, path, "fallbackLevel",
-            config.fallbackLevel, result,
-            readUnsigned<uint8_t>
-        );
-
-        valid &= readProperty(
-            object, path, "deadband",
-            config.deadband, result,
-            readUnsigned<uint8_t>
-        );
-
-        valid &= readProperty(
-            object, path, "transitionMs",
-            config.transitionMs, result,
-            readUnsigned<uint32_t>
-        );
-
-        char arrayPath[
-            ConfigurationLimits::MaxValidationPathLength + 1
-        ];
-
-        makePropertyPath(
-            arrayPath,
-            sizeof(arrayPath),
-            path,
-            "curve"
-        );
-
+        char arrayPath[ConfigurationLimits::MaxValidationPathLength + 1];
+        makePropertyPath(arrayPath, sizeof(arrayPath), path, "curve");
         JsonArrayConst curve;
-
-        if (!readArray(
-                object["curve"],
-                arrayPath,
-                curve,
-                2,
-                ConfigurationLimits::MaxBrightnessCurvePoints,
-                result))
-        {
+        if (!readArray(object["curve"], arrayPath, curve, 2,
+                       ConfigurationLimits::MaxBrightnessCurvePoints, result))
             return false;
-        }
 
-        config.curvePointCount =
-            static_cast<uint8_t>(curve.size());
-
-        // Clear unused entries inherited from defaults.
-
-        for (auto& point : config.curve)
+        if constexpr (Format == 2)
         {
-            point = BrightnessCurvePoint{};
+            config.curvePointCount = static_cast<uint8_t>(curve.size());
+            for (auto& point : config.curve)
+                point = {};
         }
-
-        char entryPath[
-            ConfigurationLimits::MaxValidationPathLength + 1
-        ];
-
+        BrightnessCurvePoint previous{};
         for (size_t i = 0; i < curve.size(); ++i)
         {
-            makeArrayPath(
-                entryPath,
-                sizeof(entryPath),
-                arrayPath,
-                i
-            );
-
-            valid &= deserializeBrightnessCurvePoint(
-                curve[i],
-                entryPath,
-                config.curve[i],
-                result
-            );
+            char entryPath[ConfigurationLimits::MaxValidationPathLength + 1];
+            makeArrayPath(entryPath, sizeof(entryPath), arrayPath, i);
+            JsonObjectConst point;
+            constexpr const char* names[] = {"lux", Format < 2 ? "level" : "brightnessPercent"};
+            if (!readObject(curve[i], entryPath, point, result) || !validateProperties(point, entryPath, names, result))
+            {
+                valid = false;
+                continue;
+            }
+            BrightnessCurvePoint parsed{};
+            bool pointValid = readProperty(point, entryPath, names[0], parsed.lux, result, readFloat);
+            pointValid &= readProperty(point, entryPath, names[1], parsed.brightnessPercent, result, readUnsigned<uint8_t>);
+            if constexpr (Format < 2)
+            {
+                if (pointValid && (parsed.lux < 0 || (i && (parsed.lux <= previous.lux ||
+                    parsed.brightnessPercent < previous.brightnessPercent))))
+                {
+                    result.addError(ValidationErrorCode::InvalidOrdering, entryPath, "Invalid legacy brightness curve");
+                    pointValid = false;
+                }
+                previous = parsed;
+            }
+            else
+                config.curve[i] = parsed;
+            valid &= pointValid;
         }
-
         return valid;
     }
 
@@ -2449,7 +2391,8 @@ namespace
         valid &= readProperty(
             object, path, "brightness",
             config.brightness, result,
-            legacyBrightness ? deserializeBrightness<true> : deserializeBrightness<false>
+            legacyBrightness ? deserializeBrightness<0> :
+            schemaVersion < 12 ? deserializeBrightness<1> : deserializeBrightness<2>
         );
 
         if (!legacyBrightness)

@@ -18,6 +18,7 @@
 
 #include "LedMatrixDriver.h"
 #include "BrightnessController.h"
+#include "AutomaticBrightness.h"
 #include "TemporaryOverlay.h"
 #include "ViewRegistry.h"
 #include "DisplaySequence.h"
@@ -31,7 +32,7 @@ enum class DisplayMode : uint8_t
 
 enum class ModalExitBehavior : uint8_t { RestartSequence, ResumeSequence };
 
-class DisplayEngine
+class DisplayEngine : public EventListener
 {
 public:
     DisplayEngine(
@@ -70,7 +71,8 @@ public:
     void applyManualBrightness(uint8_t percent);
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
     void applyAutomaticCorrection(uint8_t percent);
-    void setCalculatedAutomaticBrightness(uint8_t level);
+    void onEvent(const Event& event) override;
+    void submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs);
     void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
                      uint32_t durationMs);
     void dismissOverlay();
@@ -78,7 +80,7 @@ public:
     bool configureManualViewTimeout(uint32_t timeoutMs);
 
     bool configureBrightness(
-        const BrightnessConfig& config
+        const BrightnessConfig& config, uint32_t staleTimeoutMs
     );    
 
 private:
@@ -116,10 +118,11 @@ private:
 
     BrightnessController _brightnessController;
     BrightnessMode _brightnessMode = BrightnessMode::Automatic;
-    uint8_t _automaticCorrectionPercent = 100;
-    uint8_t _calculatedAutomaticLevel = 0;
-    uint8_t _fallbackBrightness = 64;
-    bool _hasCalculatedAutomaticLevel = false;
+    AutomaticBrightness _automaticBrightness;
+    portMUX_TYPE _brightnessPolicyLock = portMUX_INITIALIZER_UNLOCKED;
+    BrightnessConfig _pendingBrightnessPolicy;
+    uint32_t _pendingStaleTimeoutMs = 0;
+    bool _brightnessPolicyReady = false;
 
     std::atomic<uint8_t> _targetBrightness;
 

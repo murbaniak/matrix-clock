@@ -470,10 +470,13 @@ namespace
 
         brightness.mode = BrightnessMode::Manual;
         brightness.manualPercent = 100;
-        brightness.minimumLevel = 0;
-        brightness.maximumLevel = 200;
-        brightness.fallbackLevel = 80;
-        brightness.deadband = 3;
+        brightness.automaticCorrectionPercent = 25;
+        brightness.minBrightnessPercent = 1;
+        brightness.maxBrightnessPercent = 80;
+        brightness.fallbackBrightnessPercent = 32;
+        brightness.hysteresis.absoluteLevels = 3;
+        brightness.filter = {1500, 6200};
+        brightness.hysteresis.relativePercent = 7;
         brightness.transitionMs = 750;
 
         brightness.curvePointCount = 4;
@@ -481,7 +484,7 @@ namespace
         brightness.curve[0] = {0.0f, 0};
         brightness.curve[1] = {12.5f, 20};
         brightness.curve[2] = {125.25f, 80};
-        brightness.curve[3] = {1500.0f, 200};
+        brightness.curve[3] = {1500.0f, 100};
 
         // Display presence policy
 
@@ -619,11 +622,11 @@ namespace
 
         auto& brightness = config.display.brightness;
 
-        brightness.minimumLevel = 0;
-        brightness.maximumLevel = 255;
+        brightness.minBrightnessPercent = 1;
+        brightness.maxBrightnessPercent = 100;
         brightness.manualPercent = 100;
-        brightness.fallbackLevel = 255;
-        brightness.deadband = 255;
+        brightness.fallbackBrightnessPercent = 100;
+        brightness.hysteresis.absoluteLevels = 255;
 
         brightness.transitionMs =
             std::numeric_limits<uint32_t>::max();
@@ -638,9 +641,9 @@ namespace
             brightness.curve[i].lux =
                 static_cast<float>(i * 100);
 
-            brightness.curve[i].level =
+            brightness.curve[i].brightnessPercent =
                 static_cast<uint8_t>(
-                    i * 255 /
+                    i * 100 /
                     (brightness.curvePointCount - 1)
                 );
         }
@@ -1116,23 +1119,23 @@ namespace
         check(statistics, decode() && !migrated &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
-              "Schema 11 round-trips manual timeout and manual-only entry");
+              "Schema 12 round-trips manual timeout and manual-only entry");
         check(statistics, fixture.restored.display.views.date.mode == ViewMode::Off,
-              "Schema 11 preserves disabled view availability");
+              "Schema 12 preserves disabled view availability");
         check(statistics, appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 &&
               appearance.backgroundColor == MatrixColors::Red && appearance.backgroundBrightness == 60,
-              "Schema 11 round-trips foreground and background appearance");
+              "Schema 12 round-trips foreground and background appearance");
         check(statistics, appearance.presentation == ContentPresentationConfig{
                     ContentAlignment::Right, ContentOverflow::Scroll, ScrollMode::Once, 13, 1400, 800, 9},
-              "Schema 11 round-trips presentation");
+              "Schema 12 round-trips presentation");
         check(statistics, fixture.restored.display.brightness.manualPercent == 80 &&
               fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
               fixture.restored.display.brightnessOverlay.durationMs == 4500,
-              "Schema 11 round-trips brightness settings and overlay");
+              "Schema 12 round-trips brightness settings and overlay");
         check(statistics, fixture.restored.display.settingsMenu.inactivityTimeoutMs == 12345 &&
               fixture.restored.display.settingsMenu.appearance.foregroundColor == MatrixColors::Green,
-              "Schema 11 round-trips menu appearance and timeout");
+              "Schema 12 round-trips menu appearance and timeout");
 
         JsonDocument legacy;
         if (deserializeJson(legacy, fixture.originalJson.content()))
@@ -1142,23 +1145,34 @@ namespace
         }
 
         check(statistics, fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColors::Yellow,
-              "Schema 11 round-trips the editing color");
+              "Schema 12 round-trips the editing color");
         legacy["display"]["settingsMenu"].remove("editingForegroundColor");
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && !migrated &&
               fixture.restored.display.settingsMenu.editingForegroundColor == MatrixColor(255, 191, 0, 0),
-              "Schema 11 defaults the optional editing color");
+              "Schema 12 defaults the optional editing color");
 
         check(statistics, fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Content &&
               fixture.restored.display.views.date.duration.minimumDurationMs == 25 &&
               fixture.restored.display.views.date.duration.maximumDurationMs == 65000,
-              "Schema 11 round-trips per-view timing");
+              "Schema 12 round-trips per-view timing");
 
         fixture.restored.display.views.date.duration.maximumDurationMs = 24;
         check(statistics, !ConfigurationValidator::validate(fixture.restored, registry, fixture.validation) &&
               containsValidationError(fixture.validation, ValidationErrorCode::ValueOutOfRange,
                        "display.views.date.maximumDurationMs"),
               "Reject a duration maximum shorter than its minimum");
+
+        legacy["schemaVersion"] = 11;
+        useLegacyBrightness(legacy);
+        fixture.originalJson.clear();
+        check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
+              fixture.restored.display.brightness.automaticCorrectionPercent == 170 &&
+              fixture.restored.display.brightness.fallbackBrightnessPercent == 20 &&
+              fixture.restored.display.brightness.curvePointCount == 10 &&
+              fixture.restored.display.brightness.filter.riseTimeConstantMs == 2000 &&
+              fixture.restored.display.brightness.hysteresis.relativePercent == 3,
+              "Schema 11 preserves user brightness and initializes automatic policy");
 
         legacy["schemaVersion"] = 10;
         useLegacyAmbientLight(legacy, false, 750);
@@ -1929,7 +1943,7 @@ namespace
                     curve.add<JsonObject>();
 
                 point["lux"] = 0;
-                point["level"] = 2;
+                point["brightnessPercent"] = 2;
             },
             Code::InvalidArrayCount,
             "display.brightness.curve"
@@ -1957,7 +1971,7 @@ namespace
                     }
 
                     point["lux"] = 3000;
-                    point["level"] = 255;
+                    point["brightnessPercent"] = 255;
                 }
             },
             Code::InvalidArrayCount,
@@ -1971,10 +1985,10 @@ namespace
             [](JsonDocument& doc)
             {
                 doc["display"]["brightness"]["curve"]
-                [0].as<JsonObject>().remove("level");
+                [0].as<JsonObject>().remove("brightnessPercent");
             },
             Code::MissingProperty,
-            "display.brightness.curve[0].level"
+            "display.brightness.curve[0].brightnessPercent"
         );
 
         testModifiedJson(
@@ -2127,8 +2141,8 @@ namespace
         // Both values are valid uint8_t values.
         // Their relationship is semantically invalid.
 
-        fixture.source.display.brightness.minimumLevel = 200;
-        fixture.source.display.brightness.maximumLevel = 100;
+        fixture.source.display.brightness.minBrightnessPercent = 90;
+        fixture.source.display.brightness.maxBrightnessPercent = 50;
 
         fixture.originalJson.clear();
 
@@ -2182,8 +2196,8 @@ namespace
 
         check(
             statistics,
-            fixture.restored.display.brightness.minimumLevel == 200 &&
-            fixture.restored.display.brightness.maximumLevel == 100,
+            fixture.restored.display.brightness.minBrightnessPercent == 90 &&
+            fixture.restored.display.brightness.maxBrightnessPercent == 50,
             "Original numeric values preserved"
         );
 
@@ -2323,7 +2337,8 @@ namespace
             statistics,
             config.display.brightness.mode ==
                 BrightnessMode::Manual &&
-            config.display.brightness.manualPercent == 100,
+            config.display.brightness.manualPercent == 100 &&
+            config.display.brightness.automaticCorrectionPercent == 25,
             "Brightness settings restored"
         );
 
@@ -2331,7 +2346,10 @@ namespace
             statistics,
             config.display.brightness.curvePointCount == 4 &&
             config.display.brightness.curve[2].lux == 125.25f &&
-            config.display.brightness.curve[2].level == 80,
+            config.display.brightness.curve[2].brightnessPercent == 80 &&
+            config.display.brightness.filter.riseTimeConstantMs == 1500 &&
+            config.display.brightness.filter.fallTimeConstantMs == 6200 &&
+            config.display.brightness.hysteresis.relativePercent == 7,
             "Brightness curve restored"
         );
 

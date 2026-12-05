@@ -1645,8 +1645,8 @@ bool ConfigurationStorage::testTemporaryConfiguration(
     // Reject invalid candidate without overwriting
     // the previously prepared file.
 
-    fixture->source.display.brightness.minimumLevel = 200;
-    fixture->source.display.brightness.maximumLevel = 100;
+    fixture->source.display.brightness.minBrightnessPercent = 90;
+    fixture->source.display.brightness.maxBrightnessPercent = 50;
 
     result = prepareTemporaryConfiguration(
         *this,
@@ -1668,8 +1668,8 @@ bool ConfigurationStorage::testTemporaryConfiguration(
 
     // Restore the original valid candidate in memory.
 
-    fixture->source.display.brightness.minimumLevel = 2;
-    fixture->source.display.brightness.maximumLevel = 255;
+    fixture->source.display.brightness.minBrightnessPercent = 1;
+    fixture->source.display.brightness.maxBrightnessPercent = 100;
 
     result = load(
         TestPath,
@@ -1963,8 +1963,8 @@ bool ConfigurationStorage::testSafeConfigurationSave(
     // committed configurations.
     // ----------------------------------------
 
-    fixture->candidate.display.brightness.minimumLevel = 200;
-    fixture->candidate.display.brightness.maximumLevel = 100;
+    fixture->candidate.display.brightness.minBrightnessPercent = 90;
+    fixture->candidate.display.brightness.maxBrightnessPercent = 50;
 
     check(
         saveCandidate() ==
@@ -1992,8 +1992,8 @@ bool ConfigurationStorage::testSafeConfigurationSave(
         "Rejected candidate does not create temporary file"
     );
 
-    fixture->candidate.display.brightness.minimumLevel = 2;
-    fixture->candidate.display.brightness.maximumLevel = 255;
+    fixture->candidate.display.brightness.minBrightnessPercent = 1;
+    fixture->candidate.display.brightness.maxBrightnessPercent = 100;
 
     // ----------------------------------------
     // Missing primary with valid backup.

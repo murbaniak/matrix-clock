@@ -494,17 +494,27 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
         )
     );
 
+    for (const uint8_t correction : {19, 20, 25, 200, 201})
+    {
+        reset();
+        brightness.automaticCorrectionPercent = correction;
+        const bool inRange = correction == 20 || correction == 25 || correction == 200;
+        expect("Automatic correction range preserves off-grid values",
+               inRange ? valid() : invalid("display.brightness.automaticCorrectionPercent",
+                                            ValidationErrorCode::ValueOutOfRange));
+    }
+
     // Test 3: Inconsistent brightness limits.
 
     reset();
 
-    brightness.minimumLevel = 200;
-    brightness.maximumLevel = 100;
+    brightness.minBrightnessPercent = 90;
+    brightness.maxBrightnessPercent = 50;
 
     expect(
         "Inconsistent brightness limits",
         invalid(
-            "display.brightness.minimumLevel",
+            "display.brightness.minBrightnessPercent",
             ValidationErrorCode::ConflictingValues
         )
     );
@@ -527,31 +537,44 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
 
     reset();
 
-    brightness.fallbackLevel = 0;
+    brightness.fallbackBrightnessPercent = 0;
 
     expect(
         "Fallback brightness outside limits",
         invalid(
-            "display.brightness.fallbackLevel",
+            "display.brightness.fallbackBrightnessPercent",
             ValidationErrorCode::ValueOutOfRange
         )
     );
 
-    // Test 6: Zero automatic fallback permitted.
+    // Test 6: Zero automatic minimum rejected.
 
     reset();
 
-    brightness.minimumLevel = 0;
-    brightness.fallbackLevel = 0;
+    brightness.minBrightnessPercent = 0;
+    brightness.fallbackBrightnessPercent = 0;
 
-    expect("Zero brightness permitted", valid());
+    expect("Zero automatic brightness rejected", !valid());
+
+    reset();
+    brightness.filter.riseTimeConstantMs = 0;
+    expect("Reject zero EMA time constant",
+           invalid("display.brightness.filter", ValidationErrorCode::ValueOutOfRange));
+    reset();
+    brightness.filter.fallTimeConstantMs = ConfigurationLimits::MaxBrightnessFilterTimeMs + 1;
+    expect("Reject excessive EMA time constant",
+           invalid("display.brightness.filter", ValidationErrorCode::ValueOutOfRange));
+    reset();
+    brightness.hysteresis.relativePercent = 101;
+    expect("Reject excessive relative hysteresis",
+           invalid("display.brightness.hysteresis.relativePercent", ValidationErrorCode::ValueOutOfRange));
 
     // Test 7: Immediate brightness transition.
 
     reset();
 
     brightness.transitionMs = 0;
-    brightness.deadband = 0;
+    brightness.hysteresis.absoluteLevels = 0;
 
     expect("Immediate brightness transition", valid());
 
@@ -660,12 +683,12 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
 
     reset();
 
-    brightness.curve[2].level = 1;
+    brightness.curve[2].brightnessPercent = 1;
 
     expect(
         "Decreasing curve brightness",
         invalid(
-            "display.brightness.curve[2].level",
+            "display.brightness.curve[2].brightnessPercent",
             ValidationErrorCode::InvalidOrdering
         )
     );
@@ -674,8 +697,8 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
 
     reset();
 
-    brightness.curve[2].level =
-        brightness.curve[1].level;
+    brightness.curve[2].brightnessPercent =
+        brightness.curve[1].brightnessPercent;
 
     expect("Equal curve brightness levels", valid());
 
@@ -683,8 +706,8 @@ void testDisplayBrightnessValidation(ApplicationConfig& config, ValidationResult
 
     reset();
 
-    brightness.minimumLevel = 10;
-    brightness.maximumLevel = 100;
+    brightness.minBrightnessPercent = 10;
+    brightness.maxBrightnessPercent = 100;
 
     expect("Curve clamping permitted", valid());
 
@@ -1817,7 +1840,7 @@ void testConfigurationManager(
         "Production defaults",
         !snapshot.services.wifi.enabled &&
         snapshot.display.brightness.manualPercent == 25 &&
-        snapshot.display.brightness.fallbackLevel == 64
+        snapshot.display.brightness.fallbackBrightnessPercent == 20
     );
 
     // Test 8: Snapshot independence.
@@ -1885,7 +1908,7 @@ void testConfigurationManager(
         ) == 0 &&
         snapshot.services.wifi.channel == 6 &&
         snapshot.display.brightness.manualPercent == 100 &&
-        snapshot.display.brightness.fallbackLevel == 255 &&
+        snapshot.display.brightness.fallbackBrightnessPercent == 20 &&
         revision == 1
     );
 

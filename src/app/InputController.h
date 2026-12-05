@@ -23,7 +23,7 @@ private:
     BrightnessChanges& _changes;
     BrightnessMode _brightnessMode = BrightnessMode::Automatic;
     uint8_t _manualPercent = 25;
-    uint8_t _automaticCorrectionPercent = 100;
+    uint8_t _automaticCorrectionPercent = AutomaticCorrection::Default;
     BrightnessOverlayConfig _brightnessOverlay;
 
     InputGestures _gestures;

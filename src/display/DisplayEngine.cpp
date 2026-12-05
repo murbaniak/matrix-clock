@@ -1,6 +1,7 @@
 #include "DisplayEngine.h"
 #include "BrightnessAdjustment.h"
 #include "../config/ViewsConfig.h"
+#include "../app/AppEvents.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -525,30 +526,30 @@ void DisplayEngine::applyBrightnessMode(BrightnessMode mode, uint8_t manualPerce
     _brightnessMode = mode;
     if (mode == BrightnessMode::Manual)
         applyManualBrightness(manualPercent);
-    else if (_hasCalculatedAutomaticLevel)
-        applyAutomaticCorrection(_automaticCorrectionPercent);
     else
-        setTargetBrightness(_fallbackBrightness);
+        _automaticBrightness.acceptCurrentCandidate();
 }
 
 void DisplayEngine::applyAutomaticCorrection(uint8_t percent)
 {
-    if (!isDisplayTaskContext())
-        return;
-
-    _automaticCorrectionPercent = percent;
-    if (_brightnessMode == BrightnessMode::Automatic && _hasCalculatedAutomaticLevel)
-        setTargetBrightness(BrightnessAdjustment::correctedLevel(_calculatedAutomaticLevel, percent));
+    if (isDisplayTaskContext())
+        _automaticBrightness.setCorrection(percent);
 }
 
-void DisplayEngine::setCalculatedAutomaticBrightness(uint8_t level)
+void DisplayEngine::onEvent(const Event& event)
 {
-    if (!isDisplayTaskContext())
-        return;
+    AmbientLightMeasurement sample{};
+    if (event.id() == AppEvents::AmbientLightChanged && event.getPayload(sample))
+        _automaticBrightness.observe(sample, monotonicMs());
+}
 
-    _calculatedAutomaticLevel = level;
-    _hasCalculatedAutomaticLevel = true;
-    applyAutomaticCorrection(_automaticCorrectionPercent);
+void DisplayEngine::submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs)
+{
+    portENTER_CRITICAL(&_brightnessPolicyLock);
+    _pendingBrightnessPolicy = config;
+    _pendingStaleTimeoutMs = staleTimeoutMs;
+    _brightnessPolicyReady = true;
+    portEXIT_CRITICAL(&_brightnessPolicyLock);
 }
 
 void DisplayEngine::showOverlay(const ContentRun* runs, size_t count,
@@ -591,7 +592,7 @@ uint8_t DisplayEngine::getTargetBrightness() const
 }
 
 bool DisplayEngine::configureBrightness(
-    const BrightnessConfig& config)
+    const BrightnessConfig& config, uint32_t staleTimeoutMs)
 {
     if (_taskHandle != nullptr)
     {
@@ -603,14 +604,16 @@ bool DisplayEngine::configureBrightness(
         return false;
     }
 
+    _automaticBrightness.configure(config, staleTimeoutMs);
+    _automaticBrightness.setCorrection(config.automaticCorrectionPercent);
+    _automaticBrightness.update(monotonicMs());
+
     const uint8_t initialBrightness =
         config.mode == BrightnessMode::Manual
             ? BrightnessAdjustment::manualLevel(config.manualPercent)
-            : config.fallbackLevel;
+            : _automaticBrightness.target();
 
     _brightnessMode = config.mode;
-    _fallbackBrightness = config.fallbackLevel;
-    _automaticCorrectionPercent = config.automaticCorrectionPercent;
     _brightnessTransitionMs = config.transitionMs;
 
     _targetBrightness.store(
@@ -707,17 +710,37 @@ void DisplayEngine::run()
     uint64_t statsStartMs =
         monotonicMs();
 
+    const char* reportedState = nullptr;
+    uint64_t brightnessReportMs = statsStartMs;
+    BrightnessConfig nextPolicy;
+
     for (;;)
     {
         if (_modalView && _modalView->modalExpired(monotonicMs()))
             dismissModalView();
 
-        // Deliver events to all subscribed listeners.
+        portENTER_CRITICAL(&_brightnessPolicyLock);
+        const bool policyReady = _brightnessPolicyReady;
+        uint32_t nextStaleTimeoutMs = 0;
+        if (policyReady)
+        {
+            nextPolicy = _pendingBrightnessPolicy;
+            nextStaleTimeoutMs = _pendingStaleTimeoutMs;
+            _brightnessPolicyReady = false;
+        }
+        portEXIT_CRITICAL(&_brightnessPolicyLock);
+        if (policyReady)
+        {
+            _automaticBrightness.configure(nextPolicy, nextStaleTimeoutMs);
+            _brightnessTransitionMs = nextPolicy.transitionMs;
+        }
 
         _eventDispatcher.dispatchPending();
-
-        const uint64_t nowMs =
-            monotonicMs();
+        const uint64_t nowMs = monotonicMs();
+        _automaticBrightness.update(nowMs);
+        const bool manual = _brightnessMode == BrightnessMode::Manual;
+        if (!manual)
+            setTargetBrightness(_automaticBrightness.target());
 
         // Process the latest brightness request.
 
@@ -779,6 +802,26 @@ void DisplayEngine::run()
                 monotonicMs();
 
             transmittedFrames++;
+        }
+
+        static constexpr const char* states[] = {"AUTO_WAITING", "AUTO_TRACKING", "AUTO_HOLD", "AUTO_FALLBACK"};
+        const char* state = manual ? "MANUAL" : states[static_cast<size_t>(_automaticBrightness.state())];
+        if (state != reportedState || nowMs - brightnessReportMs >= 5000)
+        {
+            reportedState = state;
+            brightnessReportMs = nowMs;
+            const auto& sample = _automaticBrightness.latest();
+            Serial.printf("[BRIGHTNESS] mode=%s state=%s raw=%.2f filtered=%.2f valid=%u available=%u "
+                          "fresh=%u base=%.2f%% correction=%u%% candidate=%u target=%u current=%u effective=%u\r\n",
+                          manual ? "manual" : "automatic", state, static_cast<double>(sample.lux),
+                          static_cast<double>(_automaticBrightness.filteredLux()), static_cast<unsigned>(sample.valid),
+                          static_cast<unsigned>(sample.available),
+                          static_cast<unsigned>(_automaticBrightness.hasFilteredSample()),
+                          static_cast<double>(_automaticBrightness.basePercent()),
+                          static_cast<unsigned>(_automaticBrightness.correction()),
+                          static_cast<unsigned>(_automaticBrightness.candidate()), static_cast<unsigned>(targetBrightness),
+                          static_cast<unsigned>(currentBrightness),
+                          static_cast<unsigned>(_driver.getPowerStatus().effectiveBrightness));
         }
 
         // Periodic diagnostic statistics.

@@ -78,13 +78,12 @@ afterward. [Presentation properties](CONFIGURATION.md#content-presentation)
 
 Use a temporary Wokwi Basic configuration and a fresh simulator tab. Test both brightness
 modes. In manual mode, tap and hold PLUS/MINUS, checking 5-point steps and both 5% and 100%
-limits. Automatic mode uses 10-point steps between 25% and 200%. Check that fallback
-output stays steady while the correction changes because ambient light measurement and
-automatic brightness calculation are pending. Release after a hold and check that
-there is no extra adjustment. At a limit, verify that the overlay still appears.
+limits. Automatic mode uses a 20% to 200% grid in 10-point increments. Check that the
+overlay shows the correction while the target responds to usable light data.
+Release after a hold and check that there is no extra adjustment. At a limit, verify that the overlay still appears.
 
-Check both overlay symbols, centered short values, and the scroll of an oversized
-percentage such as 200%. Lower overlay scroll speed to verify it stays visible through
+Check the sun icon and matching spacing in both modes. Verify that short values
+are centered and that the full 100% and 200% values scroll into view. Lower overlay scroll speed to verify it stays visible through
 the endpoint delay. Let it expire during cycling and during manual navigation, checking
 the underlying view and remaining time. Try SELECT short and long presses and SET
 while the overlay is active. PLUS and MINUS have no global effect in settings.
@@ -204,7 +203,7 @@ failed samples make the sensor unavailable. The next recovery probe is due
 five seconds after the threshold, then the first valid reading confirms
 recovery. For missing-at-startup coverage, set the switch value to `"1"` in a
 disposable diagram copy before launching. The clock should keep running and
-changing illumination should leave brightness behavior unchanged.
+changing illumination should leave brightness unchanged in manual mode.
 
 Wokwi Basic prints lux, validity, freshness and counters every five seconds.
 Use this trace for manual measurements without booting the Extended regression
@@ -213,6 +212,30 @@ to false in a disposable configuration, rebuild the Wokwi filesystem and normal
 firmware, then confirm the counters stop advancing. Restore both normal files
 afterward. Runtime enable/disable application is checked with focused fixtures.
 Use a physical BH1750 for bus timeout, timing and address validation.
+
+### Automatic brightness manual checks
+
+Use Wokwi Basic in a fresh simulator tab. The deployable Wokwi profile starts in
+manual mode on a clean filesystem. Select AUTO in the Display settings menu and
+watch the five-second `[BRIGHTNESS]` report. Compare filtered lux, candidate,
+target, current and effective brightness. Move the potentiometer between dark and
+bright positions. The rise should settle faster than the fall. The endpoints
+should settle at internal levels 3 and 255 at 100% correction, subject to power
+limiting for effective output.
+
+Move the fault switch right and watch for HOLD followed by FALLBACK. The short
+hold may require observing the state transition log. Fallback is 51 at factory
+defaults and should ignore PLUS/MINUS corrections. Move the switch left and wait
+for the retry and a new valid sample. Tracking should resume from that sample.
+Check that PLUS/MINUS changes the target with fresh light, and that the overlay
+continues to show the correction. Check that 100% is reachable from both
+limits by tapping and holding PLUS or MINUS. At a boundary, confirm the overlay
+still appears and the no-op does not schedule a save. Start from a disposable
+configuration with a saved 25% correction and check that it stays 25% until
+you press PLUS (30%) or MINUS (20%). Switch to MANUAL and change illumination.
+Manual output should remain fixed. Switch to AUTO to reuse the fresh filter.
+After five seconds without editing, use the temporary AUX reboot to check that
+manual brightness and correction persist independently.
 
 ## Diagnostics
 

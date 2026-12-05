@@ -82,6 +82,7 @@ public:
                                              const BrightnessChange& brightness);
     ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation);
     LocationResolutionRequest locationResolutionRequest() const;
+    const BrightnessConfig& brightnessConfig() const { return _config.display.brightness; }
     AmbientLightConfig ambientLightConfig() const { return _config.sensors.ambientLight; }
     bool resetLocked() const { return _resetLocked; }
 

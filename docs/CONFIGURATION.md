@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 11 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 12 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -84,7 +84,7 @@ with the same result, subject to a fresh generation check.
 
 ## Ambient light sensor
 
-Schema 11 configures measurement under `sensors.ambientLight`. Production and
+Since schema 11, measurement is configured under `sensors.ambientLight`. Production and
 Wokwi ship with the same policy values.
 
 ```json
@@ -107,8 +107,8 @@ exceed the sample interval, and the consecutive failure threshold is 1 to 255.
 Disable stops measurement reads and recovery attempts. Re-enable initializes
 the sensor and waits for a valid sample. The configuration owner relays changes
 to the sensor task. Step 31 will provide user-facing runtime sensor configuration
-and validate persistence end to end. Ambient samples currently have no effect
-on brightness.
+and validate persistence end to end. The display consumes ambient samples in
+automatic brightness mode.
 
 Versions 1 through 10 move the legacy `services.ambientLight` setting to
 `sensors.ambientLight`. Migration preserves the enabled flag and old poll
@@ -198,8 +198,8 @@ foreground color at 255 and black background at 0.
 
 The renderer scales foreground and background independently. Foreground pixels replace
 background pixels. Global brightness then applies to the complete frame under the existing
-power limit. To test an off display with a static configuration, set global brightness mode
-to `automatic` and set both `minimumLevel` and `fallbackLevel` to 0.
+power limit. Automatic brightness requests at least 1%. The power limiter may still reduce
+effective brightness independently.
 
 ## JSON colour values
 
@@ -269,13 +269,33 @@ with older scrolling configurations is handled during schema migration.
 
 ## Global brightness and feedback
 
-`display.brightness.mode` selects `manual` or `automatic`. `manualPercent` ranges
-from 5 to 100 and changes in steps of five percentage points. The firmware converts it
-to the 0?255 range at the display boundary. `automaticCorrectionPercent` ranges from 25 to 200,
-defaults to 100 and changes in steps of ten percentage points. Automatic correction
-currently has no effect on actual LED brightness because ambient light measurement
-and the automatic brightness algorithm are pending. Automatic mode uses the configured
-fallback. The two percentages are stored independently.
+`display.brightness.mode` selects `manual` or `automatic`. The stored
+`manualPercent` (5?100, step 5) and `automaticCorrectionPercent` (20?200,
+default 100) are independent. PLUS/MINUS updates the active setting and saves it
+after five seconds of inactivity. Automatic short presses and repeats move to
+the next higher or lower multiple of 10. Stored values such as 25% remain valid
+and align only on adjustment. A boundary no-op displays feedback without
+requesting a save. Both modes display the same sun icon followed by a percentage.
+For example, sun + `120%` shows the stored correction in automatic mode. In
+manual mode the percentage is the configured manual brightness.
+
+Schema 12 keeps these fields and `transitionMs`. Automatic limits are
+`minBrightnessPercent` and `maxBrightnessPercent` (1?100, defaults 1/100).
+`fallbackBrightnessPercent` defaults to 20 and must be within both limits.
+Fallback ignores correction. The `filter` object uses
+`riseTimeConstantMs` and `fallTimeConstantMs`, each 1?60000 ms, defaulting
+to 2000 and 5000. The `hysteresis` object uses `absoluteLevels` (0?255)
+and `relativePercent` (0?100), defaulting to 1 and 3.
+
+The `curve` contains 2?16 points with finite, strictly increasing non-negative
+`lux` and non-decreasing integer `brightnessPercent` (0?100). Factory points
+are 0/1, 1/2, 5/4, 10/6, 25/10, 50/15, 100/25, 250/45, 500/70 and 1000/100
+(lux/percent). Mapping interpolates in `log1p(lux)`, clamps outside the curve,
+applies correction, clamps to the automatic limits, then rounds to 0?255.
+Versions 1?11 preserve mode, manual brightness, correction and transition
+duration, with the earlier manual-level migration where applicable. The new
+automatic policy uses factory defaults in place of the old level-based tuning,
+including the old fixed fallback level. Filtered lux and targets are transient.
 
 `display.brightnessOverlay` has a positive `durationMs` (default 3000) plus the flat
 appearance and presentation fields used by views. Its defaults are white on black,
@@ -337,9 +357,9 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 10 migrate to version 11 through the existing validated save
+Versions 1 through 11 migrate to version 12 through the existing validated save
 path. Versions 1 through 9 receive the factory duration policy and bounds for
-each view. Version 10 keeps its configured duration policies and bounds. All
+each view. Versions 10 and 11 keep their configured duration policies and bounds. All
 migrations preserve the manual timeout, sequence durations, and existing
 appearance and presentation settings. Versions 1 through 8 also pass through
 the availability migration below.

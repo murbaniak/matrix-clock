@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 15 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 16 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -410,9 +410,12 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 14 migrate to schema 15 through the existing validated save
-path. Migration from schema 14 to 15 adds default `sensors.temperature` settings
-and retains existing configuration values. Schema 13 flat view appearance moves into each view's `appearance`.
+Versions 1 through 15 migrate to schema 16 through the existing validated save
+path. Schema 16 consolidates per-view units into `display.temperatureUnit`.
+The indoor preference takes precedence if the old units differ. Migration
+from schema 14 to 15 adds default `sensors.temperature` settings and retains
+existing values. Schema 13 flat view appearance moves into each view's
+`appearance`.
 `display.brightnessOverlay` becomes `display.overlays.brightness`, with nested
 appearance. `display.settingsMenu` becomes `display.overlays.settings`, keeping
 its existing appearance object. Durations, availability, content, editing colour,
@@ -454,7 +457,7 @@ in their separate namespace.
 
 ## Indoor temperature sensor
 
-Both profiles ship with these schema 15 settings under `sensors.temperature`.
+Both profiles ship with these settings under `sensors.temperature`.
 
 ```json
 {
@@ -469,5 +472,19 @@ Both profiles ship with these schema 15 settings under `sensors.temperature`.
 The sample interval must be at least 250 ms, the retry interval must be positive,
 the stale timeout must exceed the sample interval, and the failure threshold is
 1?255. Runtime disablement stops acquisition and retries and invalidates the
-retained value. Re-enabling starts a fresh conversion. The physical menu has no
-indoor temperature settings.
+retained value. Re-enabling starts a fresh conversion. **Sensors ? Temperature ? Enabled**
+edits only `sensors.temperature.enabled`. The read-only Temperature item
+remains accessible and reports OFF, UNAVAILABLE, INVALID, STALE or a live
+value with its unit. The sampling and recovery parameters remain JSON settings.
+
+## Temperature unit
+
+`display.temperatureUnit` accepts `celsius` (factory default) or `fahrenheit`.
+The physical **Format ? Temperature Unit** editor applies the choice immediately
+to both temperature views and the live temperature screen after confirmation.
+The display views keep their integer degree presentation. The live screen
+shows up to two decimal places without trailing zeros and includes ?C or ?F.
+Measurements and events remain in Celsius. Production, Wokwi and both compiled
+factory profiles use the same unit and temperature acquisition defaults.
+The existing clock preference
+remains at `display.views.time.use24HourFormat`, edited through **Format ? Time Format**.

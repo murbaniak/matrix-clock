@@ -203,3 +203,14 @@ the final high-impedance bit. Keep simulation at the measurement boundary so
 both profiles share the same event and recovery logic. Schema 15 adds an
 independent temperature acquisition configuration. Migration from schema 14
 adds defaults for that sensor and preserves existing settings.
+
+### Step 31.3 temperature preferences
+
+Store the global unit at `display.temperatureUnit` in schema 16. Migration
+chooses the prior indoor preference when the two legacy preferences differ.
+Keep the clock preference at its existing path. Both format changes use the
+existing confirmed settings result and deferred save. Present temperature in
+the selected unit at render time using the shared conversion, while keeping
+acquisition and weather events in Celsius. The live settings view reports
+OFF, UNAVAILABLE, INVALID or STALE and formats valid values with an explicit
+unit. Freshness remains owned by the acquisition service.

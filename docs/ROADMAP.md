@@ -63,6 +63,10 @@
   satisfied the functional requirements. Both focused host checks and all
   five manual Wokwi acceptance tests passed.
 
+- Step 31.3 added global temperature formatting preferences and the physical
+  Temperature submenu. Schema 16 migration preserves the legacy indoor unit.
+  All 26 manual Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |

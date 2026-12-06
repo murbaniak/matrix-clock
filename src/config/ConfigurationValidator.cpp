@@ -83,6 +83,10 @@ bool ConfigurationValidator::validate(
                         "Temperature stale timeout must exceed the sample interval");
     validatePresence(config.sensors.presence, result);
 
+    if (config.display.temperatureUnit != TemperatureUnit::Celsius &&
+        config.display.temperatureUnit != TemperatureUnit::Fahrenheit)
+        result.addError(ValidationErrorCode::InvalidEnumValue, "display.temperatureUnit",
+                        "Unsupported temperature unit");
     validateDisplay(config.display, result);
 
     return result.isValid();
@@ -680,18 +684,6 @@ void ConfigurationValidator::validateViews(
         result
     );
 
-    validateTemperatureView(
-        config.indoor,
-        "display.views.indoor",
-        result
-    );
-
-    validateTemperatureView(
-        config.outdoor,
-        "display.views.outdoor",
-        result
-    );
-
     validateScrollingTextView(
         config.scrolling,
         result
@@ -710,34 +702,6 @@ void ConfigurationValidator::validateDateView(
             ValidationErrorCode::InvalidEnumValue,
             "display.views.date.format",
             "Unsupported date format"
-        );
-    }
-}
-
-void ConfigurationValidator::validateTemperatureView(
-    const TemperatureViewConfig& config,
-    const char* path,
-    ValidationResult& result
-)
-{
-    if (config.unit != TemperatureUnit::Celsius &&
-        config.unit != TemperatureUnit::Fahrenheit)
-    {
-        char propertyPath[
-            ConfigurationLimits::MaxValidationPathLength + 1
-        ]{};
-
-        std::snprintf(
-            propertyPath,
-            sizeof(propertyPath),
-            "%s.unit",
-            path
-        );
-
-        result.addError(
-            ValidationErrorCode::InvalidEnumValue,
-            propertyPath,
-            "Unsupported temperature unit"
         );
     }
 }

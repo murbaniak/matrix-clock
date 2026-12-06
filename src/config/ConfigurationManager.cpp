@@ -357,6 +357,10 @@ ConfigurationManager::replaceConfiguration(
             persisted.presenceDimBrightnessPercent = _savedSettings.presenceDimBrightnessPercent;
         if (persisted.ambientLightEnabled == active.ambientLightEnabled)
             persisted.ambientLightEnabled = _savedSettings.ambientLightEnabled;
+        if (persisted.temperatureUnit == active.temperatureUnit)
+            persisted.temperatureUnit = _savedSettings.temperatureUnit;
+        if (persisted.temperatureEnabled == active.temperatureEnabled)
+            persisted.temperatureEnabled = _savedSettings.temperatureEnabled;
         const auto requested = persisted.viewModes;
         uint8_t deferAppends = 0;
         for (size_t i = 0; i < NormalViewCount; ++i)

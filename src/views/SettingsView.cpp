@@ -7,6 +7,7 @@
 #include "../app/AppEvents.h"
 #include "../services/LocalAddress.h"
 #include "AmbientLightText.h"
+#include "TemperatureText.h"
 
 namespace
 {
@@ -35,6 +36,14 @@ namespace
     };
     constexpr EditorChoice TimeChoices[] = {{{0}, "12 HOUR"}, {{1}, "24 HOUR"}};
     constexpr EditorBinding TimeEditor{SettingProperty::TimeFormat, EditorType::Enumeration, TimeChoices, 2};
+    constexpr EditorChoice TemperatureChoices[] = {
+        {{static_cast<uint8_t>(TemperatureUnit::Celsius)}, "CELSIUS"},
+        {{static_cast<uint8_t>(TemperatureUnit::Fahrenheit)}, "FAHRENHEIT"}
+    };
+    constexpr EditorBinding TemperatureUnitEditor{
+        SettingProperty::TemperatureUnit, EditorType::Enumeration, TemperatureChoices, 2
+    };
+    constexpr EditorBinding TemperatureEnabledEditor{SettingProperty::TemperatureEnabled, EditorType::Boolean};
     constexpr EditorChoice ViewModeChoices[] = {{{0}, "AUTO"}, {{1}, "MANUAL"}, {{2}, "OFF"}};
     constexpr EditorBinding ViewEditors[] = {
         {SettingProperty::ClockMode, EditorType::Enumeration, ViewModeChoices, 3},
@@ -84,8 +93,10 @@ namespace
         {NormalViewIds[3], "Outdoor Temperature", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[3]},
         {NormalViewIds[4], "Scrolling Text", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[4]}
     };
-    constexpr MenuItem TimeItems[] = {
-        {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor}
+    constexpr MenuItem FormatItems[] = {
+        {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor},
+        {"temperatureUnit", "Temperature Unit", Type::Enumeration, nullptr, MenuAction::None,
+         nullptr, &TemperatureUnitEditor}
     };
     constexpr MenuItem PresenceItems[] = {
         {"presenceEnabled", "Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &PresenceEnabledEditor},
@@ -99,6 +110,10 @@ namespace
     constexpr MenuItem AmbientItems[] = {
         {"ambientEnabled", "Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &AmbientEnabledEditor},
         {"lightLevel", "Light Level", Type::Information}
+    };
+    constexpr MenuItem TemperatureItems[] = {
+        {"temperatureEnabled", "Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &TemperatureEnabledEditor},
+        {"temperatureReading", "Temperature", Type::Information}
     };
     constexpr MenuItem SystemItems[] = {
         {"ipAddress", "IP Address", Type::Information},
@@ -117,6 +132,11 @@ namespace
         return std::strcmp(item.id, "lightLevel") == 0;
     }
 
+    bool isTemperatureReadingItem(const MenuItem& item)
+    {
+        return std::strcmp(item.id, "temperatureReading") == 0;
+    }
+
     template<size_t N>
     constexpr MenuDefinition menu(const MenuItem (&items)[N])
     {
@@ -125,19 +145,21 @@ namespace
 
     constexpr auto Display = menu(DisplayItems);
     constexpr auto Views = menu(ViewItems);
-    constexpr auto Time = menu(TimeItems);
+    constexpr auto Format = menu(FormatItems);
+    constexpr auto Temperature = menu(TemperatureItems);
     constexpr auto Presence = menu(PresenceItems);
     constexpr auto Ambient = menu(AmbientItems);
     constexpr MenuItem SensorItems[] = {
         {"presence", "Presence", Type::Submenu, &Presence},
-        {"ambientLight", "Ambient Light", Type::Submenu, &Ambient}
+        {"ambientLight", "Ambient Light", Type::Submenu, &Ambient},
+        {"temperature", "Temperature", Type::Submenu, &Temperature}
     };
     constexpr auto Sensors = menu(SensorItems);
     constexpr auto System = menu(SystemItems);
     constexpr MenuItem RootItems[] = {
         {"display", "Display", Type::Submenu, &Display},
         {"views", "Views", Type::Submenu, &Views},
-        {"time", "Time", Type::Submenu, &Time},
+        {"format", "Format", Type::Submenu, &Format},
         {"sensors", "Sensors", Type::Submenu, &Sensors},
         {"system", "System", Type::Submenu, &System}
     };
@@ -156,6 +178,8 @@ void SettingsView::onEvent(const Event& event)
 {
     if (event.id() == AppEvents::AmbientLightChanged)
         event.getPayload(_ambient);
+    else if (event.id() == AppEvents::IndoorTemperatureChanged)
+        event.getPayload(_temperature);
 }
 
 void SettingsView::onEnter(uint64_t nowMs)
@@ -229,7 +253,8 @@ MenuResult SettingsView::navigate(MenuCommand command, uint64_t nowMs)
                 setMode(Mode::Edit, nowMs);
                 return MenuResult::Changed;
             }
-            if (item && item->type == Type::Information && (item->information || isIpItem(*item) || isLightLevelItem(*item)))
+            if (item && item->type == Type::Information &&
+                (item->information || isIpItem(*item) || isLightLevelItem(*item) || isTemperatureReadingItem(*item)))
             {
                 setMode(Mode::Information, nowMs);
                 return MenuResult::Changed;
@@ -344,6 +369,8 @@ void SettingsView::receive(const SettingsResult& result, uint64_t nowMs)
     const auto* previousItem = _navigation.selected();
     if (_values.ambientLightEnabled != result.values.ambientLightEnabled)
         _ambient = {};
+    if (_values.temperatureEnabled != result.values.temperatureEnabled)
+        _temperature = {};
     _values = result.values;
     _navigation.reconcile();
     if (_navigation.selected() != previousItem)
@@ -399,6 +426,9 @@ void SettingsView::render(Graphics& graphics, uint64_t nowMs)
             else if (isLightLevelItem(*item))
                 formatAmbientLight(_ambient, _values.ambientLightEnabled, _values.ambientLightStaleTimeoutMs,
                                    nowMs, value, sizeof(value));
+            else if (isTemperatureReadingItem(*item))
+                formatIndoorTemperature(_temperature, _values.temperatureEnabled, _values.temperatureStaleTimeoutMs,
+                                        nowMs, _values.temperatureUnit, value, sizeof(value));
             else if (item->information)
                 item->information(value, sizeof(value));
             std::snprintf(content, sizeof(content), "%s: %s", label, value);

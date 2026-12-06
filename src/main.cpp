@@ -200,6 +200,8 @@ bool initializeEventInfrastructure()
 
     if (!eventDispatcher.subscribe(AppEvents::SettingsUpdated, inputController) ||
         !eventDispatcher.subscribe(AppEvents::SettingsUpdated, timeView) ||
+        !eventDispatcher.subscribe(AppEvents::SettingsUpdated, indoorTemperatureView) ||
+        !eventDispatcher.subscribe(AppEvents::SettingsUpdated, outdoorTemperatureView) ||
         !eventDispatcher.subscribe(AppEvents::ButtonInput, inputController))
     {
         Serial.println("[APP] InputController subscription failed");
@@ -208,6 +210,7 @@ bool initializeEventInfrastructure()
 
     if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView) ||
         !eventDispatcher.subscribe(AppEvents::IndoorTemperatureChanged, indoorTemperatureView) ||
+        !eventDispatcher.subscribe(AppEvents::IndoorTemperatureChanged, settingsView) ||
         !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine) ||
         !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, settingsView) ||
         !eventDispatcher.subscribe(AppEvents::PresenceChanged, displayEngine))
@@ -436,8 +439,8 @@ bool initializeApplicationConfiguration()
     const auto& views = config->display.views;
     timeView.configure(views.time);
     dateView.configure(views.date);
-    indoorTemperatureView.configure(views.indoor);
-    outdoorTemperatureView.configure(views.outdoor);
+    indoorTemperatureView.configure(views.indoor, config->display.temperatureUnit);
+    outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
     scrollingTextView.configure(views.scrolling);
 
     if (!initializeDisplaySequence(config->display.sequence))

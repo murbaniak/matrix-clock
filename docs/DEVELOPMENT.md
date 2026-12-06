@@ -332,7 +332,7 @@ All 36 Step 30.4 manual acceptance tests passed, including runtime sensor
 configuration and persistence through the physical menu.
 
 Use Wokwi Basic in a fresh tab. Open Settings ? Sensors and verify Presence
-and Ambient Light are the only children.
+and Ambient Light retain their order, followed by Temperature.
 
 1. Open Presence. Check 30-second timeout steps, DIMMED/OFF and five-point dim
    brightness steps. Cancel a draft and confirm an unchanged draft. Verify no
@@ -469,3 +469,25 @@ Use the normal Wokwi Basic firmware in a fresh simulator tab. Watch
    then restore true. Confirm the indoor view starts unavailable with acquisition
    disabled and resumes acquisition with it enabled. Restore the stock image
    after testing.
+
+## Temperature settings manual checks
+
+All 26 Step 31.3 manual acceptance tests passed in Wokwi. The focused host
+checks and compile-only diagnostics are recorded separately in [project status](PROJECT_STATUS.md#step-313-temperature-sensor-menu-and-formatting-preferences).
+
+Start a fresh Wokwi tab with Basic firmware. Open settings and confirm the root
+order is Display, Views, Format, Sensors, System.
+
+1. In Format, select 12-hour and 24-hour Time Format options and confirm the
+   clock remains numeric. Cancel a draft and verify the displayed format stays.
+2. In Format, confirm Fahrenheit and verify both temperature views apply it
+   without waiting for a new sample. Check that Celsius restores the defaults.
+3. In Sensors ? Temperature, inspect the live value, including the
+   potentiometer at zero. Observe the unit, fractional precision and continuous
+   scrolling while the formatted reading stays the same.
+4. Switch the simulated thermocouple fault on and then off. Verify the status
+   changes and that recovery updates the screen. Toggle Enabled off and back on.
+   The read-only item remains accessible and reports OFF while disabled.
+5. Confirm settings, allow deferred persistence to complete, and restart.
+   Verify the selected unit and enabled setting survive. Check that active
+   settings still override presence dimming and blanking.

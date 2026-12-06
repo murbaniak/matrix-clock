@@ -102,12 +102,6 @@ private:
         ValidationResult& result
     );
 
-    static void validateTemperatureView(
-        const TemperatureViewConfig& config,
-        const char* path,
-        ValidationResult& result
-    );
-
     static void validateScrollingTextView(
         const ScrollingTextViewConfig& config,
         ValidationResult& result

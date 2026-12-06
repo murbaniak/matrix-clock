@@ -2,13 +2,17 @@
 
 #include "View.h"
 #include "../config/TemperatureViewConfig.h"
+#include "../config/TemperatureUnit.h"
+#include "../events/EventListener.h"
 
-class TemperatureView : public View
+class TemperatureView : public View, public EventListener
 {
 public:
     void configure(
-        const TemperatureViewConfig& config
+        const TemperatureViewConfig& config, TemperatureUnit unit = TemperatureUnit::Celsius
     );
+
+    void onEvent(const Event& event) override;
 
     void render(
         Graphics& graphics,
@@ -29,4 +33,5 @@ private:
     float _temperatureCelsius = 0;
     bool _available = false;
     TemperatureViewConfig _config{};
+    TemperatureUnit _unit = TemperatureUnit::Celsius;
 };

@@ -14,6 +14,12 @@ const char* OutdoorTemperatureView::name() const
 
 void OutdoorTemperatureView::onEvent(const Event& event)
 {
+    if (event.id() == AppEvents::SettingsUpdated)
+    {
+        TemperatureView::onEvent(event);
+        return;
+    }
+
     WeatherData data;
     if (event.id() != AppEvents::WeatherChanged || !event.getPayload(data))
         return;

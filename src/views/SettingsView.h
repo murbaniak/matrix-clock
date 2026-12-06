@@ -3,6 +3,7 @@
 #include "View.h"
 #include "../events/EventListener.h"
 #include "../services/AmbientLightMeasurement.h"
+#include "../services/IndoorTemperatureMeasurement.h"
 #include "../config/SettingsMenuConfig.h"
 #include "../menu/MenuNavigation.h"
 #include "../menu/ValueEditor.h"
@@ -46,6 +47,7 @@ private:
     ActionConfirmation _confirmation;
     EditableSettings _values;
     AmbientLightMeasurement _ambient;
+    IndoorTemperatureMeasurement _temperature;
     SettingsMailbox* _mailbox = nullptr;
     uint32_t (*_localAddress)() = nullptr;
     SystemOperation _pendingOperation = SystemOperation::None;

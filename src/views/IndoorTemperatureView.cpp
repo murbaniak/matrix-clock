@@ -10,6 +10,12 @@ IndoorTemperatureView::IndoorTemperatureView()
 
 void IndoorTemperatureView::onEvent(const Event& event)
 {
+    if (event.id() == AppEvents::SettingsUpdated)
+    {
+        TemperatureView::onEvent(event);
+        return;
+    }
+
     IndoorTemperatureMeasurement sample;
     if (event.id() != AppEvents::IndoorTemperatureChanged || !event.getPayload(sample))
         return;

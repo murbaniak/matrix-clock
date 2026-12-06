@@ -238,9 +238,8 @@ namespace
 
                 TemperatureViewConfig config{};
                 config.appearance.foregroundColor = MatrixColors::Green;
-                config.unit = item.fahrenheit ? TemperatureUnit::Fahrenheit : TemperatureUnit::Celsius;
                 config.showIcon = true;
-                view.configure(config);
+                view.configure(config, item.fahrenheit ? TemperatureUnit::Fahrenheit : TemperatureUnit::Celsius);
 
                 if (indoor)
                 {

@@ -355,9 +355,6 @@ namespace
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
 
-        object["unit"] =
-            serializeTemperatureUnit(config.unit);
-
         object["showIcon"] =
             config.showIcon;
     }
@@ -412,6 +409,7 @@ namespace
         const DisplayConfig& config)
     {
         object["manualViewTimeoutMs"] = config.manualViewTimeoutMs;
+        object["temperatureUnit"] = serializeTemperatureUnit(config.temperatureUnit);
 
         serializeBrightness(
             object["brightness"].to<JsonObject>(),
@@ -2150,18 +2148,23 @@ namespace
             return false;
         }
 
-        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result,
-                                            "unit", "showIcon"))
+        const bool appearanceValid = Version < 16
+            ? deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration,
+                                                  result, "unit", "showIcon")
+            : deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration,
+                                                  result, "showIcon");
+        if (!appearanceValid)
         {
             return false;
         }
 
         bool valid = true;
 
-        valid &= readProperty(
-            object, path, "unit",
-            config.unit, result, readTemperatureUnit
-        );
+        if constexpr (Version < 16)
+        {
+            TemperatureUnit legacyUnit{};
+            valid &= readProperty(object, path, "unit", legacyUnit, result, readTemperatureUnit);
+        }
 
         valid &= readProperty(
             object, path, "showIcon",
@@ -2381,6 +2384,9 @@ namespace
         constexpr const char* consolidatedProperties[] = {
             "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays"
         };
+        constexpr const char* globalUnitProperties[] = {
+            "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays", "temperatureUnit"
+        };
         const bool legacyTimeout = schemaVersion < 3;
         const bool legacyMenu = schemaVersion < 7;
         const bool legacyBrightness = schemaVersion < 6;
@@ -2389,7 +2395,8 @@ namespace
               : legacyMenu ? validateProperties(object, path, overlayProperties, result)
               : schemaVersion < 13 ? validateProperties(object, path, menuProperties, result)
               : schemaVersion < 14 ? validateProperties(object, path, sensorProperties, result)
-              : validateProperties(object, path, consolidatedProperties, result)))
+              : schemaVersion < 16 ? validateProperties(object, path, consolidatedProperties, result)
+              : validateProperties(object, path, globalUnitProperties, result)))
         {
             return false;
         }
@@ -2443,8 +2450,15 @@ namespace
             schemaVersion < 8 ? deserializeViews<5> :
             schemaVersion == 8 ? deserializeViews<8> :
             schemaVersion == 9 ? deserializeViews<9> :
-            schemaVersion < 14 ? deserializeViews<10> : deserializeViews<14>
+            schemaVersion < 14 ? deserializeViews<10> :
+            schemaVersion < 16 ? deserializeViews<14> : deserializeViews<16>
         );
+
+        if (schemaVersion >= 16)
+            valid &= readProperty(object, path, "temperatureUnit", config.temperatureUnit, result, readTemperatureUnit);
+        else if (valid)
+            valid &= readTemperatureUnit(object["views"]["indoor"]["unit"], "display.views.indoor.unit",
+                                         config.temperatureUnit, result);
 
         if (valid && schemaVersion < 9)
         {

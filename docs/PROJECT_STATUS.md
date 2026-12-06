@@ -372,6 +372,41 @@ Measurement freshness remains owned by the acquisition service. Step 31.4
 will consider acquisition task liveness, including how to detect a producer
 that stops publishing, and whether to centralise measurement freshness handling.
 
+### Step 31.3 temperature sensor menu and formatting preferences
+
+Step 31.3 is complete. Final review used `main` at baseline `447685f` with
+the Step 31.3 changes applied. Format replaced Time and contains Time Format and
+Temperature Unit. Sensors adds Temperature after Presence and Ambient Light.
+The Temperature submenu provides an Enabled editor and a retained live
+reading. The live screen displays up to two decimal places and an explicit unit,
+or OFF, UNAVAILABLE, INVALID or STALE. The acquisition service and sensor
+events continue to use Celsius.
+
+Schema 16 consolidates units under `display.temperatureUnit` and migrates
+the prior indoor preference. Confirmed settings reach the views without
+waiting for a measurement and save through the existing deferred transaction.
+
+Focused host checks passed for menu navigation and cancellation, retained
+live readings and their statuses, scroll continuity, immediate updates in
+both views, acquisition disablement and recovery, schema migration and
+round trips for both profiles, and presence interaction override timing.
+
+Production Basic and Wokwi Basic built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended built with `pio run -e esp32dev_wokwi` and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+Basic is installed in the normal build paths and the overrides are clear.
+
+| Firmware | Static RAM | App Flash | Change from Step 31.2 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,324 B (20.5%) | 1,243,194 B (63.2%) | +48 B / +2,736 B |
+| Wokwi Basic | 66,036 B (20.2%) | 1,224,994 B (62.3%) | +64 B / +2,776 B |
+| Wokwi Extended, compile only | 53,536 B (16.3%) | 910,910 B (46.3%) | +48 B / +6,536 B |
+
+All 26 manual Wokwi acceptance tests passed. Separately, the isolated
+LittleFS persistence regression compiled in Extended. That automated fixture
+still requires device-side execution.
+[Manual checks](DEVELOPMENT.md#temperature-settings-manual-checks)
+
 ### Deferred to Step 32 physical hardware validation
 
 - Physical MAX6675 protocol and conversion timing, electrical behaviour and wiring,

@@ -90,7 +90,6 @@ namespace IndoorTemperatureTest
         IndoorTemperatureView view;
         TemperatureViewConfig config;
         config.showIcon = true;
-        config.unit = TemperatureUnit::Celsius;
         config.appearance.foregroundColor = MatrixColors::Red;
         config.appearance.foregroundBrightness = 128;
         config.appearance.backgroundColor = MatrixColors::Blue;
@@ -135,7 +134,6 @@ namespace IndoorTemperatureTest
         IndoorTemperatureView view;
         TemperatureViewConfig config;
         config.showIcon = true;
-        config.unit = TemperatureUnit::Fahrenheit;
         config.appearance.foregroundColor = MatrixColors::Green;
         auto& presentation = config.appearance.presentation;
         presentation.alignment = ContentAlignment::Left;
@@ -143,7 +141,7 @@ namespace IndoorTemperatureTest
         presentation.scrollMode = ScrollMode::Once;
         presentation.scrollSpeed = 10;
         presentation.scrollStartDelayMs = 0;
-        view.configure(config);
+        view.configure(config, TemperatureUnit::Fahrenheit);
 
         FrameBuffer actualBuffer, expectedBuffer;
         Graphics actual(actualBuffer), expected(expectedBuffer);

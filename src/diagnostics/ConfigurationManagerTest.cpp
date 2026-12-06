@@ -423,6 +423,26 @@ namespace
               fixture.snapshot.sensors.presence.dimBrightnessPercent == beforeSensors.presenceDimBrightnessPercent &&
               fixture.snapshot.display.brightness.mode == beforeSensors.brightnessMode,
               "An intervening save preserves deferral, and sensor persistence preserves hidden values");
+        const auto temperatureBefore = manager->temperatureSensorConfig();
+        check(statistics,
+              manager->applySetting({SettingProperty::TemperatureUnit, ChoiceValue{0}, ChoiceValue{1}}, 26000, registry) ==
+                  UpdateResult::Success &&
+              manager->applySetting({SettingProperty::TemperatureEnabled, true, false}, 26000, registry) ==
+                  UpdateResult::Success &&
+              manager->applySetting({SettingProperty::TemperatureEnabled, true, false}, 26001, registry) ==
+                  UpdateResult::RevisionConflict &&
+              !manager->temperatureSensorConfig().enabled &&
+              manager->commitBrightness({75, 0}, registry) == UpdateResult::Success &&
+              storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) == ConfigurationStorageResult::Success &&
+              fixture.snapshot.sensors.temperature.enabled &&
+              fixture.snapshot.display.temperatureUnit == TemperatureUnit::Celsius &&
+              manager->persistSettings(31000, registry, {}) == UpdateResult::Success &&
+              storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) == ConfigurationStorageResult::Success &&
+              !fixture.snapshot.sensors.temperature.enabled &&
+              fixture.snapshot.sensors.temperature.sampleIntervalMs == temperatureBefore.sampleIntervalMs &&
+              fixture.snapshot.display.temperatureUnit == TemperatureUnit::Fahrenheit,
+              "Temperature menu changes preserve deferred persistence and hidden acquisition settings");
+
 
         if (!LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath))
         {

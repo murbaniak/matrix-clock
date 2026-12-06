@@ -1,5 +1,7 @@
 #include "TemperatureView.h"
 #include "../graphics/Graphics.h"
+#include "../app/AppEvents.h"
+#include "TemperatureText.h"
 
 #include <cmath>
 #include <cstdio>
@@ -11,9 +13,17 @@ TemperatureView::TemperatureView(uint32_t icon, const MatrixColor& color)
 }
 
 void TemperatureView::configure(
-    const TemperatureViewConfig& config)
+    const TemperatureViewConfig& config, TemperatureUnit unit)
 {
     _config = config;
+    _unit = unit;
+}
+
+void TemperatureView::onEvent(const Event& event)
+{
+    SettingsResult result;
+    if (event.id() == AppEvents::SettingsUpdated && event.getPayload(result))
+        _unit = result.values.temperatureUnit;
 }
 
 void TemperatureView::setTemperature(float celsius)
@@ -31,16 +41,8 @@ void TemperatureView::render(
     Graphics& graphics,
     uint64_t nowMs)
 {
-    float temperature = _temperatureCelsius;
-
-    if (_config.unit == TemperatureUnit::Fahrenheit)
-    {
-        temperature =
-            temperature * 9.0f / 5.0f + 32.0f;
-    }
-
     const int roundedTemperature =
-        static_cast<int>(std::round(temperature));
+        static_cast<int>(std::round(temperatureInUnit(_temperatureCelsius, _unit)));
 
     char text[16];
 

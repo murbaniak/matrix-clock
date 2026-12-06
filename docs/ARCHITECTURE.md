@@ -49,7 +49,8 @@ or the last navigation action.
 | --- | --- |
 | Display | Brightness Mode, Manual View Timeout |
 | Views | Clock, Date, Indoor Temperature, Outdoor Temperature, Scrolling Text |
-| Time | Time Format |
+| Format | Time Format, Temperature Unit |
+| Sensors | Presence, Ambient Light, Temperature |
 | System | IP Address, Restart, Factory Reset, Exit |
 
 Production bindings reuse enumeration and unsigned numeric editors, read-only
@@ -291,8 +292,8 @@ existing priority and independent scrolling state.
 
 ## Physical sensor settings
 
-The root menu places Sensors between Time and System. Sensors contains
-Presence and Ambient Light submenus. Visibility predicates read the latest
+Format replaces Time in the root menu between Views and Sensors, with System after
+Sensors. Sensors contains Presence, Ambient Light and Temperature. Visibility predicates read the latest
 authoritative settings snapshot on the display task. When a selected item
 becomes hidden, navigation selects the first available item. Hidden values
 remain in configuration.
@@ -306,6 +307,10 @@ inactivity interval under the current policy.
 The settings view subscribes to retained ambient samples. The Light Level
 screen formats raw lux or a status from the newest event and its age, without
 starting a read. Identical formatted text keeps the existing scroll position.
+The temperature screen consumes retained indoor samples and shows the live
+value or a status using the same status terminology. Both temperature views
+and the menu use a shared Celsius-to-display conversion. Confirmed settings
+update all three consumers on the display task.
 Sensor disablement invalidates retained measurements. Presence restores active
 output and automatic brightness uses its configured fallback until fresh
 measurements recover.

@@ -1,9 +1,8 @@
 #pragma once
 
 #include "TemperatureView.h"
-#include "../events/EventListener.h"
 
-class IndoorTemperatureView final : public TemperatureView, public EventListener
+class IndoorTemperatureView final : public TemperatureView
 {
 public:
     IndoorTemperatureView();

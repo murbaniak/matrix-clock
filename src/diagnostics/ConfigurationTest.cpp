@@ -1065,37 +1065,21 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.indoor.unit = TemperatureUnit::Fahrenheit;
-    views.outdoor.unit = TemperatureUnit::Fahrenheit;
+    config.display.temperatureUnit = TemperatureUnit::Fahrenheit;
 
     expect("Fahrenheit temperature", valid());
 
-    // Test 6: Invalid indoor temperature unit.
+    // Test 6: Invalid global temperature unit.
 
     reset();
 
-    views.indoor.unit =
+    config.display.temperatureUnit =
         static_cast<TemperatureUnit>(255);
 
     expect(
-        "Invalid indoor temperature unit",
+        "Invalid global temperature unit",
         invalid(
-            "display.views.indoor.unit",
-            ValidationErrorCode::InvalidEnumValue
-        )
-    );
-
-    // Test 7: Invalid outdoor temperature unit.
-
-    reset();
-
-    views.outdoor.unit =
-        static_cast<TemperatureUnit>(255);
-
-    expect(
-        "Invalid outdoor temperature unit",
-        invalid(
-            "display.views.outdoor.unit",
+            "display.config.display.temperatureUnit",
             ValidationErrorCode::InvalidEnumValue
         )
     );
@@ -1322,7 +1306,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     views.date.format =
         static_cast<DateFormat>(255);
 
-    views.indoor.unit =
+    config.display.temperatureUnit =
         static_cast<TemperatureUnit>(255);
 
     views.scrolling.appearance.presentation.scrollSpeed = 0;

@@ -520,13 +520,12 @@ namespace
         // Indoor temperature view
 
         views.indoor.appearance.foregroundColor = MatrixColor(90, 100, 110, 120);
-        views.indoor.unit = TemperatureUnit::Fahrenheit;
+        config.display.temperatureUnit = TemperatureUnit::Fahrenheit;
         views.indoor.showIcon = false;
 
         // Outdoor temperature view
 
         views.outdoor.appearance.foregroundColor = MatrixColor(130, 140, 150, 160);
-        views.outdoor.unit = TemperatureUnit::Fahrenheit;
         views.outdoor.showIcon = false;
 
         // Scrolling text view, including JSON escaping
@@ -1150,7 +1149,31 @@ namespace
 
         check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
               "Schema 14 round-trips the editing color");
+        const auto useLegacyUnits = [](JsonDocument& document)
+        {
+            auto display = document["display"];
+            const auto indoor = display["temperatureUnit"].as<const char*>();
+            display["views"]["indoor"]["unit"] = indoor;
+            display["views"]["outdoor"]["unit"] = !std::strcmp(indoor, "celsius") ? "fahrenheit" : "celsius";
+            display.remove("temperatureUnit");
+        };
+        JsonDocument schema15 = legacy;
+        schema15["schemaVersion"] = 15;
+        useLegacyUnits(schema15);
+        fixture.restoredJson.clear();
+        check(statistics, serializeJson(schema15, fixture.restoredJson) != 0 &&
+              ConfigurationSerializer::deserialize(
+                  reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
+                  fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated) && migrated &&
+              fixture.restored.display.temperatureUnit == TemperatureUnit::Celsius,
+              "Schema 15 migration prefers the indoor unit when preferences differ");
+        fixture.restoredJson.clear();
+        check(statistics, ConfigurationSerializer::serialize(fixture.restored, fixture.restoredJson, false) &&
+              fixture.originalJson.content() == fixture.restoredJson.content(),
+              "Schema 15 migration preserves unrelated settings");
+
         JsonDocument schema14 = legacy;
+        useLegacyUnits(schema14);
         schema14["schemaVersion"] = 14;
         schema14["sensors"].remove("temperature");
         fixture.restoredJson.clear();
@@ -1171,6 +1194,7 @@ namespace
               "Temperature migration round-trips without changing unrelated values");
 
         JsonDocument schema13 = legacy;
+        useLegacyUnits(schema13);
         schema13["schemaVersion"] = 13;
         schema13["sensors"].remove("temperature");
         useLegacyAppearance(schema13);
@@ -1205,6 +1229,7 @@ namespace
               "Reject a duration maximum shorter than its minimum");
 
         legacy["schemaVersion"] = 12;
+        useLegacyUnits(legacy);
         legacy["sensors"].remove("temperature");
         useLegacyAppearance(legacy);
         useLegacyPresence(legacy, false);
@@ -1866,11 +1891,11 @@ namespace
             "Invalid temperature unit",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["indoor"]["unit"] =
+                doc["display"]["temperatureUnit"] =
                     "kelvin";
             },
             Code::InvalidEnumValue,
-            "display.views.indoor.unit"
+            "display.temperatureUnit"
         );
 
         testModifiedJson(
@@ -2455,7 +2480,7 @@ namespace
 
         check(
             statistics,
-            config.display.views.indoor.unit ==
+            config.display.temperatureUnit ==
                 TemperatureUnit::Fahrenheit &&
             !config.display.views.indoor.showIcon &&
             config.display.views.indoor.appearance.foregroundColor ==
@@ -2465,8 +2490,6 @@ namespace
 
         check(
             statistics,
-            config.display.views.outdoor.unit ==
-                TemperatureUnit::Fahrenheit &&
             !config.display.views.outdoor.showIcon &&
             config.display.views.outdoor.appearance.foregroundColor ==
                 MatrixColor(130, 140, 150, 160),

@@ -442,6 +442,14 @@ before deploying multiple devices behind one public IP.
 
 ## Indoor temperature manual checks
 
+Step 31.2 adds the separate Extended diagnostics
+`Indoor temperature delivery and rendering` and
+`Indoor temperature scroll continuity`. They compare rendered framebuffers.
+The scrolling fixture uses a four-digit Fahrenheit reading because the
+simulated 0?50 ?C range fits the normal indoor layout. Both focused host
+regressions passed. Separately, all five Step 31.2 manual Wokwi acceptance
+tests passed.
+
 Step 31.1 passed all 11 manual Wokwi acceptance tests. The separate host results
 and build sizes are recorded in [project status](PROJECT_STATUS.md#step-311-indoor-temperature-acquisition).
 

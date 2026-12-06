@@ -109,6 +109,10 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Weather and location", runWeatherTests());
     reportResult(totals, "Indoor temperature", assertionResult(IndoorTemperatureTest::monitor() &&
                  IndoorTemperatureTest::events()));
+    reportResult(totals, "Indoor temperature delivery and rendering",
+                 assertionResult(IndoorTemperatureTest::deliveryAndRendering()));
+    reportResult(totals, "Indoor temperature scroll continuity",
+                 assertionResult(IndoorTemperatureTest::scrollContinuity()));
     reportResult(totals, "Ambient light", assertionResult(AmbientLightTest::monitor() && AmbientLightTest::events()));
     reportResult(totals, "Presence sensor", assertionResult(PresenceSensorTest::parser() &&
                  PresenceSensorTest::monitor() && PresenceSensorTest::events()));

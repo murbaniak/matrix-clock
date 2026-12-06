@@ -349,6 +349,29 @@ Wokwi Extended compiled with `pio run -e esp32dev_wokwi` using
 `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in a separate build directory.
 The regular build directories contain Basic firmware and diagnostic overrides are clear.
 
+### Step 31.2 indoor temperature view regression coverage
+
+Step 31.2 is complete. All five manual Wokwi acceptance tests passed. Final
+review used `main` at `27e8e33` with the Step 31.2 changes applied. Step 31.1
+already satisfied the functional indoor view requirements. Step 31.2 adds two diagnostics with framebuffer comparisons. The
+delivery test checks retained replay to a late subscriber, successive readings
+including zero, invalid and unavailable states, recovery, and the configured
+house icon and colours. The scrolling test uses a four-digit Fahrenheit
+reading within the MAX6675 range and verifies progress across fresh samples
+with identical formatted text and restart after a visible change.
+
+Both new tests passed in the focused host harness. Wokwi Extended compiled with
+`pio run -e esp32dev_wokwi` and `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`
+in the isolated build directory. It used 53,488 B static RAM (16.3%) and
+904,374 B application Flash (46.0%), unchanged RAM and 2,308 B more Flash than
+Step 31.1. The full diagnostics suite was not executed. Production code,
+schema 15 and Basic build inputs are unchanged. The standard firmware images
+remain Basic and build overrides are clear.
+
+Measurement freshness remains owned by the acquisition service. Step 31.4
+will consider acquisition task liveness, including how to detect a producer
+that stops publishing, and whether to centralise measurement freshness handling.
+
 ### Deferred to Step 32 physical hardware validation
 
 - Physical MAX6675 protocol and conversion timing, electrical behaviour and wiring,

@@ -58,10 +58,16 @@
 - Step 31.1 completed MAX6675 indoor temperature acquisition and schema 15 migration.
   All 11 manual Wokwi acceptance tests passed.
 
+- Step 31.2 added indoor temperature view integration regressions for retained
+  delivery, rendering, recovery and scroll continuity. Step 31.1 already
+  satisfied the functional requirements. Both focused host checks and all
+  five manual Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
+| 31.4 | Consider acquisition task liveness and centralised measurement freshness. Current freshness ownership remains with the acquisition service. |
 | 32 | Physical hardware integration and validation |
 | 33 | Application services and comprehensive versioned REST API |
 | 34 | Lightweight embedded web interface |

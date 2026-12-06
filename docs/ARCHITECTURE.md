@@ -324,5 +324,12 @@ Each successful sample refreshes the timestamp and is published even if unchange
 The first invalid or stale reading clears validity while retaining the last
 successful timestamp. At the configured consecutive-failure threshold, availability
 also clears and timed retries begin. A successful retry restores validity and
-availability. IndoorTemperatureView consumes the
-event on the display task and uses its existing unavailable presentation.
+availability. IndoorTemperatureView consumes the event on the display task
+and uses its existing unavailable presentation. The acquisition service owns
+freshness. The view uses the published flags.
+
+Step 31.1 satisfied the functional indoor view requirements. Step 31.2 added
+framebuffer regression coverage for retained delivery, successive readings,
+invalid states, recovery and scroll continuity across equivalent formatted
+readings. Step 31.4 will consider acquisition task liveness and centralised
+measurement freshness.

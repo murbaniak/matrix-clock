@@ -322,7 +322,37 @@ Wokwi Extended compiled with `pio run -e esp32dev_wokwi` using
 `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
 Basic images are ready and build overrides are clear.
 
+### Step 31.1 indoor temperature acquisition
+
+Step 31.1 is complete. The user reported that all 11 manual Wokwi acceptance
+tests passed. Final review used `main` at `0d99f51` with the Step 31.1 changes
+applied. Both profiles use schema 15 and the agreed defaults. A core 0 task
+publishes retained measurements from the Production MAX6675 or the Wokwi ADC
+and fault controls. Physical validation remains scheduled for Step 32.
+[Manual checks](DEVELOPMENT.md#indoor-temperature-manual-checks)
+
+Focused host checks passed using the monitor, protocol decoder, simulator mapping,
+event queue and dispatcher, and configuration serializer. Coverage included
+zero, conversion timing, failure and retry boundaries, stale readings, disable
+and re-enable, timer rollover, retained replacement, and schema 14 migration of
+both baseline profiles with lossless schema 15 round trips.
+
+| Firmware | Static RAM | App Flash | Change from Step 30.4 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,276 B (20.5%) | 1,240,458 B (63.1%) | +56 B / +2,268 B |
+| Wokwi Basic | 65,972 B (20.1%) | 1,222,218 B (62.2%) | +56 B / +2,032 B |
+| Wokwi Extended, compiled only | 53,488 B (16.3%) | 902,066 B (45.9%) | +56 B / +3,728 B |
+
+Both Basic profiles built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Production Basic was rebuilt with `pio run -e esp32dev` after a logging correction.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` using
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in a separate build directory.
+The regular build directories contain Basic firmware and diagnostic overrides are clear.
+
 ### Deferred to Step 32 physical hardware validation
+
+- Physical MAX6675 protocol and conversion timing, electrical behaviour and wiring,
+  open thermocouple detection, and measurement accuracy.
 
 - Physical LD2410C UART communication, radar performance and electrical validation.
 
@@ -663,7 +693,8 @@ Extended compiled without execution. The default build directories contain Basic
 with the new layout. Wokwi runtime and physical migration validation remain manual.
 
 The temperature view separation on `main` at `914a379` keeps the renderer shared. Outdoor
-listens for `WeatherChanged`, and indoor uses the simulated 23 °C value until the indoor sensor service is implemented.
+listens for `WeatherChanged`. Indoor initially used a simulated reading and now consumes
+acquisition events as of Step 31.1.
 Production and Wokwi Basic passed with `pio run -e esp32dev -e esp32dev_wokwi`. Both used
 63,060 bytes of static RAM, with 1,156,302 and 1,156,462 bytes of Flash respectively.
 Wokwi Extended also compiled in the isolated build directory with `DIAGNOSTICS_LEVEL=1`,

@@ -127,7 +127,7 @@ stall rendering, buttons, networking or configuration saves. Availability and
 reading validity remain separate. Every valid sample updates the retained event,
 including equal values and zero. The first valid reading confirms recovery.
 The Wokwi pin-driven provider is simulation-only. Brightness mapping remains
-Step 29, and the planned Step 31 temperature interface remains MAX6675.
+Step 29. Step 31.1 uses MAX6675 for indoor temperature.
 
 
 ## Step 29 automatic brightness
@@ -192,3 +192,14 @@ in JSON. Show ambient illuminance from retained events using the existing
 read-only menu presentation.
 Reuse the existing sensor recovery and automatic brightness fallback paths
 after confirmed enablement changes.
+
+### Step 31.1 indoor temperature acquisition
+
+Use the MAX6675's read-only serial protocol directly, with no additional driver
+dependency or SPI bus allocation. Keep CS high between reads and allow at least
+250 ms for conversion, above the data sheet's 220 ms maximum. Decode the
+0.25 ?C data field, reject open-thermocouple and invalid fixed bits, and ignore
+the final high-impedance bit. Keep simulation at the measurement boundary so
+both profiles share the same event and recovery logic. Schema 15 adds an
+independent temperature acquisition configuration. Migration from schema 14
+adds defaults for that sensor and preserves existing settings.

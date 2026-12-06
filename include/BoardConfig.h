@@ -30,6 +30,12 @@ namespace BoardConfig
     constexpr uint8_t AMBIENT_SIM_FAULT = 35;
     constexpr uint8_t PRESENCE_SIM_LEVEL = 18;
     constexpr uint8_t PRESENCE_SIM_FAULT = 19;
+    constexpr uint8_t TEMPERATURE_SIM_LEVEL = 36;
+    constexpr uint8_t TEMPERATURE_SIM_FAULT = 27;
+#else
+    constexpr uint8_t MAX6675_SCK = 18;
+    constexpr uint8_t MAX6675_SO = 19;
+    constexpr uint8_t MAX6675_CS = 27;
 #endif
 
     // LD2410C presence sensor

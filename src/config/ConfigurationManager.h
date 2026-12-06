@@ -84,6 +84,7 @@ public:
     LocationResolutionRequest locationResolutionRequest() const;
     const BrightnessConfig& brightnessConfig() const { return _config.display.brightness; }
     AmbientLightConfig ambientLightConfig() const { return _config.sensors.ambientLight; }
+    TemperatureSensorConfig temperatureSensorConfig() const { return _config.sensors.temperature; }
     PresenceConfig presenceConfig() const { return _config.sensors.presence; }
     bool resetLocked() const { return _resetLocked; }
 

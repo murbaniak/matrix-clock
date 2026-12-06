@@ -1,11 +1,13 @@
 #pragma once
 
 #include "TemperatureView.h"
+#include "../events/EventListener.h"
 
-class IndoorTemperatureView final : public TemperatureView
+class IndoorTemperatureView final : public TemperatureView, public EventListener
 {
 public:
-    explicit IndoorTemperatureView(float simulatedCelsius = 23.0f);
+    IndoorTemperatureView();
+    void onEvent(const Event& event) override;
 
     const char* name() const override;
 };

@@ -55,11 +55,13 @@
   Wokwi acceptance tests passed. Ambient light, automatic brightness and presence
   detection functional implementation are complete.
 
+- Step 31.1 completed MAX6675 indoor temperature acquisition and schema 15 migration.
+  All 11 manual Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 31 | MAX6675 indoor temperature integration. SHT31-D and BME280 remain possible future replacements. |
 | 32 | Physical hardware integration and validation |
 | 33 | Application services and comprehensive versioned REST API |
 | 34 | Lightweight embedded web interface |
@@ -76,6 +78,9 @@ Other backlog work includes an OpenWeather adapter, runtime location and provide
 selection, and Google Calendar integration. Physical commissioning remains open.
 
 ## Step 32 physical hardware validation milestone
+
+Physical MAX6675 protocol, conversion timing, wiring and electrical behaviour,
+open thermocouple detection, and measurement accuracy remain outstanding.
 
 Physical LD2410C UART communication, radar performance and electrical validation
 remain outstanding.

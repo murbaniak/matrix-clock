@@ -231,10 +231,7 @@ namespace
         {
             for (const auto& item : cases)
             {
-                if (indoor && item.status != WeatherStatus::Valid)
-                    continue;
-
-                IndoorTemperatureView indoorView(item.celsius);
+                IndoorTemperatureView indoorView;
                 OutdoorTemperatureView outdoorView;
                 TemperatureView& view = indoor
                     ? static_cast<TemperatureView&>(indoorView) : outdoorView;
@@ -245,7 +242,12 @@ namespace
                 config.showIcon = true;
                 view.configure(config);
 
-                if (!indoor)
+                if (indoor)
+                {
+                    const bool valid = item.status == WeatherStatus::Valid;
+                    indoorView.onEvent(AppEvents::createIndoorTemperatureChanged({0, item.celsius, valid, valid}));
+                }
+                else
                 {
                     WeatherData observation;
                     observation.temperatureCelsius = item.celsius;
@@ -275,6 +277,7 @@ namespace
         TemperatureViewConfig config{};
         config.showIcon = false;
         view.configure(config);
+        view.onEvent(AppEvents::createIndoorTemperatureChanged({0, 23.0f, true, true}));
         actual.clear();
         expected.clear();
         view.render(actual, 0);

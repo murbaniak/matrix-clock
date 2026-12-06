@@ -30,6 +30,7 @@
 #include "config/ConfigurationManager.h"
 #include "services/AmbientLightService.h"
 #include "services/PresenceSensorService.h"
+#include "services/IndoorTemperatureService.h"
 #include "config/ConfigurationStorage.h"
 #include "config/CredentialStorage.h"
 #include "config/WiFiCredentials.h"
@@ -138,6 +139,7 @@ ScrollingTextView scrollingTextView;
 SettingsView settingsView;
 AmbientLightService ambientLightService(eventQueue);
 PresenceSensorService presenceSensorService(eventQueue);
+IndoorTemperatureService indoorTemperatureService(eventQueue);
 SettingsMailbox settingsMailbox;
 BrightnessChanges brightnessChanges;
 InputController inputController(displayEngine, settingsView, brightnessChanges);
@@ -205,6 +207,7 @@ bool initializeEventInfrastructure()
     }
 
     if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView) ||
+        !eventDispatcher.subscribe(AppEvents::IndoorTemperatureChanged, indoorTemperatureView) ||
         !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine) ||
         !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, settingsView) ||
         !eventDispatcher.subscribe(AppEvents::PresenceChanged, displayEngine))
@@ -470,6 +473,8 @@ bool initializeApplicationConfiguration()
     displayEngine.configurePresence(config->sensors.presence);
     if (!presenceSensorService.begin(config->sensors.presence))
         Serial.println("[APP] PresenceSensorService could not start");
+    if (!indoorTemperatureService.begin(config->sensors.temperature))
+        Serial.println("[APP] IndoorTemperatureService could not start");
 
     if (!weatherService.begin(config->services.weather, configurationManager.locationResolutionRequest()))
         Serial.println("[APP] WeatherService could not start");
@@ -599,6 +604,7 @@ void loop()
     const auto reconcileSensors = []
     {
         ambientLightService.configure(configurationManager.ambientLightConfig());
+        indoorTemperatureService.configure(configurationManager.temperatureSensorConfig());
         const auto presencePolicy = configurationManager.presenceConfig();
         presenceSensorService.configure(presencePolicy);
         displayEngine.configurePresence(presencePolicy);

@@ -72,6 +72,15 @@ bool ConfigurationValidator::validate(
 
     validateServices(config.services, result);
     validateAmbientLight(config.sensors.ambientLight, result);
+    const auto& temperature = config.sensors.temperature;
+    if (temperature.sampleIntervalMs < TemperatureSensorConfig::ConversionTimeMs)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "sensors.temperature.sampleIntervalMs",
+                        "Temperature sample interval must allow a complete conversion");
+    validatePositive(temperature.retryIntervalMs, "sensors.temperature.retryIntervalMs", result);
+    validatePositive(temperature.failureThreshold, "sensors.temperature.failureThreshold", result);
+    if (temperature.staleTimeoutMs <= temperature.sampleIntervalMs)
+        result.addError(ValidationErrorCode::ConflictingValues, "sensors.temperature.staleTimeoutMs",
+                        "Temperature stale timeout must exceed the sample interval");
     validatePresence(config.sensors.presence, result);
 
     validateDisplay(config.display, result);

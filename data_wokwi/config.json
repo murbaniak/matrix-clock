@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 14,
+  "schemaVersion": 15,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -54,6 +54,13 @@
       "inactivityTimeoutMs": 30000,
       "inactiveMode": "dimmed",
       "dimBrightnessPercent": 10
+    },
+    "temperature": {
+      "enabled": true,
+      "sampleIntervalMs": 2000,
+      "retryIntervalMs": 5000,
+      "staleTimeoutMs": 10000,
+      "failureThreshold": 3
     }
   },
   "display": {

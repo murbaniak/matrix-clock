@@ -5,6 +5,7 @@
 #include "../services/WeatherData.h"
 #include "../services/AmbientLightMeasurement.h"
 #include "../services/PresenceMeasurement.h"
+#include "../services/IndoorTemperatureMeasurement.h"
 #include "../config/SettingsTransaction.h"
 
 namespace AppEvents
@@ -71,6 +72,12 @@ namespace AppEvents
     inline Event createSettingsUpdated(const SettingsResult& result)
     {
         return Event::create(SettingsUpdated, {QueuePolicy::FIFO, RetentionPolicy::None}, result);
+    }
+
+    constexpr EventId IndoorTemperatureChanged = 9;
+    inline Event createIndoorTemperatureChanged(const IndoorTemperatureMeasurement& sample)
+    {
+        return Event::create(IndoorTemperatureChanged, DateTimePolicy, sample);
     }
 
     constexpr EventId ButtonInput = 5;

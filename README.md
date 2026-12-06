@@ -54,7 +54,7 @@ Component	Description
 ESP32-WROOM-32	30-pin development board
 SK6812 RGBW	27 × 9 addressable LED matrix
 BH1750	I2C ambient light sensor
-MAX6675	Planned K-type thermocouple interface for indoor temperature in Step 31
+MAX6675	K-type thermocouple interface for indoor temperature
 HLK-LD2410C	24 GHz human presence radar
 Push buttons	Four or five momentary switches
 Power supply	Regulated 5 V DC, 10 A

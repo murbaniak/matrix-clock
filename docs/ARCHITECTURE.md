@@ -170,7 +170,7 @@ a save, and failures retry after five seconds. LittleFS remains on the configura
 
 [OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) listens for retained
 `WeatherChanged` events, including while inactive. [IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp)
-uses the existing simulated reading of 23 °C until the indoor sensor service is implemented.
+consumes retained `IndoorTemperatureChanged` events from the acquisition service.
 The existing `indoor` and `outdoor` registry IDs still select the two views. Their shared
 [TemperatureView](../src/views/TemperatureView.cpp) handles formatting, units, unavailable data
 and drawing. It reserves one pixel at each edge and leaves at least one blank column between
@@ -309,3 +309,20 @@ starting a read. Identical formatted text keeps the existing scroll position.
 Sensor disablement invalidates retained measurements. Presence restores active
 output and automatic brightness uses its configured fallback until fresh
 measurements recover.
+
+## Indoor temperature acquisition
+
+IndoorTemperatureService is the sole producer of `IndoorTemperatureChanged`.
+It runs on core 0 at priority 1 with a 4,096-byte task stack. Production reads
+the MAX6675 using a bounded 16-bit GPIO transaction. Wokwi reads a local ADC
+and fault switch. Both use the same conversion schedule, failure threshold,
+staleness, retry and recovery logic.
+
+The retained, replaceable event carries Celsius, the last successful
+measurement's monotonic millisecond timestamp, validity and availability.
+Each successful sample refreshes the timestamp and is published even if unchanged.
+The first invalid or stale reading clears validity while retaining the last
+successful timestamp. At the configured consecutive-failure threshold, availability
+also clears and timed retries begin. A successful retry restores validity and
+availability. IndoorTemperatureView consumes the
+event on the display task and uses its existing unavailable presentation.

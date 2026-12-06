@@ -7,12 +7,14 @@
 #include "ServicesConfig.h"
 #include "AmbientLightConfig.h"
 #include "PresenceConfig.h"
+#include "TemperatureSensorConfig.h"
 #include "DisplayConfig.h"
 
 struct SensorsConfig
 {
     AmbientLightConfig ambientLight;
     PresenceConfig presence;
+    TemperatureSensorConfig temperature;
 };
 
 struct ApplicationConfig

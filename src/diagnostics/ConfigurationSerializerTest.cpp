@@ -1150,8 +1150,29 @@ namespace
 
         check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
               "Schema 14 round-trips the editing color");
+        JsonDocument schema14 = legacy;
+        schema14["schemaVersion"] = 14;
+        schema14["sensors"].remove("temperature");
+        fixture.restoredJson.clear();
+        check(statistics, serializeJson(schema14, fixture.restoredJson) != 0 &&
+              ConfigurationSerializer::deserialize(
+                  reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
+                  fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated) && migrated &&
+              fixture.restored.sensors.temperature.enabled &&
+              fixture.restored.sensors.temperature.sampleIntervalMs == 2000 &&
+              fixture.restored.sensors.temperature.retryIntervalMs == 5000 &&
+              fixture.restored.sensors.temperature.staleTimeoutMs == 10000 &&
+              fixture.restored.sensors.temperature.failureThreshold == 3 &&
+              fixture.restored.sensors.presence.inactivityTimeoutMs == 47000,
+              "Schema 14 adds temperature defaults and keeps saved presence policy");
+        fixture.restoredJson.clear();
+        check(statistics, ConfigurationSerializer::serialize(fixture.restored, fixture.restoredJson, false) &&
+              fixture.originalJson.content() == fixture.restoredJson.content(),
+              "Temperature migration round-trips without changing unrelated values");
+
         JsonDocument schema13 = legacy;
         schema13["schemaVersion"] = 13;
+        schema13["sensors"].remove("temperature");
         useLegacyAppearance(schema13);
         fixture.restoredJson.clear();
         const bool encodedLegacy = serializeJson(schema13, fixture.restoredJson) != 0;
@@ -1184,6 +1205,7 @@ namespace
               "Reject a duration maximum shorter than its minimum");
 
         legacy["schemaVersion"] = 12;
+        legacy["sensors"].remove("temperature");
         useLegacyAppearance(legacy);
         useLegacyPresence(legacy, false);
         fixture.originalJson.clear();

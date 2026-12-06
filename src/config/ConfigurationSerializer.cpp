@@ -156,6 +156,15 @@ namespace
         object["failureThreshold"] = config.failureThreshold;
     }
 
+    void serializeTemperatureSensor(JsonObject object, const TemperatureSensorConfig& config)
+    {
+        object["enabled"] = config.enabled;
+        object["sampleIntervalMs"] = config.sampleIntervalMs;
+        object["retryIntervalMs"] = config.retryIntervalMs;
+        object["staleTimeoutMs"] = config.staleTimeoutMs;
+        object["failureThreshold"] = config.failureThreshold;
+    }
+
     void serializePresence(
         JsonObject object,
         const PresenceConfig& config)
@@ -1378,20 +1387,40 @@ namespace
         return valid;
     }
 
-    template<bool Legacy>
+    bool deserializeTemperatureSensor(JsonVariantConst value, const char* path,
+                                      TemperatureSensorConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"enabled", "sampleIntervalMs", "retryIntervalMs",
+                                          "staleTimeoutMs", "failureThreshold"};
+        if (!readObject(value, path, object, result) || !validateProperties(object, path, fields, result))
+            return false;
+        bool valid = readProperty(object, path, fields[0], config.enabled, result, readBoolean);
+        valid &= readProperty(object, path, fields[1], config.sampleIntervalMs, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, fields[2], config.retryIntervalMs, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, fields[3], config.staleTimeoutMs, result, readUnsigned<uint32_t>);
+        valid &= readProperty(object, path, fields[4], config.failureThreshold, result, readUnsigned<uint8_t>);
+        return valid;
+    }
+
+    template<uint8_t Version>
     bool deserializeSensors(JsonVariantConst value, const char* path,
                             SensorsConfig& config, ValidationResult& result)
     {
         JsonObjectConst object;
-        constexpr const char* oldFields[] = {"ambientLight"};
-        constexpr const char* fields[] = {"ambientLight", "presence"};
+        constexpr const char* ambientOnly[] = {"ambientLight"};
+        constexpr const char* legacy[] = {"ambientLight", "presence"};
+        constexpr const char* fields[] = {"ambientLight", "presence", "temperature"};
         if (!readObject(value, path, object, result) ||
-            !(Legacy ? validateProperties(object, path, oldFields, result) :
-                       validateProperties(object, path, fields, result)))
+            !(Version < 13 ? validateProperties(object, path, ambientOnly, result) :
+              Version < 15 ? validateProperties(object, path, legacy, result) :
+                             validateProperties(object, path, fields, result)))
             return false;
         bool valid = readProperty(object, path, "ambientLight", config.ambientLight, result, deserializeAmbientLight);
-        if (!Legacy)
+        if constexpr (Version >= 13)
             valid &= readProperty(object, path, "presence", config.presence, result, deserializePresence);
+        if constexpr (Version >= 15)
+            valid &= readProperty(object, path, "temperature", config.temperature, result, deserializeTemperatureSensor);
         return valid;
     }
 
@@ -2507,7 +2536,8 @@ namespace
                                      static_cast<uint16_t>(schemaVersion), config.sensors);
         if (schemaVersion >= 11)
             valid &= readProperty(object, "", "sensors", config.sensors, result,
-                                  schemaVersion < 13 ? deserializeSensors<true> : deserializeSensors<false>);
+                                  schemaVersion < 13 ? deserializeSensors<11> :
+                                  schemaVersion < 15 ? deserializeSensors<13> : deserializeSensors<15>);
 
         valid &= readProperty(
             object, "", "display",
@@ -2754,6 +2784,7 @@ bool ConfigurationSerializer::serialize(
     serializeAmbientLight(root["sensors"].to<JsonObject>()["ambientLight"].to<JsonObject>(),
                           config.sensors.ambientLight);
     serializePresence(root["sensors"]["presence"].to<JsonObject>(), config.sensors.presence);
+    serializeTemperatureSensor(root["sensors"]["temperature"].to<JsonObject>(), config.sensors.temperature);
     serializeDisplay(
         root["display"].to<JsonObject>(),
         config.display

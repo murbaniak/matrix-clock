@@ -62,6 +62,7 @@ void Diagnostics::reportBasic(
 #include "WeatherTest.h"
 #include "ButtonTest.h"
 #include "AmbientLightTest.h"
+#include "IndoorTemperatureTest.h"
 #include "PresenceSensorTest.h"
 #include "PresenceControllerTest.h"
 #include "AutomaticBrightnessTest.h"
@@ -106,6 +107,8 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
 
     reportResult(totals, "Weather and location", runWeatherTests());
+    reportResult(totals, "Indoor temperature", assertionResult(IndoorTemperatureTest::monitor() &&
+                 IndoorTemperatureTest::events()));
     reportResult(totals, "Ambient light", assertionResult(AmbientLightTest::monitor() && AmbientLightTest::events()));
     reportResult(totals, "Presence sensor", assertionResult(PresenceSensorTest::parser() &&
                  PresenceSensorTest::monitor() && PresenceSensorTest::events()));

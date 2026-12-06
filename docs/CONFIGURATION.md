@@ -1,12 +1,12 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 14 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 15 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
 | `device` | Device name and geographical location |
 | `services` | Wi-Fi, date/time, weather |
-| `sensors` | Ambient light and presence measurement and recovery |
+| `sensors` | Ambient light, presence and indoor temperature measurement and recovery |
 | `display` | Brightness, sequence, manual view timeout and per-view settings |
 
 Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config.json) as runnable examples. [ConfigurationDefaults](../src/config/ConfigurationDefaults.cpp), [ConfigurationLimits](../src/config/ConfigurationLimits.h), [ConfigurationSerializer](../src/config/ConfigurationSerializer.cpp) and [ConfigurationValidator](../src/config/ConfigurationValidator.cpp) own defaults, constraints, JSON conversion and semantic checks. Register views before validating references to them. Keep these sources and both profiles aligned when extending the schema.
@@ -410,8 +410,9 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 13 migrate to schema 14 through the existing validated save
-path. Schema 13 flat view appearance moves into each view's `appearance`.
+Versions 1 through 14 migrate to schema 15 through the existing validated save
+path. Migration from schema 14 to 15 adds default `sensors.temperature` settings
+and retains existing configuration values. Schema 13 flat view appearance moves into each view's `appearance`.
 `display.brightnessOverlay` becomes `display.overlays.brightness`, with nested
 appearance. `display.settingsMenu` becomes `display.overlays.settings`, keeping
 its existing appearance object. Durations, availability, content, editing colour,
@@ -450,3 +451,23 @@ loaded in memory and saved through the existing staged transaction. A save failu
 separately, with the previous committed file recoverable through primary or backup.
 Unsupported versions retain their overwrite protection. Migration leaves NVS credentials
 in their separate namespace.
+
+## Indoor temperature sensor
+
+Both profiles ship with these schema 15 settings under `sensors.temperature`.
+
+```json
+{
+  "enabled": true,
+  "sampleIntervalMs": 2000,
+  "retryIntervalMs": 5000,
+  "staleTimeoutMs": 10000,
+  "failureThreshold": 3
+}
+```
+
+The sample interval must be at least 250 ms, the retry interval must be positive,
+the stale timeout must exceed the sample interval, and the failure threshold is
+1?255. Runtime disablement stops acquisition and retries and invalidates the
+retained value. Re-enabling starts a fresh conversion. The physical menu has no
+indoor temperature settings.

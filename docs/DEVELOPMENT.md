@@ -439,3 +439,25 @@ with geocoding data based on [GeoNames](https://www.geonames.org/). Attribute da
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and use the free endpoints under
 the [non-commercial API terms](https://open-meteo.com/en/terms). Review applicable limits
 before deploying multiple devices behind one public IP.
+
+## Indoor temperature manual checks
+
+Step 31.1 passed all 11 manual Wokwi acceptance tests. The separate host results
+and build sizes are recorded in [project status](PROJECT_STATUS.md#step-311-indoor-temperature-acquisition).
+
+Use the normal Wokwi Basic firmware in a fresh simulator tab. Watch
+`[INDOOR]` serial readings and select the indoor temperature view.
+
+1. With the fault switch left, move the temperature potentiometer to minimum,
+   midpoint and maximum. Expect 0, approximately 25 and 50 ?C in the trace.
+   The existing view rounds for display. Hold the knob steady through multiple samples.
+2. Move the fault switch right. The next sample invalidates the display (`--?`).
+   After three consecutive failed samples, expect an unavailable message. Verify
+   that the clock and other services continue operating.
+3. Move the switch left. Allow the default five-second retry interval and
+   conversion time. Confirm the recovery trace and fresh displayed reading.
+4. To check configured disablement and re-enablement, use a disposable Wokwi
+   config and filesystem image with `sensors.temperature.enabled` set to false,
+   then restore true. Confirm the indoor view starts unavailable with acquisition
+   disabled and resumes acquisition with it enabled. Restore the stock image
+   after testing.

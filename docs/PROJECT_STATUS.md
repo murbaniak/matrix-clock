@@ -507,6 +507,50 @@ All 18 manual Wokwi acceptance tests passed. The temporary Wokwi manual-view
 timeout was restored to the profile default of 4,000 ms.
 [Manual checks](DEVELOPMENT.md#loop-completion-manual-checks)
 
+### Step 31.4.5 final technical review and milestone closure
+
+Step 31.4.5 and Step 31 are complete. The source-only review used committed
+`main` at `b2768453051c954304d9d739281536eafdca02df` and covered Steps 31.4.2?31.4.4.
+No blocking correctness defect was identified. Step 32 physical hardware
+integration and validation is next.
+
+The presence producer records interval identity before coalescing. The display
+task applies queued snapshots before expiring retained measurements. Stale
+presence fails open, and a new producer epoch restores a fresh inactivity
+interval while preserving any later local renewal. Expiry and recovery reach
+temperature views while rendering is suspended. The content on the next rendered
+frame determines whether incomplete loop coverage must reset. One display-owned
+tracker preserves coverage across settings, brightness overlays and presence OFF.
+The reviewed changes add no queue allocation, configuration writer, cross-task
+configuration snapshot access or measurement persistence.
+
+| Step | Manual Wokwi acceptance | Step 31.4 focused host checks |
+| --- | ---: | ---: |
+| 31.1 | 11/11 | |
+| 31.2 | 5/5 | |
+| 31.3 | 26/26 | |
+| 31.4.2 | 15/15 | 9/9 |
+| 31.4.3 | 20/20 | 8/8 |
+| 31.4.4 | 18/18 | 8/8 |
+| **Total** | **95/95** | **25/25** |
+
+These are recorded results. Wokwi Extended was compile-only. Closure did not
+rebuild firmware or repeat testing.
+
+| Firmware | Static RAM used | Static RAM budget remaining | App Flash used | Change from Step 31.3 (RAM / Flash) |
+| --- | ---: | ---: | ---: | ---: |
+| Production Basic | 67,660 B (20.6%) | 260,020 B | 1,245,522 B (63.4%) | +336 B / +2,328 B |
+| Wokwi Basic | 66,356 B (20.3%) | 261,324 B | 1,227,286 B (62.4%) | +320 B / +2,292 B |
+| Wokwi Extended, compile only | 53,864 B (16.4%) | 273,816 B | 925,862 B (47.1%) | +328 B / +14,952 B |
+
+Static headroom is the unused portion of the 327,680 B build-time RAM budget.
+Actual runtime heap, largest contiguous free block, task stack headroom and
+fragmentation require Step 32 measurements.
+
+Both profiles retain schema 16 and Basic diagnostics as the default. The Wokwi
+manual view timeout remains 4,000 ms. Step 33 REST prerequisites and service
+liveness diagnosis and recovery remain open.
+
 ### Deferred to Step 32 physical hardware validation
 
 - Physical MAX6675 protocol and conversion timing, electrical behaviour and wiring,
@@ -523,6 +567,8 @@ timeout was restored to the profile default of 4,000 ms.
 - Complete runtime heap and task stack measurements.
 - Long-running stability and heap fragmentation assessment.
 
+The consolidated [Step 32 checklist](ROADMAP.md#step-32-physical-hardware-validation-milestone)
+also covers matrix integration, power, physical buttons, networking and OTA.
 These checks are outstanding. The host-modeled failures and simulator measurements
 are recorded separately from physical hardware evidence.
 

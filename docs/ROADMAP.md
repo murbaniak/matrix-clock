@@ -77,11 +77,13 @@
 - Step 31.4.4 resolved the independent P3 loop scrolling completion finding.
   Eight focused host checks and all 18 manual Wokwi acceptance tests passed.
 
+- Step 31.4.5 accepted the integrated technical review and closed Step 31 with
+  95/95 manual Wokwi checks and 25/25 focused Step 31.4 host checks.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 31.4 | Acquisition task liveness diagnosis and recovery remain open. Shared measurement expiry is complete. |
 | 32 | Physical hardware integration and validation |
 | 33 | Application services and comprehensive versioned REST API |
 | 34 | Lightweight embedded web interface |
@@ -98,6 +100,22 @@ Other backlog work includes an OpenWeather adapter, runtime location and provide
 selection, and Google Calendar integration. Physical commissioning remains open.
 
 ## Step 32 physical hardware validation milestone
+
+Step 32 is next. The following checks remain open.
+
+- Verify LED matrix wiring, orientation, signal integrity, level shifting and
+  physical RGBW colour order. Measure supply capacity, current limiting,
+  voltage drop, grounds and power distribution.
+- Verify all physical buttons, debounce, repeat, long presses and wake routing.
+- Verify Wi-Fi connectivity and recovery, NTP and weather operation. Verify dual
+  OTA slots and update/reboot behaviour where the deployment path is available.
+- Calibrate ambient brightness on the physical matrix and verify LD2410C radar
+  detection in the installed enclosure.
+- Verify native factory reset interruption and recovery, including credential
+  clearing and preservation of unrelated storage.
+- Record runtime free and minimum heap, largest contiguous free block and stack
+  headroom per task. Revisit long-running stability and fragmentation.
+
 
 Physical MAX6675 protocol, conversion timing, wiring and electrical behaviour,
 open thermocouple detection, and measurement accuracy remain outstanding.
@@ -116,6 +134,11 @@ Step 27.4 checks also remain outstanding.
 - Long-running stability and heap fragmentation assessment.
 
 ## Final development tasks
+
+- Acquisition task liveness diagnosis and recovery remain open. Shared
+  measurement expiry is complete.
+- Step 33 requires coherent configuration snapshots with revisions, owner-mediated
+  writes, and explicit runtime application and persistence rules.
 
 - Minor technical debt. Send the BH1750 power-down command when sensing is disabled.
 - Remove the temporary AUX long-press reboot shortcut after persistence validation and

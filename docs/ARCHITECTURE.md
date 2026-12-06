@@ -380,3 +380,7 @@ and outdoor readings render as `--?`. The indoor settings readout shows STALE.
 Ambient brightness falls back and presence fails open to ACTIVE. Expiry preserves
 sensor availability, and a fresh sample restores normal consumption. This detects
 stale data after publication stops and does not diagnose or restart a task.
+Presence expiry fails open without renewing the sensor interval. On resume,
+temperature rendering uses the latest delivered value or stale state, and the
+existing presentation key determines whether unfinished coverage restarts.
+This keeps measurement expiry independent of the view's pause and duration clocks.

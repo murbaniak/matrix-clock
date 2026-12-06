@@ -491,3 +491,22 @@ order is Display, Views, Format, Sensors, System.
 5. Confirm settings, allow deferred persistence to complete, and restart.
    Verify the selected unit and enabled setting survive. Check that active
    settings still override presence dimming and blanking.
+
+## Presence transition manual checks
+
+All 15 Step 31.4.2 manual Wokwi acceptance tests passed. The focused host
+checks and compile-only Extended results are recorded separately in
+[project status](PROJECT_STATUS.md#step-3142-coalesced-presence-transitions).
+
+Use Wokwi Basic and open a fresh simulator tab. Set presence to absent and allow
+the configured interval to expire. Verify DIMMED, then hold the switch at
+present until a report appears in the serial trace and return it to absent.
+Confirm normal brightness returns and the full new interval
+elapses before dimming. Repeat in OFF mode. After returning to absence, press
+SELECT and confirm it advances the view. Compare with SELECT after uninterrupted
+OFF, which should wake without advancing. Dismiss an interaction overlay during
+absence and check that a fresh inactivity interval follows dismissal.
+
+The host regression deterministically puts present and absent snapshots into the
+same pending queue slot. Manual switching exercises integration and may deliver the
+two reports separately. Restore the agreed test profile settings when finished.

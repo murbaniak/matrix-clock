@@ -607,11 +607,12 @@ bool DisplayEngine::registerButtonActivity()
     if (!isDisplayTaskContext())
         return false;
     const auto nowMs = monotonicMs();
-    _presence.noteActivity(nowMs);
+    // A presence snapshot earlier in this dispatch can end OFF before the frame resumes.
+    const bool wasOff = _presence.noteActivity(nowMs);
     if (!resumePresenceBlanking(nowMs))
         return false;
     _presenceResumed = true;
-    return true;
+    return wasOff;
 }
 
 void DisplayEngine::resumeNormalAfterPause(uint64_t pausedMs)

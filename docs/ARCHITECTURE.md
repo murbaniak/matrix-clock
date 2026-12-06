@@ -239,10 +239,16 @@ the sample. Consecutive missed report windows mark it unavailable and schedule
 a retry. The configured stale timeout independently invalidates an aged sample.
 Disabling stops acquisition and retries and publishes invalid, unavailable state.
 
-`PresenceChanged` carries moving and stationary flags, validity, availability
-and the last valid timestamp. The queue replaces pending samples and the
-dispatcher retains the latest. A valid absent report has both target flags
-clear.
+`PresenceChanged` carries moving and stationary flags, validity, availability,
+the last valid monotonic timestamp, a transition generation and the current
+absence interval's start timestamp. The queue replaces pending samples and
+the dispatcher retains the latest. The payload grew from 16 to 24 bytes within
+the existing 64-byte event capacity. The 32-slot queue allocation is unchanged.
+A valid absent report has both target flags
+clear. The monitor advances the generation on a valid presence transition or
+the first valid observation in a new epoch. Stale gaps, unavailability and
+disablement end the epoch. Transient invalid reports within the freshness
+window preserve the previous observation for hold behaviour.
 
 
 ## Presence-driven display inactivity
@@ -252,7 +258,11 @@ reports. The first fresh absence starts inactivity timing. Repeated absences
 renew freshness and leave the original deadline intact. A fresh presence clears
 the inactivity timer. Temporary invalid reports retain the last valid state
 until its freshness limit. Startup, disabled, stale and unavailable states
-fail open to ACTIVE. Recovery starts with a fresh timer.
+fail open to ACTIVE. Recovery starts a new observation epoch. The controller
+uses the generation and absence start to recognise a new interval even if an
+intervening present report was replaced. It uses the later of the interval
+start and any local button activity or interaction override dismissal.
+Continuous absence preserves local renewals.
 
 ACTIVE uses the normal global brightness. After expiry, the configured mode
 selects DIMMED or OFF as alternative inactivity states. DIMMED scales the
@@ -278,7 +288,9 @@ initiating button remains suppressed. The next press replaces that button's
 route, including after a dropped terminal event. The existing modal and editor
 context checks continue to apply.
 Recognised hold and repeat activity refreshes inactivity while absence
-reports continue renewing only sensor freshness.
+reports continue renewing only sensor freshness. Before classifying a press
+as wake-only, the display task applies the presence state from any snapshot
+already dispatched in that batch.
 
 ## Shared view and overlay appearance
 

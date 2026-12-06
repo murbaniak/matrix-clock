@@ -214,3 +214,14 @@ the selected unit at render time using the shared conversion, while keeping
 acquisition and weather events in Celsius. The live settings view reports
 OFF, UNAVAILABLE, INVALID or STALE and formats valid values with an explicit
 unit. Freshness remains owned by the acquisition service.
+
+### Step 31.4.2 coalesced presence transitions
+
+Keep one retained, replaceable presence event. Record interval identity at the
+producer, before pending replacement can discard an intermediate transition.
+The generation wraps and is compared for equality, with the absence timestamp
+also part of interval identity. Keep the counter across sensor restarts within
+the acquisition task. The display owns button and interaction-override
+renewals and compares their ages with the producer timestamp using unsigned
+monotonic elapsed time. The 24-byte snapshot fits the existing 64-byte payload
+capacity and requires no additional queue allocation. Configuration remains schema 16.

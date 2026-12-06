@@ -16,6 +16,8 @@ public:
             _received = false;
             _known = false;
             _available = false;
+            _hasLocalRenewal = false;
+            _hasAbsenceInterval = false;
         }
         _config = config;
     }
@@ -35,9 +37,21 @@ public:
             return;
 
         const bool present = sample.present();
-        if (!present && (!_known || _present ||
-                         sample.monotonicMs - _lastValidMs >= _config.staleTimeoutMs))
-            _absentSinceMs = sample.monotonicMs;
+        if (!present)
+        {
+            const bool newInterval = !_hasAbsenceInterval ||
+                sample.transitionGeneration != _transitionGeneration ||
+                sample.absenceStartedMs != _sensorAbsenceStartedMs;
+            if (newInterval)
+            {
+                _absentSinceMs = sample.absenceStartedMs;
+                if (_hasLocalRenewal && now - _localRenewalMs < now - _absentSinceMs)
+                    _absentSinceMs = _localRenewalMs;
+            }
+            _sensorAbsenceStartedMs = sample.absenceStartedMs;
+        }
+        _hasAbsenceInterval = !present;
+        _transitionGeneration = sample.transitionGeneration;
         _lastValidMs = sample.monotonicMs;
         _present = present;
         _known = true;
@@ -69,11 +83,16 @@ public:
     Reason reason() const { return _reason; }
     State outputState() const { return _interactionOverride ? State::Active : _state; }
 
-    void noteActivity(uint64_t now)
+    bool noteActivity(uint64_t now)
     {
+        update(now);
+        const bool wasOff = outputState() == State::Off;
+        _hasLocalRenewal = _config.enabled;
+        _localRenewalMs = now;
         if (_known && !_present && now - _lastValidMs < _config.staleTimeoutMs)
             _absentSinceMs = now;
         update(now);
+        return wasOff;
     }
 
     void setInteractionOverride(bool active, uint64_t now)
@@ -99,6 +118,11 @@ private:
     PresenceConfig _config;
     uint64_t _lastValidMs = 0;
     uint64_t _absentSinceMs = 0;
+    uint64_t _sensorAbsenceStartedMs = 0;
+    uint64_t _localRenewalMs = 0;
+    uint32_t _transitionGeneration = 0;
+    bool _hasLocalRenewal = false;
+    bool _hasAbsenceInterval = false;
     State _state = State::Active;
     Reason _reason = Reason::Initialising;
     bool _received = false;

@@ -63,6 +63,8 @@ namespace AppEvents
 
     constexpr EventId SettingsUpdated = 6;
 
+    static_assert(sizeof(PresenceMeasurement) <= Event::MaxPayloadSize);
+
     constexpr EventId PresenceChanged = 8;
     inline Event createPresenceChanged(const PresenceMeasurement& sample)
     {

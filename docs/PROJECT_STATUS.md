@@ -407,6 +407,44 @@ LittleFS persistence regression compiled in Extended. That automated fixture
 still requires device-side execution.
 [Manual checks](DEVELOPMENT.md#temperature-settings-manual-checks)
 
+### Step 31.4.2 coalesced presence transitions
+
+Step 31.4.2 is complete. Final review used `main` at baseline `9ef1e4f` with
+the Step 31.4.2 changes applied. A present report could previously be
+replaced by absence before dispatch, leaving the display timer anchored to an
+expired earlier interval. The producer now attaches a wrapping transition
+generation and continuous absence start. The controller recognises the new
+interval and preserves a later local renewal. The ESP32 payload grew from
+16 to 24 bytes within the existing 64-byte capacity. Schema 16 and the fixed
+32-slot queue allocation remain unchanged.
+
+Nine focused host checks passed, including deterministic queue replacement in
+DIMMED and OFF, retained replay, local renewal, observation epochs and rollover,
+gesture routing, and display presentation suspension.
+
+Both Basic targets built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in the isolated build
+directory. The standard build paths contain Basic firmware and overrides are clear.
+
+| Firmware | Static RAM | App Flash | Change from Step 31.3 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,348 B (20.6%) | 1,243,398 B (63.2%) | +24 B / +204 B |
+| Wokwi Basic | 66,060 B (20.2%) | 1,225,246 B (62.3%) | +24 B / +252 B |
+| Wokwi Extended, compile only | 53,560 B (16.3%) | 913,358 B (46.5%) | +24 B / +2,448 B |
+
+All 15 manual Wokwi acceptance tests passed.
+[Manual checks](DEVELOPMENT.md#presence-transition-manual-checks)
+
+### Independent technical review findings
+
+| Finding | Status |
+| --- | --- |
+| P2 Presence transition loss through coalescing | Resolved in Step 31.4.2. The focused host regression coalesces a present-to-absent transition following expired absence and verifies the corrected deadline in DIMMED and OFF. |
+| P2 Configuration ownership and REST concurrency | Partially resolved for current configuration flows. REST snapshot consistency, owner-mediated writes and runtime application remain prerequisites for Step 33. |
+| P3 Loop scrolling completion | Open. Preserve sampled coverage across loops and retain the maximum-duration safety cap. |
+| Measurement freshness and acquisition task liveness | Partially resolved. Presence and ambient light have consumer safeguards. Shared freshness handling and task liveness remain outstanding. |
+
 ### Deferred to Step 32 physical hardware validation
 
 - Physical MAX6675 protocol and conversion timing, electrical behaviour and wiring,

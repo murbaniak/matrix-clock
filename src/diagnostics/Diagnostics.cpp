@@ -119,6 +119,10 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Ambient light", assertionResult(AmbientLightTest::monitor() && AmbientLightTest::events()));
     reportResult(totals, "Presence sensor", assertionResult(PresenceSensorTest::parser() &&
                  PresenceSensorTest::monitor() && PresenceSensorTest::events()));
+    reportResult(totals, "Presence coalesced transitions", assertionResult(
+        PresenceSensorTest::coalescedTransitions(PresenceInactiveMode::Dimmed) &&
+        PresenceSensorTest::coalescedTransitions(PresenceInactiveMode::Off) &&
+        PresenceSensorTest::observationEpochs()));
     reportResult(totals, "Display presence", assertionResult(PresenceControllerTest::policy() &&
                  PresenceControllerTest::presentation() && PresenceControllerTest::defaults() &&
                  PresenceControllerTest::gestures() && PresenceControllerTest::interactionTiming()));

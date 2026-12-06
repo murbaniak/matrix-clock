@@ -67,6 +67,9 @@
   Temperature submenu. Schema 16 migration preserves the legacy indoor unit.
   All 26 manual Wokwi acceptance tests passed.
 
+- Step 31.4.2 resolved the independent P2 presence event coalescing finding.
+  Nine focused host checks and all 15 manual Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |

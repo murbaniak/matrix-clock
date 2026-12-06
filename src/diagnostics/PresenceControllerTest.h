@@ -55,10 +55,12 @@ namespace PresenceControllerTest
         config.staleTimeoutMs = 60000;
         controller.configure(config);
         constexpr uint64_t start = UINT64_MAX - 10000;
+        uint32_t generation = 1;
+        uint64_t absenceStarted = start;
         const auto absent = [&](uint64_t elapsed)
         {
             const auto now = start + elapsed;
-            controller.observe({now, false, false, true, true}, now);
+            controller.observe({now, false, false, true, true, generation, absenceStarted}, now);
             controller.update(now);
         };
         absent(0);
@@ -101,6 +103,8 @@ namespace PresenceControllerTest
         controller.noteActivity(start + 136002);
         if (controller.outputState() != State::Active)
             return false;
+        ++generation;
+        absenceStarted = start + 136003;
         absent(136003);
         return controller.outputState() == State::Active;
     }
@@ -122,12 +126,12 @@ namespace PresenceControllerTest
         controller.update(start);
         if (controller.state() != State::Active || controller.reason() != Reason::Unavailable)
             return false;
-        controller.observe({start, true, false, true, true}, start);
+        controller.observe({start, true, false, true, true, 1, 0}, start);
         controller.update(start);
         if (controller.state() != State::Active || controller.reason() != Reason::Present)
             return false;
-        controller.observe({start, false, false, true, true}, start);
-        controller.observe({start + 20000, false, false, true, true}, start + 20000);
+        controller.observe({start, false, false, true, true, 2, start}, start);
+        controller.observe({start + 20000, false, false, true, true, 2, start}, start + 20000);
         controller.update(start + 29999);
         if (controller.state() != State::Active)
             return false;
@@ -147,18 +151,18 @@ namespace PresenceControllerTest
         controller.update(start + 60000);
         if (controller.state() != State::Active || controller.reason() != Reason::Stale)
             return false;
-        controller.observe({start + 62000, false, false, true, true}, start + 62000);
+        controller.observe({start + 62000, false, false, true, true, 3, start + 62000}, start + 62000);
         controller.update(start + 91999);
         if (controller.state() != State::Active)
             return false;
         controller.update(start + 92000);
         if (controller.state() != State::Off)
             return false;
-        controller.observe({start + 92001, false, true, true, true}, start + 92001);
+        controller.observe({start + 92001, false, true, true, true, 4, 0}, start + 92001);
         controller.update(start + 92001);
         if (controller.state() != State::Active || controller.reason() != Reason::Present)
             return false;
-        controller.observe({start + 92002, false, false, true, true}, start + 92002);
+        controller.observe({start + 92002, false, false, true, true, 5, start + 92002}, start + 92002);
         controller.update(start + 122002);
         if (controller.state() != State::Off)
             return false;
@@ -166,7 +170,7 @@ namespace PresenceControllerTest
         controller.update(start + 122003);
         if (controller.state() != State::Active || controller.reason() != Reason::Unavailable)
             return false;
-        controller.observe({start + 122004, false, false, true, true}, start + 122004);
+        controller.observe({start + 122004, false, false, true, true, 6, start + 122004}, start + 122004);
         controller.update(start + 122004);
         if (controller.state() != State::Active)
             return false;

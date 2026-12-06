@@ -1,5 +1,9 @@
 # Project status
 
+Step 33 is next in the temporary execution order while physical hardware
+delivery is pending. Step 32 remains open with its full validation scope and
+original numbering. Step 33 implementation has yet to start.
+
 Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
 (23 for Step 27.3 and 19 for Step 27.3.1). Final review used `main` at
 `81d4f46` with both increments applied.
@@ -512,7 +516,8 @@ timeout was restored to the profile default of 4,000 ms.
 Step 31.4.5 and Step 31 are complete. The source-only review used committed
 `main` at `b2768453051c954304d9d739281536eafdca02df` and covered Steps 31.4.2?31.4.4.
 No blocking correctness defect was identified. Step 32 physical hardware
-integration and validation is next.
+integration and validation is temporarily deferred while delivery is pending.
+Step 33 is next in execution order.
 
 The presence producer records interval identity before coalescing. The display
 task applies queued snapshots before expiring retained measurements. Stale
@@ -552,6 +557,10 @@ manual view timeout remains 4,000 ms. Step 33 REST prerequisites and service
 liveness diagnosis and recovery remain open.
 
 ### Deferred to Step 32 physical hardware validation
+
+Use the annotated `step-31-complete` tag at
+`af66168f25f783aa5212a663103d5342e1f2d716` as the pre-REST baseline for
+physical hardware validation and runtime resource measurements.
 
 - Physical MAX6675 protocol and conversion timing, electrical behaviour and wiring,
   open thermocouple detection, and measurement accuracy.

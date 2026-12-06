@@ -82,10 +82,13 @@
 
 ## Next work
 
+Step 33 moves ahead of Step 32 while physical hardware delivery is pending.
+Step numbers are unchanged.
+
 | Step | Scope |
 | --- | --- |
-| 32 | Physical hardware integration and validation |
-| 33 | Application services and comprehensive versioned REST API |
+| 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
+| 33 | Next in execution order. Application services and comprehensive versioned REST API. |
 | 34 | Lightweight embedded web interface |
 | 35 | Wi-Fi provisioning and recovery |
 | 36 | Final integration and release readiness |
@@ -101,7 +104,9 @@ selection, and Google Calendar integration. Physical commissioning remains open.
 
 ## Step 32 physical hardware validation milestone
 
-Step 32 is next. The following checks remain open.
+Hardware delivery is pending. Use the annotated `step-31-complete` tag at
+`af66168f25f783aa5212a663103d5342e1f2d716` for pre-REST physical validation
+and runtime resource measurements. The full checklist remains open.
 
 - Verify LED matrix wiring, orientation, signal integrity, level shifting and
   physical RGBW colour order. Measure supply capacity, current limiting,

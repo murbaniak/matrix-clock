@@ -113,7 +113,6 @@ void WeatherService::run()
             {
                 nextRequestMs = 0;
                 _latest = {};
-                _expiresMs = 0;
                 _status.store(_latest.status);
                 _pendingEvent = true;
             }
@@ -128,7 +127,7 @@ void WeatherService::run()
         const auto now = monotonicMs();
         const auto utc = static_cast<int64_t>(time(nullptr));
         if (_latest.status == WeatherStatus::Valid &&
-            (now >= _expiresMs ||
+            (now - _latest.receivedMs >= _latest.freshnessMs ||
              utc - _latest.observedUtc >= static_cast<int64_t>(_config.staleTimeoutMs / 1000)))
         {
             _latest.status = WeatherStatus::Stale;
@@ -183,15 +182,19 @@ void WeatherService::run()
                         const auto ageMs = static_cast<uint64_t>(ageSeconds) * 1000;
                         if (ageMs >= _config.staleTimeoutMs ||
                             observation.observedUtc < _latest.observedUtc ||
-                            (observation.observedUtc == _latest.observedUtc && received >= _expiresMs))
+                            (observation.observedUtc == _latest.observedUtc && received - _latest.receivedMs >= _latest.freshnessMs))
                         {
                             result.status = FetchStatus::InvalidResponse;
                         }
                         else
                         {
-                            const uint64_t expires = received + _config.staleTimeoutMs - ageMs;
-                            _expiresMs = observation.observedUtc == _latest.observedUtc
-                                ? std::min(_expiresMs, expires) : expires;
+                            observation.freshnessMs = _config.staleTimeoutMs - static_cast<uint32_t>(ageMs);
+                            if (observation.observedUtc == _latest.observedUtc)
+                            {
+                                const auto elapsed = static_cast<uint32_t>(received - _latest.receivedMs);
+                                observation.freshnessMs = std::min(observation.freshnessMs,
+                                                                  _latest.freshnessMs - elapsed);
+                            }
                             observation.receivedMs = received;
                             observation.status = WeatherStatus::Valid;
                             _latest = observation;

@@ -5,6 +5,25 @@ EventDispatcher::EventDispatcher(EventQueue& queue)
 {
 }
 
+void EventDispatcher::setRetainedTransform(RetainedTransform transform, const void* context)
+{
+    _retainedTransform = transform;
+    _transformContext = context;
+}
+
+void EventDispatcher::refreshRetainedEvents()
+{
+    if (_dispatching || !_retainedTransform)
+        return;
+
+    for (size_t i = 0; i < _retainedEventCount; ++i)
+    {
+        Event event = _retainedEvents[i];
+        if (_retainedTransform(event, nullptr, _transformContext) == RetainedUpdate::Changed)
+            dispatch(event);
+    }
+}
+
 // --------------------------------------------------
 // Subscribe
 // --------------------------------------------------
@@ -36,6 +55,8 @@ bool EventDispatcher::subscribe(
     {
         return false;
     }
+
+    refreshRetainedEvents();
 
     _subscriptions[_subscriptionCount].eventId =
         eventId;
@@ -179,21 +200,23 @@ bool EventDispatcher::retain(const Event& event)
 // Retrieve retained event
 // --------------------------------------------------
 
-bool EventDispatcher::getRetainedEvent(
-    EventId eventId,
-    Event& event) const
+const Event* EventDispatcher::findRetained(EventId eventId) const
 {
     for (size_t i = 0; i < _retainedEventCount; ++i)
-    {
         if (_retainedEvents[i].id() == eventId)
-        {
-            event = _retainedEvents[i];
+            return &_retainedEvents[i];
+    return nullptr;
+}
 
-            return true;
-        }
-    }
-
-    return false;
+bool EventDispatcher::getRetainedEvent(EventId eventId, Event& event) const
+{
+    const auto* retained = findRetained(eventId);
+    if (!retained)
+        return false;
+    event = *retained;
+    if (_retainedTransform)
+        _retainedTransform(event, nullptr, _transformContext);
+    return true;
 }
 
 // --------------------------------------------------
@@ -243,7 +266,9 @@ bool EventDispatcher::dispatchNext(
         return false;
     }
 
-    dispatch(event);
+    if (!_retainedTransform || event.policy().retention != RetentionPolicy::RetainLatest ||
+        _retainedTransform(event, findRetained(event.id()), _transformContext) != RetainedUpdate::Ignore)
+        dispatch(event);
 
     return true;
 }

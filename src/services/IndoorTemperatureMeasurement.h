@@ -8,4 +8,5 @@ struct IndoorTemperatureMeasurement
     float celsius = 0;
     bool valid = false;
     bool available = false;
+    bool stale = false;
 };

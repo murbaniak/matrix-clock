@@ -51,6 +51,7 @@ public:
         if (_measurement.valid && now - _measurement.monotonicMs >= _config.staleTimeoutMs)
         {
             _measurement.valid = false;
+            _measurement.stale = true;
             return Change::Stale;
         }
 

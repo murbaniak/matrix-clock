@@ -348,5 +348,26 @@ freshness. The view uses the published flags.
 Step 31.1 satisfied the functional indoor view requirements. Step 31.2 added
 framebuffer regression coverage for retained delivery, successive readings,
 invalid states, recovery and scroll continuity across equivalent formatted
-readings. Step 31.4 will consider acquisition task liveness and centralised
-measurement freshness.
+readings. Step 31.4.3 added shared expiry on the display task. Acquisition task
+liveness diagnosis remains open.
+
+## Measurement expiry on the display task
+
+The acquisition services own measurement validity and availability. The display
+task applies one freshness policy to retained indoor temperature, weather,
+ambient light and presence events. The three sensor streams use the published
+monotonic sample timestamp and current configured timeout. Weather carries the
+remaining provider lifetime at monotonic receipt, including any age already
+accumulated upstream. Unsigned elapsed time handles monotonic rollover.
+
+The dispatcher checks incoming retained measurements before delivery, then
+refreshes retained state after draining the queue on each display iteration.
+Expiry replaces the retained snapshot and delivers one stale update to existing
+listeners through the same event type. It does not enqueue another event.
+A late subscription refreshes retained state before replay. The expiry pass runs
+even during menus, overlays and presence blanking. The settings readouts and the
+ambient and presence controllers retain their consumer safeguards. Expired indoor
+and outdoor readings render as `--?`. The indoor settings readout shows STALE.
+Ambient brightness falls back and presence fails open to ACTIVE. Expiry preserves
+sensor availability, and a fresh sample restores normal consumption. This detects
+stale data after publication stops and does not diagnose or restart a task.

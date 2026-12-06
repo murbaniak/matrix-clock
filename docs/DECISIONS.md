@@ -225,3 +225,14 @@ the acquisition task. The display owns button and interaction-override
 renewals and compares their ages with the producer timestamp using unsigned
 monotonic elapsed time. The 24-byte snapshot fits the existing 64-byte payload
 capacity and requires no additional queue allocation. Configuration remains schema 16.
+
+### Step 31.4.3 shared measurement expiry
+
+Use the retained state already owned by the display dispatcher as the expiry
+state. Process queued measurements first, then age retained values. A fresh
+replacement takes priority over expiry of the previous value. Ignore stale
+updates older than a retained valid measurement and repeat expiry of the same
+snapshot.
+A stale measurement establishes that the data expired. Task liveness diagnosis
+and recovery remain separate work. No measurement state is persisted. Keep normal producer failure and recovery
+logic, the 64-byte event payload capacity and configuration schema 16.

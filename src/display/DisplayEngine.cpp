@@ -42,6 +42,7 @@ DisplayEngine::DisplayEngine(
       _previousBrightness(
           BoardConfig::LED_DEFAULT_BRIGHTNESS)
 {
+    _eventDispatcher.setRetainedTransform(MeasurementFreshness::transform, &_measurementFreshness);
 }
 
 // --------------------------------------------------
@@ -566,6 +567,19 @@ void DisplayEngine::configurePresence(const PresenceConfig& config)
     portEXIT_CRITICAL(&_brightnessPolicyLock);
 }
 
+void DisplayEngine::configureMeasurementFreshness(const MeasurementFreshness::Policy& policy)
+{
+    if (!_taskHandle)
+    {
+        _measurementFreshness.configure(policy);
+        return;
+    }
+    portENTER_CRITICAL(&_brightnessPolicyLock);
+    _pendingMeasurementPolicy = policy;
+    _measurementPolicyReady = true;
+    portEXIT_CRITICAL(&_brightnessPolicyLock);
+}
+
 void DisplayEngine::submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs)
 {
     portENTER_CRITICAL(&_brightnessPolicyLock);
@@ -788,6 +802,11 @@ void DisplayEngine::run()
             nextPresencePolicy = _pendingPresencePolicy;
             _presencePolicyReady = false;
         }
+        if (_measurementPolicyReady)
+        {
+            _measurementFreshness.configure(_pendingMeasurementPolicy);
+            _measurementPolicyReady = false;
+        }
         portEXIT_CRITICAL(&_brightnessPolicyLock);
         if (presencePolicyReady)
             _presence.configure(nextPresencePolicy);
@@ -798,6 +817,7 @@ void DisplayEngine::run()
         }
 
         _eventDispatcher.dispatchPending();
+        _eventDispatcher.refreshRetainedEvents();
         const uint64_t nowMs = monotonicMs();
         _automaticBrightness.update(nowMs);
         const bool manual = _brightnessMode == BrightnessMode::Manual;

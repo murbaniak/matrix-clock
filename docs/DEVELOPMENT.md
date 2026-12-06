@@ -510,3 +510,18 @@ absence and check that a fresh inactivity interval follows dismissal.
 The host regression deterministically puts present and absent snapshots into the
 same pending queue slot. Manual switching exercises integration and may deliver the
 two reports separately. Restore the agreed test profile settings when finished.
+
+## Shared measurement freshness manual checks
+
+All 20 Step 31.4.3 manual Wokwi acceptance tests passed. Focused host results
+and compile-only Extended results are recorded separately in
+[project status](PROJECT_STATUS.md#step-3143-shared-measurement-freshness).
+
+Use Wokwi Basic in a fresh simulator tab. Verify that indoor and outdoor values
+render normally with their selected unit. Use the indoor fault switch and
+enablement setting to check the unavailable display, live status and recovery.
+Use the ambient fault switch to verify brightness fallback and the presence
+fault switch to verify fail-open output. Repeat relevant checks during a
+settings interaction and with presence blanking enabled. Existing switches
+exercise acquisition failure. The focused host regression tests publication
+silence directly without adding a task-stall control to the firmware.

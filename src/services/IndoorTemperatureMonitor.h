@@ -35,6 +35,7 @@ public:
         if (_measurement.valid && now - _measurement.monotonicMs >= config.staleTimeoutMs)
         {
             _measurement.valid = false;
+            _measurement.stale = true;
             return Change::Stale;
         }
         const auto interval = _phase == Phase::Converting ? TemperatureSensorConfig::ConversionTimeMs

@@ -21,6 +21,12 @@ public:
         const EventDispatcher&
     ) = delete;
 
+    enum class RetainedUpdate { Unchanged, Changed, Ignore };
+    using RetainedTransform = RetainedUpdate (*)(Event&, const Event*, const void*);
+
+    void setRetainedTransform(RetainedTransform transform, const void* context);
+    void refreshRetainedEvents();
+
     bool subscribe(
         EventId eventId,
         EventListener& listener
@@ -69,6 +75,10 @@ private:
     size_t _retainedEventCount = 0;
 
     bool _dispatching = false;
+    RetainedTransform _retainedTransform = nullptr;
+    const void* _transformContext = nullptr;
+
+    const Event* findRetained(EventId eventId) const;
 
     void dispatch(const Event& event);
 

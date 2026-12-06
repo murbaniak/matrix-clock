@@ -20,6 +20,7 @@
 #include "BrightnessController.h"
 #include "AutomaticBrightness.h"
 #include "PresenceController.h"
+#include "MeasurementFreshness.h"
 #include "TemporaryOverlay.h"
 #include "ViewRegistry.h"
 #include "DisplaySequence.h"
@@ -74,6 +75,7 @@ public:
     void applyAutomaticCorrection(uint8_t percent);
     void onEvent(const Event& event) override;
     void configurePresence(const PresenceConfig& config);
+    void configureMeasurementFreshness(const MeasurementFreshness::Policy& policy);
     bool registerButtonActivity();
     void submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs);
     void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
@@ -126,6 +128,10 @@ private:
     BrightnessConfig _pendingBrightnessPolicy;
     uint32_t _pendingStaleTimeoutMs = 0;
     bool _brightnessPolicyReady = false;
+
+    MeasurementFreshness _measurementFreshness{monotonicMs};
+    MeasurementFreshness::Policy _pendingMeasurementPolicy;
+    bool _measurementPolicyReady = false;
 
     PresenceController _presence;
     PresenceConfig _pendingPresencePolicy;

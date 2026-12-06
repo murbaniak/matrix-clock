@@ -471,6 +471,11 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+    displayEngine.configureMeasurementFreshness({
+        {config->sensors.temperature.enabled, config->sensors.temperature.staleTimeoutMs},
+        {config->sensors.ambientLight.enabled, config->sensors.ambientLight.staleTimeoutMs},
+        {config->sensors.presence.enabled, config->sensors.presence.staleTimeoutMs}
+    });
     if (!ambientLightService.begin(config->sensors.ambientLight))
         Serial.println("[APP] AmbientLightService could not start");
     displayEngine.configurePresence(config->sensors.presence);
@@ -606,9 +611,16 @@ void loop()
 #if DIAGNOSTICS_LEVEL == 0
     const auto reconcileSensors = []
     {
-        ambientLightService.configure(configurationManager.ambientLightConfig());
-        indoorTemperatureService.configure(configurationManager.temperatureSensorConfig());
+        const auto ambient = configurationManager.ambientLightConfig();
+        const auto indoor = configurationManager.temperatureSensorConfig();
         const auto presencePolicy = configurationManager.presenceConfig();
+        displayEngine.configureMeasurementFreshness({
+            {indoor.enabled, indoor.staleTimeoutMs},
+            {ambient.enabled, ambient.staleTimeoutMs},
+            {presencePolicy.enabled, presencePolicy.staleTimeoutMs}
+        });
+        ambientLightService.configure(ambient);
+        indoorTemperatureService.configure(indoor);
         presenceSensorService.configure(presencePolicy);
         displayEngine.configurePresence(presencePolicy);
     };

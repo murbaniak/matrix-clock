@@ -24,6 +24,7 @@ struct WeatherData
     WeatherCondition condition = WeatherCondition::Unknown;
     WeatherStatus status = WeatherStatus::Unavailable;
     bool isDay = false;
+    uint32_t freshnessMs = 0; // Remaining provider lifetime at receivedMs.
 };
 
 static_assert(std::is_trivially_copyable<WeatherData>::value);

@@ -17,7 +17,7 @@ inline void formatIndoorTemperature(const IndoorTemperatureMeasurement& sample, 
                                     char* output, size_t size)
 {
     const auto* status = measurementStatusText(enabled, sample.available,
-        sample.valid && std::isfinite(sample.celsius), sample.monotonicMs, staleTimeoutMs, nowMs);
+        sample.valid && std::isfinite(sample.celsius), sample.monotonicMs, staleTimeoutMs, nowMs, sample.stale);
     if (status)
     {
         std::snprintf(output, size, "%s", status);

@@ -443,7 +443,38 @@ All 15 manual Wokwi acceptance tests passed.
 | P2 Presence transition loss through coalescing | Resolved in Step 31.4.2. The focused host regression coalesces a present-to-absent transition following expired absence and verifies the corrected deadline in DIMMED and OFF. |
 | P2 Configuration ownership and REST concurrency | Partially resolved for current configuration flows. REST snapshot consistency, owner-mediated writes and runtime application remain prerequisites for Step 33. |
 | P3 Loop scrolling completion | Open. Preserve sampled coverage across loops and retain the maximum-duration safety cap. |
-| Measurement freshness and acquisition task liveness | Partially resolved. Presence and ambient light have consumer safeguards. Shared freshness handling and task liveness remain outstanding. |
+| Measurement freshness and acquisition task liveness | Measurement freshness resolved in Step 31.4.3, including producer silence and late retained delivery. Task liveness diagnosis and recovery remain open. |
+
+### Step 31.4.3 shared measurement freshness
+
+Step 31.4.3 is complete. Final review used `main` at baseline `fec1e9c` with
+the Step 31.4.3 changes applied. The display dispatcher expires retained
+measurements for indoor temperature, weather, ambient light and presence. No
+new task, event type or queue allocation is required. Weather includes the
+provider's remaining lifetime rather than starting a new timeout at dispatch.
+Schema 16 and both hardware profiles are unchanged. Payload sizes on ESP32 are
+16 B indoor, 40 B weather, 16 B ambient and 24 B presence, all within 64 B.
+
+Eight focused host checks passed. The new dispatcher regression covers all four
+streams, stale rendering, late replay, duplicate suppression, rollover, disabled
+and invalid states, threshold changes, queued refresh ordering and recovery.
+The existing acquisition, scrolling, brightness and presence coalescing checks
+also passed. The display loop runs expiry independently of whether a frame renders.
+
+Production and Wokwi Basic built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Extended compiled with `pio run -e esp32dev_wokwi` and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated directory.
+
+| Firmware | Static RAM | App Flash | Change from Step 31.4.2 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,404 B (20.6%) | 1,245,190 B (63.3%) | +56 B / +1,792 B |
+| Wokwi Basic | 66,116 B (20.2%) | 1,226,994 B (62.4%) | +56 B / +1,748 B |
+| Wokwi Extended, compile only | 53,624 B (16.4%) | 922,826 B (46.9%) | +64 B / +9,468 B |
+
+All 20 manual Wokwi acceptance tests passed. Both normal build paths contain
+Basic firmware, and diagnostic overrides are clear. Task liveness diagnosis
+and recovery remain outside this change.
+[Manual checks](DEVELOPMENT.md#shared-measurement-freshness-manual-checks)
 
 ### Deferred to Step 32 physical hardware validation
 

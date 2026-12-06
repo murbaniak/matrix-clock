@@ -8,4 +8,5 @@ struct AmbientLightMeasurement
     float lux = 0;
     bool valid = false;
     bool available = false;
+    bool stale = false;
 };

@@ -44,7 +44,6 @@ private:
     uint64_t _generation = 0;
     uint32_t _resolutionTimeoutMs = 0;
     WeatherData _latest{};
-    uint64_t _expiresMs = 0;
     bool _pendingEvent = false;
 
     StaticQueue_t _requestStorage{};

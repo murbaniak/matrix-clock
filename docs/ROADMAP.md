@@ -70,11 +70,15 @@
 - Step 31.4.2 resolved the independent P2 presence event coalescing finding.
   Nine focused host checks and all 15 manual Wokwi acceptance tests passed.
 
+- Step 31.4.3 completed shared expiry of retained indoor temperature, weather,
+  ambient light and presence measurements. Eight focused host checks and all
+  20 manual Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |
 | --- | --- |
-| 31.4 | Consider acquisition task liveness and centralised measurement freshness. Current freshness ownership remains with the acquisition service. |
+| 31.4 | Acquisition task liveness diagnosis and recovery remain open. Shared measurement expiry is complete. |
 | 32 | Physical hardware integration and validation |
 | 33 | Application services and comprehensive versioned REST API |
 | 34 | Lightweight embedded web interface |

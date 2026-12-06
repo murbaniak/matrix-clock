@@ -10,7 +10,7 @@ inline void formatAmbientLight(const AmbientLightMeasurement& sample, bool enabl
 {
     const auto* status = measurementStatusText(enabled, sample.available,
         sample.valid && std::isfinite(sample.lux) && sample.lux >= 0,
-        sample.monotonicMs, staleTimeoutMs, nowMs);
+        sample.monotonicMs, staleTimeoutMs, nowMs, sample.stale);
 
     if (status)
         std::snprintf(output, size, "%s", status);

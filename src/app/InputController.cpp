@@ -39,7 +39,10 @@ void InputController::onEvent(const Event& event)
                 _displayEngine.applyBrightnessMode(_brightnessMode, _manualPercent);
             }
             _displayEngine.configureManualViewTimeout(result.values.manualViewTimeoutMs);
-            _displayEngine.setViewAvailability(result.values.viewModes, result.appendedView);
+            auto appendedViews = result.appendedViews;
+            if (result.appendedView < NormalViewCount)
+                appendedViews |= 1U << result.appendedView;
+            _displayEngine.setViewAvailability(result.values.viewModes, appendedViews);
             _settingsView.receive(result, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
         }
         return;

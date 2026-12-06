@@ -4,7 +4,7 @@ Step 33 is next in the temporary execution order while physical hardware
 delivery is pending. Step 32 remains open with its full validation scope and
 original numbering. Step 33.1 is complete. The [REST design](REST_API.md) and
 [OpenAPI 3.1 contract](openapi.yaml) were approved against `main` at
-`f587411`. Step 33.2 implementation has yet to start.
+`f587411`. Step 33.2 owner-mediated configuration operations are complete.
 
 Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
 (23 for Step 27.3 and 19 for Step 27.3.1). Final review used `main` at
@@ -447,7 +447,7 @@ All 15 manual Wokwi acceptance tests passed.
 | Finding | Status |
 | --- | --- |
 | P2 Presence transition loss through coalescing | Resolved in Step 31.4.2. The focused host regression coalesces a present-to-absent transition following expired absence and verifies the corrected deadline in DIMMED and OFF. |
-| P2 Configuration ownership and REST concurrency | Partially resolved for current configuration flows. REST snapshot consistency, owner-mediated writes and runtime application remain prerequisites for Step 33. |
+| P2 Configuration ownership and REST concurrency | Owner-side configuration concurrency prerequisite resolved in Step 33.2. HTTP binding, bounded handler waits, read-only runtime snapshots and later JSON Merge Patch validation remain upcoming. |
 | P3 Loop scrolling completion | Resolved in Step 31.4.4. Cumulative sampled coverage passed focused host checks and manual Wokwi acceptance. |
 | Measurement freshness and acquisition task liveness | Measurement freshness resolved in Step 31.4.3, including producer silence and late retained delivery. Task liveness diagnosis and recovery remain open. |
 
@@ -966,3 +966,45 @@ the 1,310,720-byte app slot.
   as does a timed simulator outage through stale expiry and recovery. The
   [development guide](DEVELOPMENT.md#weather-validation) describes those checks. Physical LED
   color order, Wi-Fi/NTP, peripherals, and on-device persistence still need commissioning evidence.
+
+## Step 33.2 configuration ownership
+
+Step 33.2 is complete. Final review used `main` at baseline `8d8cb65` with
+the Step 33.2 changes applied. The Arduino loop owns snapshots,
+boot-scoped revision checks, atomic acceptance and the existing five-second
+deferred save. A bounded mailbox holds one request or result through claim,
+completion or cancellation. A claimed timeout has an unknown outcome.
+The display task receives live settings through the existing FIFO event.
+Startup service changes report restart required. Schema 16 and both profiles
+are unchanged. No HTTP server or authentication was added.
+Focused host checks passed for mailbox contention and timeout states, owner
+snapshots and scoped revision conflicts, atomic validation, no-op edits, runtime
+handoff status, background and brightness conflicts, and deferred persistence
+with failure, retry and a newer edit. The host storage double also verified
+that factory reset rejects a pre-reset revision.
+
+ESP32 debug type sizes are 32 B for the mailbox, 3,160 B for the single
+caller-allocated exchange and 3,104 B for the existing configuration type.
+An edit also uses one bounded candidate and validation buffer on the owner.
+Two 964 B service configuration copies preserve startup and saved state.
+These sizes are allocation budgets. Runtime heap and stack headroom still
+require measurement.
+
+Both Basic targets passed `pio run -e esp32dev -e esp32dev_wokwi`.
+Production Basic was restored with `pio run -e esp32dev` after filesystem
+preparation. Wokwi Extended compiled in the isolated build directory with
+`pio run -e esp32dev_wokwi` and `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`.
+Basic overrides are clear.
+
+| Firmware | Static RAM | App Flash | Change from tagged Step 31 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 69,636 B (21.3%) | 1,249,010 B (63.5%) | +1,976 B / +3,488 B |
+| Wokwi Basic | 68,332 B (20.9%) | 1,230,638 B (62.6%) | +1,976 B / +3,352 B |
+| Wokwi Extended, compile only | 55,840 B (17.0%) | 929,478 B (47.3%) | +1,976 B / +3,616 B |
+
+All 15 manual Wokwi acceptance tests passed. Step 33.3 still needs the native
+HTTP lifecycle, bounded handler waits and read-only runtime snapshots. Finalisation
+used the recorded builds and host results. Wokwi retains the 4,000 ms manual
+view timeout in both the JSON profile and LittleFS image.
+
+[Manual regression checklist](DEVELOPMENT.md#configuration-owner-manual-regression-checks)

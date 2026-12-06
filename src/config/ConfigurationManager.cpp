@@ -9,6 +9,28 @@
 #include "ConfigurationStorage.h"
 #include "CredentialStorage.h"
 
+namespace
+{
+    bool sameServices(const ServicesConfig& a, const ServicesConfig& b)
+    {
+        const auto& x = a.wifi;
+        const auto& y = b.wifi;
+        if (x.enabled != y.enabled || std::strncmp(x.ssid, y.ssid, sizeof(x.ssid)) || x.channel != y.channel ||
+            x.connectionTimeoutMs != y.connectionTimeoutMs || x.reconnectDelayMs != y.reconnectDelayMs ||
+            x.pollIntervalMs != y.pollIntervalMs || std::strncmp(a.dateTime.timezone, b.dateTime.timezone, sizeof(a.dateTime.timezone)) ||
+            a.dateTime.syncIntervalMs != b.dateTime.syncIntervalMs)
+            return false;
+        for (size_t i = 0; i < ConfigurationLimits::MaxNtpServers; ++i)
+            if (std::strncmp(a.dateTime.ntpServers[i], b.dateTime.ntpServers[i], sizeof(a.dateTime.ntpServers[i])))
+                return false;
+        const auto& u = a.weather;
+        const auto& v = b.weather;
+        return u.enabled == v.enabled && u.provider == v.provider && u.updateIntervalMs == v.updateIntervalMs &&
+               u.retryIntervalMs == v.retryIntervalMs && u.requestTimeoutMs == v.requestTimeoutMs &&
+               u.staleTimeoutMs == v.staleTimeoutMs;
+    }
+}
+
 ConfigurationManager::ConfigurationManager(
     ConfigurationStorage& configurationStorage,
     CredentialStorage& credentialStorage
@@ -88,7 +110,8 @@ bool ConfigurationManager::begin(
             storageResult ==
             ConfigurationStorageResult::FileNotFound;
 
-        if (!configurationLoaded)
+        _hasPersistedConfig = configurationLoaded;
+    if (!configurationLoaded)
         {
             Serial.printf(
                 "[CONFIG] Persistent configuration "
@@ -126,8 +149,8 @@ bool ConfigurationManager::begin(
                     result
                 );
 
-            if (storageResult ==
-                ConfigurationStorageResult::Success)
+            _hasPersistedConfig = storageResult == ConfigurationStorageResult::Success;
+            if (_hasPersistedConfig)
             {
                 Serial.println(
                     "[CONFIG] Default configuration persisted"
@@ -157,7 +180,8 @@ bool ConfigurationManager::begin(
                     ConfigurationDefaults::presenceInactivityTimeoutMs(profile);
             const auto saved = _configurationStorage->saveConfiguration(
                 _config, viewRegistry, result);
-            if (saved == ConfigurationStorageResult::Success)
+            _hasPersistedConfig = saved == ConfigurationStorageResult::Success;
+            if (_hasPersistedConfig)
             {
                 Serial.println("[CONFIG] Legacy schema migrated and persisted");
             }
@@ -174,6 +198,9 @@ bool ConfigurationManager::begin(
     result.clear();
 
     _savedSettings = EditableSettings::from(_config);
+    _savedServices = _startupServices = _config.services;
+    _locationTimeoutMs = _config.services.weather.requestTimeoutMs;
+    _saveFailed = !_hasPersistedConfig;
     _revision = 1;
     _initialized = true;
 
@@ -264,6 +291,19 @@ bool ConfigurationManager::getSnapshot(
     return true;
 }
 
+bool ConfigurationManager::getOwnedSnapshot(ConfigurationSnapshot& snapshot) const
+{
+    if (_bootId == ConfigurationBootId{} || _resetLocked || !_initialized)
+        return false;
+    snapshot.config = _config;
+    snapshot.revision = {_bootId, _revision};
+    snapshot.persistence = _saveFailed ? ConfigurationPersistence::Failed :
+        _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
+    snapshot.runtime = _runtime;
+    snapshot.restartRequired = !sameServices(_config.services, _startupServices);
+    return true;
+}
+
 bool ConfigurationManager::getWiFiCredentials(
     WiFiCredentials& credentials
 ) const
@@ -336,6 +376,8 @@ ConfigurationManager::replaceConfiguration(
     auto persisted = EditableSettings::from(candidate);
     std::unique_ptr<ApplicationConfig> saveCandidate;
     uint8_t pendingAppends = 0;
+    const bool deferServices = _settingsSave.pending() && sameServices(candidate.services, _config.services) &&
+                               !sameServices(_savedServices, candidate.services);
     if (_settingsSave.pending())
     {
         const auto active = editableSettings();
@@ -389,12 +431,14 @@ ConfigurationManager::replaceConfiguration(
                 }
             }
         }
-        if (deferAppends || !(persisted == EditableSettings::from(candidate)))
+        if (deferServices || deferAppends || !(persisted == EditableSettings::from(candidate)))
         {
             saveCandidate.reset(new (std::nothrow) ApplicationConfig(candidate));
             if (!saveCandidate)
                 return ConfigurationUpdateResult::PersistenceFailed;
             persisted.apply(*saveCandidate);
+            if (deferServices)
+                saveCandidate->services = _savedServices;
             auto& sequence = saveCandidate->display.sequence;
             size_t write = 0;
             for (size_t read = 0; read < sequence.entryCount; ++read)
@@ -429,17 +473,26 @@ ConfigurationManager::replaceConfiguration(
     // Commit only after successful persistence.
 
     const auto& nextLocation = candidate.device.location;
+    const bool locationTimeoutChanged =
+        candidate.services.weather.requestTimeoutMs != _config.services.weather.requestTimeoutMs;
+    if (locationTimeoutChanged)
+        _locationTimeoutMs = candidate.services.weather.requestTimeoutMs;
     if (std::strcmp(nextLocation.countryCode, current.countryCode) ||
         std::strcmp(nextLocation.postalCode, current.postalCode) ||
         nextLocation.resolved != current.resolved ||
         nextLocation.latitude != current.latitude || nextLocation.longitude != current.longitude ||
-        candidate.services.weather.requestTimeoutMs != _config.services.weather.requestTimeoutMs)
+        locationTimeoutChanged)
         ++_locationGeneration;
     _config = candidate;
     _savedSettings = persisted;
+    _savedServices = saveCandidate ? saveCandidate->services : candidate.services;
+    _hasPersistedConfig = true;
     _pendingSequenceAppends = pendingAppends;
-    if (!_pendingSequenceAppends && _savedSettings == editableSettings())
+    if (!_pendingSequenceAppends && _savedSettings == editableSettings() && !deferServices)
+    {
         _settingsSave.clear();
+        _saveFailed = false;
+    }
 
     if (ssidChanged)
     {
@@ -452,7 +505,7 @@ ConfigurationManager::replaceConfiguration(
 }
 LocationResolutionRequest ConfigurationManager::locationResolutionRequest() const
 {
-    return {_config.device.location, _config.services.weather.requestTimeoutMs, _locationGeneration};
+    return {_config.device.location, _locationTimeoutMs, _locationGeneration};
 }
 
 ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
@@ -522,7 +575,36 @@ ConfigurationUpdateResult ConfigurationManager::applySetting(
         return ConfigurationUpdateResult::RevisionConflict;
     if (!values.set(change.property, change.proposed))
         return ConfigurationUpdateResult::ValidationFailed;
-    if (values == editableSettings())
+    uint8_t mask = 0;
+    const auto result = acceptSettings(values, _config.services, nowMs, registry, mask);
+    if (appendedView)
+        for (uint8_t i = 0; i < NormalViewCount; ++i)
+            if (mask & (1U << i))
+                *appendedView = i;
+    return result;
+}
+
+ConfigurationUpdateResult ConfigurationManager::applyEdit(
+    const ConfigurationEdit& edit, const ConfigurationRevision& expected, uint64_t nowMs,
+    const ViewRegistry& registry, uint8_t& appendedViews)
+{
+    appendedViews = 0;
+    if (_bootId == ConfigurationBootId{})
+        return ConfigurationUpdateResult::NotInitialized;
+    if (expected.boot != _bootId)
+        return ConfigurationUpdateResult::RevisionConflict;
+    const auto status = checkUpdate(expected.revision);
+    return status == ConfigurationUpdateResult::Success ?
+        acceptSettings(edit.settings, edit.services, nowMs, registry, appendedViews) : status;
+}
+
+ConfigurationUpdateResult ConfigurationManager::acceptSettings(
+    const EditableSettings& values, const ServicesConfig& services, uint64_t nowMs,
+    const ViewRegistry& registry, uint8_t& appendedViews)
+{
+    const auto old = editableSettings();
+    const bool liveChanged = !(values == old);
+    if (!liveChanged && sameServices(services, _config.services))
         return ConfigurationUpdateResult::Success;
 
     std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
@@ -531,37 +613,40 @@ ConfigurationUpdateResult ConfigurationManager::applySetting(
         return ConfigurationUpdateResult::PersistenceFailed;
 
     values.apply(*candidate);
-    size_t inserted = NormalViewCount;
-    const auto view = static_cast<size_t>(change.property) - static_cast<size_t>(SettingProperty::ClockMode);
-    if (view < NormalViewCount && values.viewModes[view] == ViewMode::Auto)
+    candidate->services = services;
+    uint8_t inserted = 0;
+    auto& sequence = candidate->display.sequence;
+    for (size_t view = 0; view < NormalViewCount; ++view)
     {
-        auto& sequence = candidate->display.sequence;
+        if (values.viewModes[view] == old.viewModes[view] || values.viewModes[view] != ViewMode::Auto)
+            continue;
         bool present = false;
         for (size_t i = 0; i < sequence.entryCount; ++i)
             present |= std::strcmp(sequence.entries[i].id, NormalViewIds[view]) == 0;
-        if (!present)
-        {
-            if (sequence.entryCount >= ConfigurationLimits::MaxDisplaySequenceEntries)
-                return ConfigurationUpdateResult::ValidationFailed;
-            auto& entry = sequence.entries[sequence.entryCount++];
-            std::strcpy(entry.id, NormalViewIds[view]);
-            entry.durationMs = DisplaySequenceConfig::DefaultDurationsMs[view];
-            inserted = view;
-        }
+        if (present)
+            continue;
+        if (sequence.entryCount >= ConfigurationLimits::MaxDisplaySequenceEntries)
+            return ConfigurationUpdateResult::ValidationFailed;
+        auto& entry = sequence.entries[sequence.entryCount++];
+        std::strcpy(entry.id, NormalViewIds[view]);
+        entry.durationMs = DisplaySequenceConfig::DefaultDurationsMs[view];
+        inserted |= 1U << view;
     }
     if (!ConfigurationValidator::validate(*candidate, registry, *validation))
         return ConfigurationUpdateResult::ValidationFailed;
 
     _config = *candidate;
     ++_revision;
-    if (inserted < NormalViewCount)
+    appendedViews = inserted;
+    _pendingSequenceAppends |= inserted;
+    if (liveChanged)
+        _runtime = ConfigurationRuntime::PendingHandoff;
+    if (_hasPersistedConfig && !_pendingSequenceAppends && values == _savedSettings &&
+        sameServices(_config.services, _savedServices))
     {
-        _pendingSequenceAppends |= 1U << inserted;
-        if (appendedView)
-            *appendedView = inserted;
-    }
-    if (!_pendingSequenceAppends && values == _savedSettings)
         _settingsSave.clear();
+        _saveFailed = false;
+    }
     else
         _settingsSave.schedule(nowMs);
     return ConfigurationUpdateResult::Success;
@@ -585,6 +670,7 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     if (!candidate || !validation)
     {
         _settingsSave.schedule(nowMs);
+        _saveFailed = true;
         return ConfigurationUpdateResult::PersistenceFailed;
     }
 
@@ -602,6 +688,7 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
             *candidate, registry, *validation) != ConfigurationStorageResult::Success))
     {
         _settingsSave.schedule(nowMs);
+        _saveFailed = true;
         return ConfigurationUpdateResult::PersistenceFailed;
     }
 
@@ -609,6 +696,9 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     if (brightnessChanged)
         ++_revision;
     _savedSettings = editableSettings();
+    _savedServices = _config.services;
+    _hasPersistedConfig = true;
+    _saveFailed = false;
     _pendingSequenceAppends = 0;
     _settingsSave.clear();
     return ConfigurationUpdateResult::Success;
@@ -689,6 +779,9 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
 
     _config = *defaults;
     _savedSettings = editableSettings();
+    _savedServices = _config.services;
+    _hasPersistedConfig = true;
+    _saveFailed = false;
     _wifiCredentials = {};
     _resetLocked = false;
     if (_revision < std::numeric_limits<uint32_t>::max())

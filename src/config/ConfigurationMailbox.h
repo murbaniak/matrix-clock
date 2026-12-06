@@ -1,0 +1,119 @@
+#pragma once
+
+#include <memory>
+#include <freertos/FreeRTOS.h>
+#include "ConfigurationExchange.h"
+
+struct ConfigurationRequest
+{
+    // A snapshot request starts empty. An edit becomes a snapshot on success.
+    std::variant<std::monostate, ConfigurationEdit, ConfigurationSnapshot> data;
+    ConfigurationRevision expected;
+    ConfigurationUpdateResult result = ConfigurationUpdateResult::NotInitialized;
+};
+
+class ConfigurationMailbox
+{
+public:
+    using Request = std::unique_ptr<ConfigurationRequest>;
+    enum class WaitResult { Pending, Ready, Canceled, OutcomeUnknown, Invalid };
+
+    // A zero ID means busy, suspended, or exhausted. The caller keeps its request.
+    uint64_t submit(Request& request)
+    {
+        portENTER_CRITICAL(&_lock);
+        uint64_t id = 0;
+        if (!_suspended && !_slot && request && _lastId != UINT64_MAX &&
+            !std::holds_alternative<ConfigurationSnapshot>(request->data))
+        {
+            id = ++_lastId;
+            _slot = std::move(request);
+            _state = State::Pending;
+        }
+        portEXIT_CRITICAL(&_lock);
+        return id;
+    }
+
+    // The owner borrows the slot until complete(), even if the caller times out.
+    ConfigurationRequest* claim()
+    {
+        portENTER_CRITICAL(&_lock);
+        auto* request = !_suspended && _state == State::Pending ? _slot.get() : nullptr;
+        if (request)
+            _state = State::Claimed;
+        portEXIT_CRITICAL(&_lock);
+        return request;
+    }
+
+    void complete()
+    {
+        Request discarded;
+        portENTER_CRITICAL(&_lock);
+        if (_state == State::Abandoned)
+        {
+            discarded = std::move(_slot);
+            _state = State::Empty;
+        }
+        else if (_state == State::Claimed)
+            _state = State::Ready;
+        portEXIT_CRITICAL(&_lock);
+    }
+
+    // Poll until a bounded caller deadline, then call once with timedOut=true.
+    WaitResult collect(uint64_t id, Request& response, bool timedOut = false)
+    {
+        Request completed;
+        auto result = WaitResult::Invalid;
+        portENTER_CRITICAL(&_lock);
+        if (_slot && id && id == _lastId)
+        {
+            if (_state == State::Ready || (timedOut && _state == State::Pending))
+            {
+                result = _state == State::Ready ? WaitResult::Ready : WaitResult::Canceled;
+                completed = std::move(_slot);
+                _state = State::Empty;
+            }
+            else if (timedOut && _state == State::Claimed)
+            {
+                _state = State::Abandoned;
+                result = WaitResult::OutcomeUnknown;
+            }
+            else if (_state == State::Pending || _state == State::Claimed)
+                result = WaitResult::Pending;
+        }
+        portEXIT_CRITICAL(&_lock);
+        if (result == WaitResult::Ready)
+            response = std::move(completed);
+        return result;
+    }
+
+    // Call from the configuration owner before restart or factory reset.
+    void suspend()
+    {
+        portENTER_CRITICAL(&_lock);
+        _suspended = true;
+        if (_state == State::Pending)
+        {
+            _slot->result = ConfigurationUpdateResult::ResetPending;
+            _state = State::Ready;
+        }
+        portEXIT_CRITICAL(&_lock);
+    }
+
+    void resume()
+    {
+        portENTER_CRITICAL(&_lock);
+        _suspended = false;
+        portEXIT_CRITICAL(&_lock);
+    }
+
+private:
+    enum class State { Empty, Pending, Claimed, Ready, Abandoned };
+    portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
+    Request _slot;
+    uint64_t _lastId = 0;
+    State _state = State::Empty;
+    bool _suspended = false;
+};
+
+extern ConfigurationMailbox configurationMailbox;

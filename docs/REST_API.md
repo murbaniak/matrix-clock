@@ -207,9 +207,12 @@ roles, certificate management or custom cryptography.
 
 ## Implementation sequence and open decisions
 
-Step 33.2 starts with owner-mediated snapshot and mutation paths, then a
-field-to-runtime application map and bounded display request/reply. Establish
-conflict, persistence and timeout behavior before adding HTTP in 33.3.
+Step 33.2 supplies the owner-mediated snapshot and typed mutation paths. Its
+mailbox reports authoritative acceptance and pending or dispatched live settings.
+Runtime handoff status reflects publication to the component owners. The owner
+reports persistence separately, including failures with retry pending.
+HTTP projection and merge-patch validation, handler waits and read-only display
+and sensor snapshots belong to the later endpoint increments.
 Before production exposure, confirm the KDF and its resource cost, enforce
 authentication on every route, and verify administrator credential clearing
 across interrupted factory reset. Measure HTTP overhead before raising the

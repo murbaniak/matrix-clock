@@ -2,6 +2,9 @@
 #include <Arduino.h>
 #include <esp_timer.h>
 #include "config/BrightnessChanges.h"
+#include "config/ConfigurationMailbox.h"
+#include <bootloader_random.h>
+#include <esp_random.h>
 #include <memory>
 #include <new>
 #include <cstring>
@@ -141,6 +144,7 @@ AmbientLightService ambientLightService(eventQueue);
 PresenceSensorService presenceSensorService(eventQueue);
 IndoorTemperatureService indoorTemperatureService(eventQueue);
 SettingsMailbox settingsMailbox;
+ConfigurationMailbox configurationMailbox;
 BrightnessChanges brightnessChanges;
 InputController inputController(displayEngine, settingsView, brightnessChanges);
 
@@ -519,6 +523,13 @@ void initializeCredentialStorage()
 
 void setup()
 {
+#if DIAGNOSTICS_LEVEL == 0
+    ConfigurationBootId bootId{};
+    bootloader_random_enable();
+    esp_fill_random(bootId.data(), bootId.size());
+    bootloader_random_disable();
+    configurationManager.setBootId(bootId);
+#endif
     Serial.begin(BoardConfig::SERIAL_BAUD);
 
     delay(200);
@@ -668,8 +679,9 @@ void loop()
 
     static SettingsResult pendingResult;
     static bool systemResult = false;
+    static bool settingsResultPending = false;
     SettingsRequest request;
-    if (!pendingResult.id && settingsMailbox.take(request))
+    if (!settingsResultPending && settingsMailbox.take(request))
     {
         const auto requestTime = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
         auto status = ConfigurationUpdateResult::Success;
@@ -683,6 +695,7 @@ void loop()
         }
         else
         {
+            configurationMailbox.suspend();
             const auto pendingBrightness = brightnessChanges.freeze();
             if (request.operation == SystemOperation::Restart)
             {
@@ -705,17 +718,49 @@ void loop()
                 return;
             }
             if (!configurationManager.resetLocked())
+            {
                 brightnessChanges.resume();
+                configurationMailbox.resume();
+            }
         }
 
         pendingResult = {request.id, status, configurationManager.editableSettings(), appendedView};
+        settingsResultPending = true;
         Serial.printf("[SETTINGS] Request %lu result %u\r\n",
                       static_cast<unsigned long>(request.id), static_cast<unsigned>(status));
     }
-    if (pendingResult.id &&
+    if (!settingsResultPending)
+    {
+        if (auto* exchange = configurationMailbox.claim())
+        {
+            auto status = ConfigurationUpdateResult::Success;
+            if (const auto* edit = std::get_if<ConfigurationEdit>(&exchange->data))
+            {
+                const auto before = configurationManager.editableSettings();
+                uint8_t appendedViews = 0;
+                const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+                status = configurationManager.applyEdit(*edit, exchange->expected, now, viewRegistry, appendedViews);
+                if (status == ConfigurationUpdateResult::Success && !(before == configurationManager.editableSettings()))
+                {
+                    reconcileSensors();
+                    pendingResult = {0, status, configurationManager.editableSettings(), NormalViewCount, appendedViews};
+                    settingsResultPending = true;
+                    systemResult = false;
+                }
+            }
+            if (status == ConfigurationUpdateResult::Success &&
+                !configurationManager.getOwnedSnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
+                status = ConfigurationUpdateResult::NotInitialized;
+            exchange->result = status;
+            configurationMailbox.complete();
+        }
+    }
+    if (settingsResultPending &&
         eventQueue.publish(AppEvents::createSettingsUpdated(pendingResult)) == PublishResult::Enqueued)
     {
         pendingResult = {};
+        settingsResultPending = false;
+        configurationManager.runtimeHandedOff();
         if (systemResult)
             settingsMailbox.releaseSystemOperation();
     }

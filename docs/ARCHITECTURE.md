@@ -384,3 +384,24 @@ Presence expiry fails open without renewing the sensor interval. On resume,
 temperature rendering uses the latest delivered value or stale state, and the
 existing presentation key determines whether unfinished coverage restarts.
 This keeps measurement expiry independent of the view's pause and duration clocks.
+
+## Owner-mediated configuration operations
+
+The Arduino loop serializes the existing settings and background mutations
+with the configuration mailbox. The mailbox owns one caller-allocated request
+until its matching result is collected or an abandoned claim finishes. Only
+slot state and pointer transfers occur under the critical section. Contending
+callers receive a busy result and keep ownership of their unsubmitted storage. Snapshot
+values and revision are copied together by the owner, with persistence and
+runtime status. No NVS credential is included. Boot-scoped revisions combine
+16 bytes of platform entropy with the existing revision counter.
+
+For an edit, the owner projects the existing typed editable settings and
+service groups onto the current configuration, then validates the full
+candidate before accepting one revision. Live settings use existing sensor
+handoffs and the FIFO settings event. Runtime status reports pending handoff or
+handed off. It makes no claim that all consumers have applied the update.
+Startup service settings retain their runtime values until restart.
+Confirmed mailbox and menu edits share the existing deferred settings save and
+retry. An intervening location or brightness save preserves pending settings
+and startup service changes.

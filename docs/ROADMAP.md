@@ -100,7 +100,7 @@ Future client work includes a mobile application and home automation integration
 | Step | Scope |
 | --- | --- |
 | 33.1 | Lightweight API design and contract. [Approved and complete](REST_API.md). |
-| 33.2 | Configuration ownership, concurrency and shared application operations |
+| 33.2 | Configuration ownership, concurrency and shared application operations. Complete. All 15 manual Wokwi acceptance tests passed. |
 | 33.3 | HTTP server and read-only endpoints |
 | 33.4 | Configuration updates, runtime commands and authentication |
 | 33.5 | Integration testing, security review and milestone closure |
@@ -156,8 +156,9 @@ Step 27.4 checks also remain outstanding.
 
 - Acquisition task liveness diagnosis and recovery remain open. Shared
   measurement expiry is complete.
-- Step 33 requires coherent configuration snapshots with revisions, owner-mediated
-  writes, and explicit runtime application and persistence rules.
+- Step 33.2 completed coherent configuration snapshots and owner-mediated writes.
+  Later REST increments must use those operations and preserve their runtime
+  application and persistence rules.
 
 - Minor technical debt. Send the BH1750 power-down command when sensing is disabled.
 - Remove the temporary AUX long-press reboot shortcut after persistence validation and

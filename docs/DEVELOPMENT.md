@@ -546,3 +546,17 @@ confirm manual navigation still overrides the duration policy.
 The focused host fixture deterministically samples disjoint intervals whose
 gaps are filled in later loops. Manual frame timing may sample different
 columns. Restore the normal profile afterwards.
+
+## Configuration owner manual regression checks
+
+All 15 Step 33.2 manual Wokwi acceptance tests passed. The focused host checks
+and recorded builds are listed separately in [project status](PROJECT_STATUS.md#step-332-configuration-ownership).
+
+Use the normal Basic build in a fresh Wokwi simulator tab. Confirm a physical
+menu edit, cancel a second draft, change manual brightness and wait for the
+deferred save. Reboot through the existing Restart action and verify confirmed
+values persist. Check sensor enablement, format settings and navigation after
+the reboot. On disposable Wokwi storage, verify Factory Reset restores the
+profile and normal startup. The configuration mailbox has no HTTP caller in
+this increment. Use the focused host regressions for its ordering and timeout
+states. Native LittleFS and NVS interruption tests remain deferred.

@@ -250,3 +250,14 @@ spaces. The configured text limit is in bytes, so multibyte glyphs cannot
 exceed this bound. Existing composite paths are narrower, including the
 four-run temporary overlay at up to 767 columns, the settings buffer up to
 377 columns, and normal clock, date and temperature composites.
+
+### Step 33.2 configuration ownership
+
+Use one request/result slot with explicit ownership transfer. A pre-claim
+timeout cancels the request. A claimed timeout leaves the request alive until
+the owner finishes and is reported as outcome unknown. The owner suspends
+the slot before restart/reset and prevents queued requests from mutating a
+reset configuration. Preserve property-level menu conflicts and compare
+global boot-scoped revisions for typed cross-task edits. An unchanged edit
+keeps its revision and save deadline. Persistence alone does not advance it. Keep transport,
+Merge Patch parsing and credentials out of the mailbox.

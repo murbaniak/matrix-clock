@@ -59,6 +59,7 @@ void Diagnostics::reportBasic(
 #include "ViewRegistryTest.h"
 #include "ViewAppearanceTest.h"
 #include "ContentPresentationTest.h"
+#include "ConfigurationOwnershipTest.h"
 #include "WeatherTest.h"
 #include "ButtonTest.h"
 #include "AmbientLightTest.h"
@@ -106,6 +107,8 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Content presentation", assertionResult(ContentPresentationTest::run()));
     reportResult(totals, "Display sequence", assertionResult(DisplaySequenceTest::run()));
     reportResult(totals, "Configuration validation and transactions", ConfigurationTest::run(registry));
+    reportResult(totals, "Configuration owner handoff", assertionResult(ConfigurationOwnershipTest::mailbox()));
+    reportResult(totals, "Configuration owner transactions", assertionResult(ConfigurationOwnershipTest::transactions(registry)));
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
 
     reportResult(totals, "Weather and location", runWeatherTests());

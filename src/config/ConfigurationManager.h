@@ -13,6 +13,7 @@
 #include "WiFiCredentials.h"
 #include "BrightnessSaveState.h"
 #include "SettingsTransaction.h"
+#include "ConfigurationExchange.h"
 
 class ViewRegistry;
 class ConfigurationStorage;
@@ -52,6 +53,16 @@ public:
         ApplicationConfig& config,
         uint32_t& revision
     ) const;
+
+    void setBootId(const ConfigurationBootId& id) { _bootId = id; }
+    bool getOwnedSnapshot(ConfigurationSnapshot& snapshot) const;
+    ConfigurationUpdateResult applyEdit(const ConfigurationEdit& edit, const ConfigurationRevision& expected,
+                                        uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
+    void runtimeHandedOff()
+    {
+        if (_runtime == ConfigurationRuntime::PendingHandoff)
+            _runtime = ConfigurationRuntime::HandedOff;
+    }
 
     bool getWiFiCredentials(
         WiFiCredentials& credentials
@@ -100,6 +111,8 @@ public:
     );
 
 private:
+    ConfigurationUpdateResult acceptSettings(const EditableSettings& values, const ServicesConfig& services,
+        uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
     void loadCredentials();
     ConfigurationUpdateResult checkUpdate(uint32_t expectedRevision) const;
 
@@ -108,12 +121,19 @@ private:
 
     ApplicationConfig _config{};
     EditableSettings _savedSettings;
+    ServicesConfig _savedServices;
+    ServicesConfig _startupServices;
+    ConfigurationBootId _bootId{};
+    ConfigurationRuntime _runtime = ConfigurationRuntime::NoLiveChange;
+    bool _saveFailed = false;
+    bool _hasPersistedConfig = false;
     uint8_t _pendingSequenceAppends = 0;
     DeferredSave _settingsSave;
     WiFiCredentials _wifiCredentials{};
 
     uint32_t _revision = 0;
     uint64_t _locationGeneration = 1;
+    uint32_t _locationTimeoutMs = WeatherConfig{}.requestTimeoutMs;
     bool _initialized = false;
     bool _resetLocked = false;
     ConfigurationProfile _profile = ConfigurationProfile::Production;

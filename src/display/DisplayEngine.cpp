@@ -405,13 +405,15 @@ void DisplayEngine::advanceToNextView()
     }
 }
 
-void DisplayEngine::setViewAvailability(const ViewModes& modes, uint8_t appendedView)
+void DisplayEngine::setViewAvailability(const ViewModes& modes, uint8_t appendedViews)
 {
     if (_taskHandle && !isDisplayTaskContext())
         return;
 
-    if (appendedView < NormalViewCount)
+    for (uint8_t appendedView = 0; appendedView < NormalViewCount; ++appendedView)
     {
+        if (!(appendedViews & (1U << appendedView)))
+            continue;
         const auto* active = _displaySequence.getEntry(_activeSequenceIndex);
         const bool moveActive = _activeSequenceIndex == DisplaySequence::MaxEntries + appendedView &&
                                 active && active->view;

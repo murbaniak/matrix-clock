@@ -69,4 +69,5 @@ struct SettingsResult
     ConfigurationUpdateResult status = ConfigurationUpdateResult::Success;
     EditableSettings values;
     uint8_t appendedView = NormalViewCount;
+    uint8_t appendedViews = 0;
 };

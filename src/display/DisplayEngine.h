@@ -69,7 +69,7 @@ public:
     uint32_t modalGeneration() const { return _modalGeneration; }
 
     void advanceToNextView();
-    void setViewAvailability(const ViewModes& modes, uint8_t appendedView = NormalViewCount);
+    void setViewAvailability(const ViewModes& modes, uint8_t appendedViews = 0);
     void applyManualBrightness(uint8_t percent);
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
     void applyAutomaticCorrection(uint8_t percent);

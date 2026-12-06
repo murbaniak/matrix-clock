@@ -1,0 +1,216 @@
+# Step 33.1 lightweight REST API contract
+
+**Approved Step 33.1 design.** Baseline `f5874114e84dc7271d89469cf6bb438345059f44`.
+The API version is v1 and its persistent configuration remains schema 16.
+Step 32 is temporarily deferred. The `step-31-complete` tag remains the
+pre-REST physical and runtime measurement baseline.
+
+## Server and limits
+
+Use native `esp_http_server` with existing ArduinoJson for the initial trusted
+intranet release. The installed ESP32 Arduino 3.3.12 package uses ESP-IDF 5.5.5
+and includes the HTTP server headers and static archive. Linking and resource
+measurements belong to later increments. The installed package also includes
+`esp_https_server`, which remains an optional future enhancement.
+[HTTP server](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32/api-reference/protocols/esp_http_server.html)
+
+- Use the native server's task for transport and parsing. Start with core 0,
+  a priority that leaves room for acquisition and networking, and the native
+  4 KiB HTTP stack default. Measure before tuning.
+- Register nine method/path handlers and leave a small margin in the URI table
+  (proposed 12). Start with at most two admitted clients and one active request
+  buffer and one owner handoff. Validate the two-client limit at runtime. Account for the HTTP server's internal sockets,
+  the installed lwIP limit of 16 sockets and other firmware clients.
+- Keep the installed 1,024-byte request-header and 512-byte URI ceilings.
+  Require Content-Length for requests with bodies. Cap PATCH at 4 KiB and
+  command bodies at 128 B. During implementation, verify that 4 KiB accommodates
+  every supported atomic update, including large mixed-field patches. Set a JSON nesting limit of 12, reject oversized
+  input before allocation, and use a whole-body deadline of 5 s alongside
+  bounded socket waits. Cap configuration JSON at its existing 16 KiB limit.
+  Cap other JSON responses at 2 KiB. Serialize one owner-provided snapshot
+  with a bounded output path. Avoid
+  holding a full response string alongside the JSON document.
+- Start the listener once network access and authentication are ready. Coordinate
+  address loss and reconnect with lifecycle notifications through the owner loop.
+  Stop or drain outside the HTTP handler. If OTA is added or active later, reject
+  new mutations and quiesce the listener before handover. The baseline reserves
+  dual OTA slots and has no application OTA handler to reuse.
+- For Step 34, serve allowlisted LittleFS assets on the same origin using bounded
+  chunks and filesystem coordination. Budget asset space against the 128 KiB
+  partition and preserve room for primary, backup and staged configuration files.
+  Keep configuration files and credentials outside the served asset set.
+
+The Production Basic reference uses 67,660 B static RAM and 1,245,522 B of the
+1,966,080 B app slot. Those are measured build sizes, not runtime headroom.
+The native server stacks, a bounded PATCH buffer and one configuration candidate
+are planning costs. Measure minimum heap and the largest contiguous free
+block while HTTP requests, weather HTTPS and persistence overlap. If HTTPS
+is added later, reassess session memory, handshake latency and Flash costs.
+[Baseline](PROJECT_STATUS.md#step-3145-final-technical-review-and-milestone-closure)
+
+## Ownership and reuse
+
+| Existing owner or path | Reuse and minimum extension |
+| --- | --- |
+| Arduino loop and ConfigurationManager | Keep configuration, revision, persistence and restart/reset on this owner. Copy config plus revision together in one owner turn. The current snapshot getter is an unsynchronised copy and is only safe on the owner. |
+| ConfigurationSerializer and ConfigurationValidator | Use canonical schema 16 parsing, serialization and complete candidate validation. Refactor the existing candidate/commit path only as needed for deferred whole-candidate changes. Whole-config replacement currently saves immediately. |
+| SettingsMailbox and physical settings | Preserve targeted original-value conflict checks, deferred saving and authoritative results. Add one bounded REST request/result slot with an operation ID and an ownership handoff. Keep the menu mailbox and its existing behavior. |
+| DisplayEngine and EventDispatcher | Keep navigation, display state and retained measurement reads on the display task. Use a bounded request/reply handoff for navigation and a small copied runtime snapshot for reads. Reuse the existing policy and settings handoffs for changed live values. |
+| EventQueue and service tasks | Keep current event ordering and sensor acquisition. Use retained measurements after the display freshness pass. HTTP handlers never read sensor hardware or subscribe across task boundaries. |
+| Restart, factory reset and CredentialStorage | Reuse the existing restart flush and reset journal. Extend reset to clear administrator credentials within the same recoverable operation. Keep secrets in NVS and separate from configuration JSON. |
+| WiFiService and diagnostics | Reuse the atomic IPv4 snapshot and existing health metrics. Acquire additional network or task metrics from their owner or documented safe APIs. LittleFS usage comes from the storage owner. |
+
+Only one REST owner request is outstanding. Propose a 2 s owner-response wait
+and `503 busy` if the slot cannot be obtained. If timed out before the owner
+claims it, cancel atomically and return `503 request_canceled`. After claim,
+return `503 outcome_unknown` with the operation ID. Let the operation finish
+and reclaim the slot only when both sides release it. Clients re-read the
+resource or reconnect after a system command. Never blindly retry navigation
+or system operations. No additional application worker, command bus or
+operation-status endpoint is required.
+
+## Endpoints
+
+All routes require HTTP Basic authentication as `admin` and return JSON. The
+initial transport is HTTP on the trusted intranet.
+All API responses use `Cache-Control: no-store`. [OpenAPI 3.1 contract](openapi.yaml)
+
+| Method and path | Success and response |
+| --- | --- |
+| GET `/api/v1/system` | 200. Device name, firmware build identifier, hardware profile, uptime in ms, Wi-Fi connected flag and IPv4 address or null. |
+| GET `/api/v1/config` | 200. Complete non-secret schema 16 JSON, strong ETag and configuration status headers. |
+| PATCH `/api/v1/config` | 200. Full resulting non-secret configuration and headers, including for a no-op. |
+| GET `/api/v1/display` | 200. Active normal view ID or null, mode, brightness mode, effective output brightness (0?255), presence restriction and brightness overlay flag. |
+| GET `/api/v1/sensors` | 200. Indoor Celsius, weather Celsius, lux and presence flags with effective status and monotonic sample age. |
+| GET `/api/v1/diagnostics` | 200. Free/minimum internal heap, largest free block, LittleFS usage and available task stack headroom. Unavailable metrics are null. No raw logs or credentials. |
+| POST `/api/v1/display/navigation` | 200. Body `{"action":"next"}`, followed by the resulting display snapshot. 409 while settings or brightness feedback blocks navigation, when the display is blanked by presence policy, or when no different eligible view exists. No synthetic button or presence renewal. |
+| POST `/api/v1/system/restart` | 202. Body `{"confirm":"restart"}`. The owner flushes confirmed settings and brightness before accepting. A failed flush keeps the device running. |
+| POST `/api/v1/system/factory-reset` | 202. Body `{"confirm":"factory-reset"}`. Start the existing journaled reset on the owner and clear Wi-Fi and administrator credentials. Preserve unrelated storage. |
+
+System commands return `{"operationId":17,"status":"accepted"}`. A 202
+acknowledges a command, not the completed reboot. For reset, acknowledge only
+after the owner durably records intent. Give the response a bounded opportunity
+to send before reboot, then complete or recover via the reset journal. Further
+writes during a pending reset return 409. A lost response does not prove the
+command failed.
+
+Each sensor reports `status` and `ageMs`; age is null when no measurement
+timestamp exists. Status is `valid`, `invalid`, `stale`, `unavailable`
+or `disabled`; weather has no separate invalid status. Invalid or expired
+values are null. Age for weather is elapsed monotonic time since receipt,
+and the status respects the provider's remaining lifetime. Snapshot timestamps
+refer to one boot. Example excerpt:
+
+```json
+{"indoorTemperature":{"status":"valid","ageMs":120,"celsius":0},"weather":{"status":"stale","ageMs":3600100,"celsius":null}}
+```
+
+## Configuration updates
+
+Send `application/merge-patch+json` and exactly one strong `If-Match` value
+from GET. Use one global configuration revision, scoped to a boot with an
+opaque random 128-bit boot identifier obtained from the platform RNG with
+entropy available. Generate it before serving and fail closed if it is
+unavailable. Never wrap or reuse a revision within a boot. Every effective
+configuration mutation visible in GET, including menu changes and location
+updates, advances the revision. Persistence progress alone does not. Use
+deterministic JSON for a given token. Missing If-Match yields 428, a malformed
+or unsupported precondition yields 400, and a nonmatching token yields 412.
+Check the token, validate the candidate, and apply the transaction in one
+serialized operation on the authoritative configuration owner.
+
+Merge object members recursively and replace arrays wholesale wherever
+writable. Reject non-object roots, unknown or read-only properties, and null
+deletions of required fields. Schema version and generated location fields
+are read-only. Validate the resulting full candidate, including ranges and
+cross-field constraints, before changing anything. Reject the entire patch
+on failure. Apply a changed candidate as one authoritative revision and send
+the accepted settings to existing task owners at their scheduling boundaries.
+A no-op preserves revision and pending save timing. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 16 reference](CONFIGURATION.md)
+
+Initial writable paths:
+
+- **Live:** settings transaction fields through their existing schema paths,
+  including brightness mode, manual view timeout, clock format and colon,
+  view modes, global temperature unit, presence enablement and inactivity
+  settings, ambient light enablement and temperature enablement. Reuse the
+  existing missing-sequence-entry rule when changing a view to AUTO.
+- **After restart:** the settings under `services.wifi`, `services.dateTime`
+  and `services.weather`, which startup currently applies to their owners.
+  Credentials remain outside the API. Retain startup-active values of these
+  groups until a controlled restart loads the saved configuration.
+- Other leaves are readable in v1. The full GET representation remains
+  schema 16. A patch combining live and restart-required fields is accepted
+  atomically, with application timing defined per group.
+
+Use the existing five-second deferred save and retry. GET and PATCH return
+`ETag`, `X-Config-Persistence: saved | pending | failed`, and
+`X-Config-Restart-Required: true | false` as of the snapshot. A later write
+failure keeps the accepted revision active, reports failed while retrying,
+and never claims durable success until the owner saves it. Reuse the current
+brightness and settings isolation rules for intervening writes. Restart must
+flush confirmed changes. A client with pending restart-only settings can poll
+GET for saved or use controlled restart to flush.
+
+```http
+PATCH /api/v1/config
+If-Match: "c90d82b12a8c79ddde620724c1b00cda-16"
+Content-Type: application/merge-patch+json
+
+{"display":{"temperatureUnit":"fahrenheit"}}
+```
+
+Success returns the full updated schema 16 JSON with a new ETag and pending
+persistence. If the unit was already Fahrenheit, the ETag is unchanged.
+
+## Error and authentication policy
+
+Errors use `{"error":{"code":"validation_failed","message":"Patch rejected","fields":[{"path":"display.temperatureUnit","code":"invalid_value"}]}}`.
+Field details are bounded and contain paths and codes rather than submitted
+values. A claimed timeout can add `error.operationId`. Use 400 for malformed
+requests, 401 with a Basic challenge for invalid or missing credentials,
+403 for cross-origin mutation, 404/405 for unknown routes or methods,
+409 for state conflicts, 412 for revision mismatch, 413 for an oversized
+body, 415 for an unsupported media type, 422 for an invalid patch or command
+(including missing confirmation within a parsed command body), 428 for a
+missing If-Match, 429 with Retry-After for throttling, 500 for internal or
+restart flush failure, and 503 for unready, busy or timeout conditions. The
+native server may reject malformed wire traffic before the API handler runs.
+
+Use HTTP Basic with one fixed username, `admin`, on every REST endpoint.
+Store a salted password verifier in NVS, separate from application configuration.
+Reuse `CredentialStorage` where practical, with a dedicated administrator
+record containing the salt, verifier and its version/work factor. Use a
+platform password KDF such as PBKDF2-HMAC-SHA-256 and constant-time verification.
+Confirm KDF availability and calibrate its cost on-device. Bound header size,
+password length and verification frequency. Use a small fixed failure budget
+and backoff. Keep Authorization and password material out of logs.
+
+Plain HTTP provides no confidentiality or integrity. Basic credentials are
+Base64-encoded on each request. Anyone able to observe the traffic can recover
+and replay them, and someone able to modify traffic can alter requests and
+responses. Use only on a trusted intranet. Do not expose the device directly
+to the internet, including through port forwarding. HTTPS remains a future
+enhancement and is optional for the initial release.
+[HTTP Basic](https://www.rfc-editor.org/rfc/rfc7617)
+
+Keep initial administrator password setup in Step 35 provisioning. Until
+provisioned, keep the production REST API unavailable. Factory reset clears
+the administrator record through the existing recoverable reset flow.
+Controlled Wokwi development may explicitly configure disposable development
+credentials in isolated test NVS and exercise the same authentication checks.
+Production has no development credential fallback. Keep CORS disabled.
+For browser mutations, require a matching Origin when supplied and reject
+cross-site requests. Use the specified JSON media types and explicit destructive
+confirmation. The account model uses no sessions, authentication tokens,
+roles, certificate management or custom cryptography.
+
+## Implementation sequence and open decisions
+
+Step 33.2 starts with owner-mediated snapshot and mutation paths, then a
+field-to-runtime application map and bounded display request/reply. Establish
+conflict, persistence and timeout behavior before adding HTTP in 33.3.
+Before production exposure, confirm the KDF and its resource cost, enforce
+authentication on every route, and verify administrator credential clearing
+across interrupted factory reset. Measure HTTP overhead before raising the
+connection limits. This design increment changes only documentation.

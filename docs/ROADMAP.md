@@ -95,6 +95,20 @@ Step numbers are unchanged.
 
 Future client work includes a mobile application and home automation integration.
 
+### Step 33 delivery order
+
+| Step | Scope |
+| --- | --- |
+| 33.1 | Lightweight API design and contract. [Approved and complete](REST_API.md). |
+| 33.2 | Configuration ownership, concurrency and shared application operations |
+| 33.3 | HTTP server and read-only endpoints |
+| 33.4 | Configuration updates, runtime commands and authentication |
+| 33.5 | Integration testing, security review and milestone closure |
+
+Keep endpoints within controlled development testing until HTTP Basic
+authentication is operational on every route. Initial deployment is limited
+to trusted intranets. Step 35 owns initial administrator password setup.
+
 The physical menu and REST API will share application services and configuration
 transactions. Factory reset remains a confirmed operation. See the
 [reset safeguards](CONFIGURATION.md#factory-reset-and-restart).

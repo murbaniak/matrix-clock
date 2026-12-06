@@ -1,0 +1,623 @@
+openapi: "3.1.0"
+info:
+  title: "Matrix Clock REST API"
+  version: "1.0.0"
+  description: "Approved Step 33.1 contract. The initial two-client limit is subject to runtime validation. See REST_API.md for ownership, writable paths, limits and deployment prerequisites."
+servers: [{"url":"http://{host}/api/v1","variables":{"host":{"default":"matrix-clock.local","description":"Trusted intranet hostname or address. Do not expose directly to the internet."}}}]
+security: [{"administrator":[]}]
+paths:
+  "/system":
+    get:
+      summary: "Read device and network status"
+      operationId: "getSystem"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/System"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/config":
+    get:
+      summary: "Read coherent non-secret schema 16 configuration"
+      operationId: "getConfig"
+      responses:
+        "200":
+          description: "Success"
+          headers:
+            ETag:
+              description: "Strong boot-scoped configuration revision token."
+              schema:
+                type: "string"
+            X-Config-Persistence:
+              description: "Durability of the coherent configuration snapshot."
+              schema:
+                type: "string"
+                enum: ["saved","pending","failed"]
+            X-Config-Restart-Required:
+              description: "Whether configured startup-only values differ from the active values."
+              schema:
+                type: "boolean"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Configuration"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+    patch:
+      summary: "Apply an atomic merge patch on the configuration owner"
+      operationId: "patchConfig"
+      description: "The configuration owner checks the revision, validates and applies the patch in one serialized operation. Confirmed changes use existing deferred persistence. Verify the proposed 4096-byte request limit against supported atomic updates during implementation."
+      requestBody:
+        required: true
+        content:
+          "application/merge-patch+json":
+            schema:
+              "$ref": "#/components/schemas/ConfigurationPatch"
+            example:
+              display:
+                temperatureUnit: "fahrenheit"
+      parameters: [{"name":"If-Match","in":"header","required":true,"description":"Exactly one strong, current, boot-scoped ETag.","schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "Success"
+          headers:
+            ETag:
+              description: "Strong boot-scoped configuration revision token."
+              schema:
+                type: "string"
+            X-Config-Persistence:
+              description: "Durability of the coherent configuration snapshot."
+              schema:
+                type: "string"
+                enum: ["saved","pending","failed"]
+            X-Config-Restart-Required:
+              description: "Whether configured startup-only values differ from the active values."
+              schema:
+                type: "boolean"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Configuration"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "409":
+          "$ref": "#/components/responses/Error409"
+        "412":
+          "$ref": "#/components/responses/Error412"
+        "413":
+          "$ref": "#/components/responses/Error413"
+        "415":
+          "$ref": "#/components/responses/Error415"
+        "422":
+          "$ref": "#/components/responses/Error422"
+        "428":
+          "$ref": "#/components/responses/Error428"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/display":
+    get:
+      summary: "Read the display task snapshot"
+      operationId: "getDisplay"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Display"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/sensors":
+    get:
+      summary: "Read freshness-adjusted retained measurements"
+      operationId: "getSensors"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Sensors"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/diagnostics":
+    get:
+      summary: "Read bounded resource metrics"
+      operationId: "getDiagnostics"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Diagnostics"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/display/navigation":
+    post:
+      summary: "Advance to the next eligible view"
+      operationId: "navigateDisplay"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["action"]
+              properties:
+                action:
+                  type: "string"
+                  const: "next"
+              additionalProperties: false
+            example:
+              action: "next"
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Display"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "409":
+          "$ref": "#/components/responses/Error409"
+        "413":
+          "$ref": "#/components/responses/Error413"
+        "415":
+          "$ref": "#/components/responses/Error415"
+        "422":
+          "$ref": "#/components/responses/Error422"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/system/restart":
+    post:
+      summary: "Flush settings and accept a restart"
+      operationId: "restartSystem"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["confirm"]
+              properties:
+                confirm:
+                  type: "string"
+                  const: "restart"
+              additionalProperties: false
+            example:
+              confirm: "restart"
+      responses:
+        "202":
+          description: "Accepted on the owner task. Completion is asynchronous."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Accepted"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "409":
+          "$ref": "#/components/responses/Error409"
+        "413":
+          "$ref": "#/components/responses/Error413"
+        "415":
+          "$ref": "#/components/responses/Error415"
+        "422":
+          "$ref": "#/components/responses/Error422"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/system/factory-reset":
+    post:
+      summary: "Journal and accept a factory reset"
+      operationId: "factoryResetSystem"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["confirm"]
+              properties:
+                confirm:
+                  type: "string"
+                  const: "factory-reset"
+              additionalProperties: false
+            example:
+              confirm: "factory-reset"
+      responses:
+        "202":
+          description: "Accepted on the owner task. Completion is asynchronous."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Accepted"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "409":
+          "$ref": "#/components/responses/Error409"
+        "413":
+          "$ref": "#/components/responses/Error413"
+        "415":
+          "$ref": "#/components/responses/Error415"
+        "422":
+          "$ref": "#/components/responses/Error422"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+components:
+  securitySchemes:
+    administrator:
+      type: "http"
+      scheme: "basic"
+      description: "Fixed username admin. Basic authentication over HTTP is for trusted intranets only. Production access is unavailable until credentials are configured. Wokwi may explicitly configure disposable development credentials. HTTPS is optional future work."
+  schemas:
+    System:
+      type: "object"
+      required: ["deviceName","firmware","profile","uptimeMs","wifi"]
+      properties:
+        deviceName:
+          type: "string"
+        firmware:
+          type: "string"
+        profile:
+          type: "string"
+          enum: ["production","wokwi"]
+        uptimeMs:
+          type: "integer"
+          minimum: 0
+        wifi:
+          type: "object"
+          required: ["connected","ipv4"]
+          properties:
+            connected:
+              type: "boolean"
+            ipv4:
+              type: ["string","null"]
+              format: "ipv4"
+          additionalProperties: false
+      additionalProperties: false
+    Configuration:
+      type: "object"
+      required: ["schemaVersion","device","services","sensors","display"]
+      properties:
+        schemaVersion:
+          const: 16
+        device:
+          type: "object"
+        services:
+          type: "object"
+        sensors:
+          type: "object"
+        display:
+          type: "object"
+      additionalProperties: false
+      description: "The existing configuration serializer is authoritative for nested schema 16 properties. See CONFIGURATION.md. No credentials are serialized."
+    ConfigurationPatch:
+      type: "object"
+      additionalProperties: false
+      properties:
+        display:
+          type: "object"
+        sensors:
+          type: "object"
+        services:
+          type: "object"
+      description: "See REST_API.md for the writable paths. Nested validators reject unsupported paths and deletion of required fields."
+    Display:
+      type: "object"
+      required: ["viewId","mode","brightnessMode","outputBrightness","presence","brightnessOverlay"]
+      properties:
+        viewId:
+          type: ["string","null"]
+        mode:
+          type: "string"
+          enum: ["sequence","manual","modal"]
+        brightnessMode:
+          type: "string"
+          enum: ["manual","automatic"]
+        outputBrightness:
+          type: "integer"
+          minimum: 0
+          maximum: 255
+        presence:
+          type: "string"
+          enum: ["active","dimmed","off"]
+        brightnessOverlay:
+          type: "boolean"
+      additionalProperties: false
+    Sensors:
+      type: "object"
+      required: ["indoorTemperature","weather","ambientLight","presence"]
+      properties:
+        indoorTemperature:
+          type: "object"
+          required: ["status","ageMs","celsius"]
+          properties:
+            status:
+              type: "string"
+              enum: ["valid","invalid","stale","unavailable","disabled"]
+            ageMs:
+              type: ["integer","null"]
+              minimum: 0
+            celsius:
+              type: ["number","null"]
+          additionalProperties: false
+        weather:
+          type: "object"
+          required: ["status","ageMs","celsius"]
+          properties:
+            status:
+              type: "string"
+              enum: ["valid","stale","unavailable","disabled"]
+            ageMs:
+              type: ["integer","null"]
+              minimum: 0
+            celsius:
+              type: ["number","null"]
+          additionalProperties: false
+        ambientLight:
+          type: "object"
+          required: ["status","ageMs","lux"]
+          properties:
+            status:
+              type: "string"
+              enum: ["valid","invalid","stale","unavailable","disabled"]
+            ageMs:
+              type: ["integer","null"]
+              minimum: 0
+            lux:
+              type: ["number","null"]
+          additionalProperties: false
+        presence:
+          type: "object"
+          required: ["status","ageMs","moving","stationary"]
+          properties:
+            status:
+              type: "string"
+              enum: ["valid","invalid","stale","unavailable","disabled"]
+            ageMs:
+              type: ["integer","null"]
+              minimum: 0
+            moving:
+              type: ["boolean","null"]
+            stationary:
+              type: ["boolean","null"]
+          additionalProperties: false
+      additionalProperties: false
+    Diagnostics:
+      type: "object"
+      required: ["freeHeapBytes","minimumFreeHeapBytes","largestFreeBlockBytes","littleFs","taskStackHeadroomBytes"]
+      properties:
+        freeHeapBytes:
+          type: "integer"
+          minimum: 0
+        minimumFreeHeapBytes:
+          type: "integer"
+          minimum: 0
+        largestFreeBlockBytes:
+          type: "integer"
+          minimum: 0
+        littleFs:
+          type: "object"
+          required: ["totalBytes","usedBytes"]
+          properties:
+            totalBytes:
+              type: ["integer","null"]
+              minimum: 0
+            usedBytes:
+              type: ["integer","null"]
+              minimum: 0
+          additionalProperties: false
+        taskStackHeadroomBytes:
+          type: "object"
+          additionalProperties:
+            type: ["integer","null"]
+            minimum: 0
+      additionalProperties: false
+    Accepted:
+      type: "object"
+      required: ["operationId","status"]
+      properties:
+        operationId:
+          type: "integer"
+          minimum: 0
+        status:
+          const: "accepted"
+      additionalProperties: false
+    Error:
+      type: "object"
+      required: ["error"]
+      properties:
+        error:
+          type: "object"
+          additionalProperties: false
+          required: ["code","message"]
+          properties:
+            code:
+              type: "string"
+            message:
+              type: "string"
+            fields:
+              type: "array"
+              items:
+                type: "object"
+                required: ["path","code"]
+                properties:
+                  path:
+                    type: "string"
+                  code:
+                    type: "string"
+                additionalProperties: false
+              maxItems: 16
+            operationId:
+              type: "integer"
+              minimum: 0
+      additionalProperties: false
+  responses:
+    Error400:
+      description: "Malformed request"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error401:
+      description: "Administrator authentication required"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: "string"
+          example: "Basic realm=\"Matrix Clock\""
+    Error403:
+      description: "Cross-origin request rejected"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error409:
+      description: "Command conflicts with current state"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error412:
+      description: "Configuration revision mismatch"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error413:
+      description: "Request body exceeds the route limit"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error415:
+      description: "Unsupported request media type"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error422:
+      description: "Patch validation or command confirmation failed"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error428:
+      description: "If-Match is required"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error429:
+      description: "Authentication throttled"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+      headers:
+        Retry-After:
+          schema:
+            type: "integer"
+            minimum: 0
+    Error500:
+      description: "Internal error"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"
+    Error503:
+      description: "Service unavailable, busy, canceled, or outcome unknown"
+      content:
+        "application/json":
+          schema:
+            "$ref": "#/components/schemas/Error"

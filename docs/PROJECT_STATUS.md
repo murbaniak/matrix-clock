@@ -2,7 +2,9 @@
 
 Step 33 is next in the temporary execution order while physical hardware
 delivery is pending. Step 32 remains open with its full validation scope and
-original numbering. Step 33 implementation has yet to start.
+original numbering. Step 33.1 is complete. The [REST design](REST_API.md) and
+[OpenAPI 3.1 contract](openapi.yaml) were approved against `main` at
+`f587411`. Step 33.2 implementation has yet to start.
 
 Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
 (23 for Step 27.3 and 19 for Step 27.3.1). Final review used `main` at

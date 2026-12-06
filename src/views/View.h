@@ -30,11 +30,11 @@ public:
         _scroller.activate(nowMs, true);
     }
 
-    void renderFrame(Graphics& graphics, uint64_t nowMs)
+    void renderFrame(Graphics& graphics, uint64_t nowMs, LoopCoverage* coverage = nullptr)
     {
         _scroller.beginPresentationFrame();
         render(graphics, nowMs);
-        _scroller.framePresented(nowMs);
+        _scroller.framePresented(nowMs, coverage);
     }
 
     bool presentationComplete() const { return _scroller.presentationComplete(); }

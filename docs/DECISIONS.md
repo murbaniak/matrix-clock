@@ -114,8 +114,8 @@ extended policies and uses the existing automatic slot and global manual
 timeout as bases. Only scrolling text defaults to extended. Completion is
 an activation latch backed by the generic scroller and rendered frames.
 An endpoint skipped by a delayed frame is drawn and held for the configured
-visible end delay before completion. Loop completion requires contiguous
-visible coverage of the original content. Safety deadlines bound content
+visible end delay before completion. Loop completion requires full visible
+coverage of the original content. Step 31.4.4 records that coverage cumulatively. Safety deadlines bound content
 that changes continuously or whose rendering cannot keep up with its scroll speed.
 All 17 manual acceptance tests and the separate settings inactivity check passed.
 
@@ -236,3 +236,17 @@ snapshot.
 A stale measurement establishes that the data expired. Task liveness diagnosis
 and recovery remain separate work. No measurement state is persisted. Keep normal producer failure and recovery
 logic, the 64-byte event payload capacity and configuration schema 16.
+
+### Step 31.4.4 loop completion
+
+Use a display-owned bitset to retain disjoint groups of presented content
+columns. The previous contiguous prefix discarded displayed columns after
+the first missing interval. Count both visible copies when wrapping and
+exclude gap pixels. Retain the original activation latch, duration policies
+and safety deadline. Allocate the tracker once in the display engine so
+rendering needs no heap allocation.
+The coverage bound is 255 glyphs at up to five columns plus 254 one-column
+spaces. The configured text limit is in bytes, so multibyte glyphs cannot
+exceed this bound. Existing composite paths are narrower, including the
+four-run temporary overlay at up to 767 columns, the settings buffer up to
+377 columns, and normal clock, date and temperature composites.

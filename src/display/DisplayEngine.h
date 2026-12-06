@@ -101,6 +101,7 @@ private:
     DisplayMode _mode = DisplayMode::Sequence;
 
     TemporaryOverlay _overlay;
+    LoopCoverage _loopCoverage; // Owned by the active or suspended normal view.
 
     DisplayMode _suspendedMode = DisplayMode::Sequence;
     ModalExitBehavior _modalExit = ModalExitBehavior::RestartSequence;

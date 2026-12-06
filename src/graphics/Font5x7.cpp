@@ -435,7 +435,7 @@ uint8_t Font5x7::height() const
 
 uint8_t Font5x7::spacing() const
 {
-    return 1;
+    return GlyphSpacing;
 }
 
 // --------------------------------------------------

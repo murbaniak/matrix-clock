@@ -143,11 +143,20 @@ scroller APIs independently of the view registry.
 Normal views expose presentation completion separately from animation and
 duration. The scroller uses the measured viewport and rendered positions. Clip
 and fitting content complete after the first rendered frame. Once and bounce
-wait for a rendered forward endpoint and its visible end delay. Loop tracks
-contiguous coverage of the original content through its final portion, excluding
-the gap. If sparse frames prevent full coverage, the safety deadline still applies.
-Glyph or layout changes reset unfinished coverage. Completion stays latched until
-a genuine activation, and blink visibility does not change the content identity.
+wait for a rendered forward endpoint and its visible end delay. Loop accumulates
+the logical columns actually visible in rendered frames, including both copies at
+a wrap. It counts every column once and excludes gap pixels. Skipped columns
+must be shown in a subsequent frame. The display engine owns one fixed tracker
+for the active or suspended normal view. Menus and brightness overlays have
+their own scrolling state and leave normal coverage intact. Presence OFF also
+preserves coverage, while DIMMED continues tracking.
+
+The tracker supports 1,529 columns and uses a 192-byte bitset plus a two-byte
+uncovered count. Unsupported loop widths stay incomplete until the safety
+deadline. An incompatible glyph, viewport or presentation change resets
+unfinished coverage without restarting the activation safety deadline.
+Completion stays latched for the activation. Blink
+visibility does not change the content identity.
 
 DisplayEngine combines completion with the per-view policy and the active
 automatic entry duration or global manual timeout. The engine shifts both the

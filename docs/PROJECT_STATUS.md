@@ -442,7 +442,7 @@ All 15 manual Wokwi acceptance tests passed.
 | --- | --- |
 | P2 Presence transition loss through coalescing | Resolved in Step 31.4.2. The focused host regression coalesces a present-to-absent transition following expired absence and verifies the corrected deadline in DIMMED and OFF. |
 | P2 Configuration ownership and REST concurrency | Partially resolved for current configuration flows. REST snapshot consistency, owner-mediated writes and runtime application remain prerequisites for Step 33. |
-| P3 Loop scrolling completion | Open. Preserve sampled coverage across loops and retain the maximum-duration safety cap. |
+| P3 Loop scrolling completion | Resolved in Step 31.4.4. Cumulative sampled coverage passed focused host checks and manual Wokwi acceptance. |
 | Measurement freshness and acquisition task liveness | Measurement freshness resolved in Step 31.4.3, including producer silence and late retained delivery. Task liveness diagnosis and recovery remain open. |
 
 ### Step 31.4.3 shared measurement freshness
@@ -475,6 +475,37 @@ All 20 manual Wokwi acceptance tests passed. Both normal build paths contain
 Basic firmware, and diagnostic overrides are clear. Task liveness diagnosis
 and recovery remain outside this change.
 [Manual checks](DEVELOPMENT.md#shared-measurement-freshness-manual-checks)
+
+### Step 31.4.4 loop scrolling completion
+
+Step 31.4.4 is complete. Final review used `main` at baseline `886242d` with
+the Step 31.4.4 changes applied. A contiguous prefix previously lost
+already presented ranges beyond a gap. Loop completion now accumulates
+disjoint column coverage, counts both visible copies at a wrap and excludes
+the blank gap. One display-owned tracker contains a 192-byte bitset and a
+two-byte uncovered count. The maximum is 1,529 columns. Unsupported widths
+stay incomplete and use the existing duration cap. Schema 16 is unchanged.
+
+Eight focused host checks passed, including the 67-column defect, multiple
+gaps filled across loops, repeat suppression, gap exclusion, configuration and
+content resets, maximum and unsupported widths, activation latching, pause
+continuity through settings, brightness and presence, once and bounce,
+duration policies, and indoor temperature scroll continuity.
+
+Production and Wokwi Basic built with `pio run -e esp32dev -e esp32dev_wokwi`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi` and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` in an isolated build directory.
+Both standard firmware paths contain Basic images with build overrides clear.
+
+| Firmware | Static RAM | App Flash | Change from Step 31.4.3 (RAM / Flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 67,660 B (20.6%) | 1,245,522 B (63.4%) | +256 B / +332 B |
+| Wokwi Basic | 66,356 B (20.3%) | 1,227,286 B (62.4%) | +240 B / +292 B |
+| Wokwi Extended, compile only | 53,864 B (16.4%) | 925,862 B (47.1%) | +240 B / +3,036 B |
+
+All 18 manual Wokwi acceptance tests passed. The temporary Wokwi manual-view
+timeout was restored to the profile default of 4,000 ms.
+[Manual checks](DEVELOPMENT.md#loop-completion-manual-checks)
 
 ### Deferred to Step 32 physical hardware validation
 

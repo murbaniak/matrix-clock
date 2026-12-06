@@ -74,6 +74,9 @@
   ambient light and presence measurements. Eight focused host checks and all
   20 manual Wokwi acceptance tests passed.
 
+- Step 31.4.4 resolved the independent P3 loop scrolling completion finding.
+  Eight focused host checks and all 18 manual Wokwi acceptance tests passed.
+
 ## Next work
 
 | Step | Scope |

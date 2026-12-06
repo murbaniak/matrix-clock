@@ -876,7 +876,8 @@ void DisplayEngine::run()
                 View* activeView = getActiveView();
                 _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
                 if (activeView)
-                    activeView->renderFrame(_graphics, nowMs);
+                    activeView->renderFrame(_graphics, nowMs,
+                                            isModalViewActive() ? nullptr : &_loopCoverage);
             }
             ++renderedFrames;
 

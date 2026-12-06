@@ -6,6 +6,9 @@
 class Font5x7 : public Font
 {
 public:
+    static constexpr uint8_t MaxGlyphWidth = 5;
+    static constexpr uint8_t GlyphSpacing = 1;
+
     uint8_t height() const override;
 
     uint8_t spacing() const override;

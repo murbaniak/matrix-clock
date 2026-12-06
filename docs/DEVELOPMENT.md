@@ -525,3 +525,24 @@ fault switch to verify fail-open output. Repeat relevant checks during a
 settings interaction and with presence blanking enabled. Existing switches
 exercise acquisition failure. The focused host regression tests publication
 silence directly without adding a task-stall control to the firmware.
+
+## Loop completion manual checks
+
+All 18 Step 31.4.4 manual Wokwi acceptance tests passed. The focused host
+results and compile-only Extended build are recorded separately in
+[project status](PROJECT_STATUS.md#step-3144-loop-scrolling-completion).
+
+Start a fresh Wokwi Basic session. Configure scrolling text wider than the
+matrix with Loop mode, a visible gap and Content duration. Verify that the
+sequence advances once the entire content has been shown and the minimum
+duration has elapsed. Try sparse frames with a high scroll speed and a finite
+maximum duration. The maximum still applies if some columns never appear.
+Repeat with Extended duration and verify that the configured base duration
+also applies. Suspend mid-scroll in settings, with a brightness overlay, and
+in presence OFF, then verify continuation. In DIMMED, verify that scrolling
+and completion continue. Compare Once and Bounce after the end delay, and
+confirm manual navigation still overrides the duration policy.
+
+The focused host fixture deterministically samples disjoint intervals whose
+gaps are filled in later loops. Manual frame timing may sample different
+columns. Restore the normal profile afterwards.

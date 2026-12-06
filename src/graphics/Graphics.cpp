@@ -350,6 +350,7 @@ void Graphics::drawContent(int16_t left, int16_t width, int16_t y, const Content
     uint64_t key = 14695981039346656037ULL ^ reinterpret_cast<uintptr_t>(_font);
     const int32_t contentWidth = layoutContent(runs, count, &key);
     const auto position = scroller.position(contentWidth, width, key, config, nowMs);
+    scroller.setVisibleColumns(clipLeft - left, clipRight - left);
     if (clipLeft >= clipRight || contentWidth <= 0)
         return;
 

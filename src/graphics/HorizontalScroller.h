@@ -1,6 +1,9 @@
 #pragma once
 
+#include <array>
+#include "../config/ConfigurationLimits.h"
 #include "../config/ContentPresentationConfig.h"
+#include "Font5x7.h"
 
 struct ContentPosition
 {
@@ -8,12 +11,29 @@ struct ContentPosition
     int32_t repeatDistance = 0;
 };
 
+class LoopCoverage
+{
+public:
+    static constexpr int32_t MaxColumns = ConfigurationLimits::MaxScrollingTextLength *
+        (Font5x7::MaxGlyphWidth + Font5x7::GlyphSpacing) - Font5x7::GlyphSpacing;
+
+private:
+    friend class HorizontalScroller;
+
+    void reset(int32_t width);
+    void cover(int32_t begin, int32_t end, int32_t width);
+
+    std::array<uint8_t, (MaxColumns + 7) / 8> _columns{};
+    uint16_t _remaining = 0;
+};
+
 class HorizontalScroller
 {
 public:
     void activate(uint64_t nowMs, bool trackCompletion = false);
     void beginPresentationFrame() { _frame = {}; }
-    void framePresented(uint64_t nowMs);
+    void setVisibleColumns(int32_t left, int32_t right);
+    void framePresented(uint64_t nowMs, LoopCoverage* coverage = nullptr);
     bool presentationComplete() const { return _complete; }
     void delay(uint64_t durationMs)
     {
@@ -30,12 +50,15 @@ private:
     {
         Sample sample = Sample::Static;
         int32_t offset = 0;
+        int32_t left = 0;
+        int32_t right = 0;
+        int32_t repeatDistance = 0;
     };
 
     ContentPresentationConfig _config;
     PresentationFrame _frame;
     uint64_t _endpointMs = 0;
-    int32_t _coveredWidth = 0;
+    bool _resetLoopCoverage = true;
     bool _trackCompletion = false;
     bool _complete = false;
     bool _endpointPresented = false;

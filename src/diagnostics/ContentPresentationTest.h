@@ -1,5 +1,9 @@
 #pragma once
 
+#include "../display/PresenceController.h"
+#include "../display/TemporaryOverlay.h"
+#include "../views/SettingsView.h"
+
 #include <initializer_list>
 #include "../graphics/Font5x7.h"
 #include "../graphics/FontSymbols.h"
@@ -146,6 +150,7 @@ namespace ContentPresentationTest
     inline bool completion()
     {
         HorizontalScroller scroller;
+        LoopCoverage coverage;
         ContentPresentationConfig config;
         config.overflow = ContentOverflow::Scroll;
         config.scrollSpeed = 10;
@@ -155,7 +160,7 @@ namespace ContentPresentationTest
         {
             scroller.beginPresentationFrame();
             const auto pos = scroller.position(width, 27, key, config, now);
-            scroller.framePresented(now);
+            scroller.framePresented(now, &coverage);
             return pos.x;
         };
 
@@ -220,6 +225,149 @@ namespace ContentPresentationTest
                frame(30, 450) == -3 && scroller.presentationComplete();
     }
 
+    inline bool loopCoverage()
+    {
+        HorizontalScroller scroller;
+        LoopCoverage coverage;
+        ContentPresentationConfig config;
+        config.overflow = ContentOverflow::Scroll;
+        config.scrollMode = ScrollMode::Loop;
+        config.scrollStartDelayMs = 0;
+        config.scrollSpeed = 1000;
+        constexpr uint64_t start = UINT64_MAX - 20;
+        const auto frame = [&](int32_t width, uint64_t elapsed, uint64_t key = 1)
+        {
+            const auto now = start + elapsed;
+            scroller.beginPresentationFrame();
+            const auto pos = scroller.position(width, 27, key, config, now);
+            scroller.framePresented(now, &coverage);
+            return pos.x;
+        };
+
+        scroller.activate(start, true);
+        if (frame(67, 0) != 0 || scroller.presentationComplete() ||
+            frame(67, 40) != -40 || scroller.presentationComplete() ||
+            frame(67, 112) != -40 || scroller.presentationComplete() ||
+            frame(67, 164) != -20 || !scroller.presentationComplete())
+            return false;
+        frame(68, 165, 2);
+        if (!scroller.presentationComplete())
+            return false;
+
+        // Three disjoint ranges survive until later loops bridge both gaps.
+        scroller.activate(start, true);
+        frame(120, 0);
+        frame(120, 45);
+        frame(120, 93);
+        frame(120, 145);
+        if (scroller.presentationComplete())
+            return false;
+        frame(120, 195);
+        if (!scroller.presentationComplete())
+            return false;
+
+        config.scrollGapPixels = 20;
+        scroller.activate(start, true);
+        frame(40, 10);
+        if (frame(40, 37) != -37 || scroller.presentationComplete() ||
+            frame(40, 64) != -4 || !scroller.presentationComplete())
+            return false;
+
+        // A changed key and a changed configuration each invalidate incomplete coverage.
+        scroller.activate(start, true);
+        frame(67, 0);
+        frame(67, 40);
+        frame(67, 41, 2);
+        frame(67, 61, 2);
+        if (scroller.presentationComplete())
+            return false;
+        frame(67, 81, 2);
+        if (!scroller.presentationComplete())
+            return false;
+        scroller.activate(start, true);
+        frame(67, 0);
+        frame(67, 40);
+        config.scrollGapPixels = 5;
+        frame(67, 41);
+        frame(67, 61);
+        if (scroller.presentationComplete() || frame(67, 81) != -40 || !scroller.presentationComplete())
+            return false;
+
+        scroller.activate(start, true);
+        for (int32_t offset = 0; offset < LoopCoverage::MaxColumns; offset += 27)
+        {
+            frame(LoopCoverage::MaxColumns, static_cast<uint64_t>(offset));
+            if (scroller.presentationComplete() != (offset + 27 >= LoopCoverage::MaxColumns))
+                return false;
+        }
+        scroller.activate(start, true);
+        for (int32_t offset = 0; offset <= LoopCoverage::MaxColumns; offset += 27)
+            frame(LoopCoverage::MaxColumns + 1, static_cast<uint64_t>(offset));
+        const ViewDurationConfig duration{ViewDurationPolicy::Content, 3000, 120000};
+        return !scroller.presentationComplete() &&
+               !duration.elapsed(119999, 1000, scroller.presentationComplete()) &&
+               duration.elapsed(120000, 1000, scroller.presentationComplete());
+    }
+
+    inline bool loopSuspension()
+    {
+        FrameBuffer buffer;
+        Graphics graphics(buffer);
+        Font5x7 font;
+        graphics.setFont(font);
+        ScrollingTextView view;
+        ScrollingTextViewConfig config;
+        std::strcpy(config.text, "ABCDEFGHIJK!");
+        auto& presentation = config.appearance.presentation;
+        presentation.overflow = ContentOverflow::Scroll;
+        presentation.scrollMode = ScrollMode::Loop;
+        presentation.scrollSpeed = 1000;
+        presentation.scrollStartDelayMs = 0;
+        if (graphics.measureText(config.text) != 67)
+            return false;
+        view.configure(config);
+        LoopCoverage coverage;
+        view.onEnter(0);
+        view.renderFrame(graphics, 0, &coverage);
+
+        SettingsView settings;
+        settings.onEnter(1);
+        settings.renderFrame(graphics, 400);
+        settings.onExit(501);
+        view.resumeAfterPause(500);
+        view.renderFrame(graphics, 540, &coverage);
+        if (view.presentationComplete())
+            return false;
+
+        TemporaryOverlay brightness;
+        const ContentRun run{config.text, MatrixColors::White};
+        if (!brightness.show(graphics, &run, 1, config.appearance, 1000, 541))
+            return false;
+        brightness.render(graphics, 1441);
+        view.resumeAfterPause(brightness.dismiss(1541));
+
+        PresenceController presence;
+        PresenceConfig presenceConfig;
+        presenceConfig.inactivityTimeoutMs = 10;
+        presenceConfig.staleTimeoutMs = 5000;
+        presenceConfig.inactiveMode = PresenceInactiveMode::Off;
+        presence.configure(presenceConfig);
+        presence.observe({1542, false, false, true, true, 1, 1542}, 1542);
+        presence.update(1552);
+        if (presence.outputState() != PresenceController::State::Off)
+            return false;
+
+        // No normal frame during OFF. DIMMED resumes tracking with the same phase and coverage.
+        view.resumeAfterPause(4000);
+        presenceConfig.inactiveMode = PresenceInactiveMode::Dimmed;
+        presence.configure(presenceConfig);
+        presence.update(5592);
+        if (presence.outputState() != PresenceController::State::Dimmed)
+            return false;
+        view.renderFrame(graphics, 5592, &coverage); // (5592 - 5500) % 72 = 20.
+        return view.presentationComplete();
+    }
+
     inline bool durations()
     {
         const ViewDurationConfig timed{};
@@ -267,6 +415,7 @@ namespace ContentPresentationTest
 
     inline bool run()
     {
-        return positions() && rendering() && completion() && durations();
+        return positions() && rendering() && completion() && loopCoverage() &&
+               loopSuspension() && durations();
     }
 }

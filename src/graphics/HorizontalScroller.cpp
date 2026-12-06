@@ -2,6 +2,27 @@
 
 #include <algorithm>
 
+void LoopCoverage::reset(int32_t width)
+{
+    _columns.fill(0);
+    _remaining = static_cast<uint16_t>(width);
+}
+
+void LoopCoverage::cover(int32_t begin, int32_t end, int32_t width)
+{
+    const auto limit = std::min(end, width);
+    for (auto column = std::max<int32_t>(begin, 0); column < limit; ++column)
+    {
+        auto& byte = _columns[column / 8];
+        const auto mask = static_cast<uint8_t>(1U << (column % 8));
+        if (!(byte & mask))
+        {
+            byte |= mask;
+            --_remaining;
+        }
+    }
+}
+
 void HorizontalScroller::activate(uint64_t nowMs, bool trackCompletion)
 {
     _initialized = false;
@@ -10,11 +31,17 @@ void HorizontalScroller::activate(uint64_t nowMs, bool trackCompletion)
     _trackCompletion = trackCompletion;
     _complete = false;
     _endpointPresented = false;
-    _coveredWidth = 0;
+    _resetLoopCoverage = true;
     _frame = {};
 }
 
-void HorizontalScroller::framePresented(uint64_t nowMs)
+void HorizontalScroller::setVisibleColumns(int32_t left, int32_t right)
+{
+    _frame.left = left;
+    _frame.right = right;
+}
+
+void HorizontalScroller::framePresented(uint64_t nowMs, LoopCoverage* coverage)
 {
     if (!_trackCompletion || _complete)
         return;
@@ -34,10 +61,23 @@ void HorizontalScroller::framePresented(uint64_t nowMs)
             _complete = nowMs - _endpointMs >= _config.scrollEndDelayMs;
             break;
         case Sample::Loop:
-            if (_frame.offset <= _coveredWidth)
-                _coveredWidth = std::max(_coveredWidth, _frame.offset + _viewportWidth);
-            _complete = _coveredWidth >= _width;
+        {
+            if (!coverage || _width <= 0 || _width > LoopCoverage::MaxColumns ||
+                _frame.left >= _frame.right)
+                break;
+            if (_resetLoopCoverage)
+            {
+                coverage->reset(_width);
+                _resetLoopCoverage = false;
+            }
+            const auto first = _frame.offset + _frame.left;
+            const auto last = _frame.offset + _frame.right;
+            coverage->cover(first, last, _width);
+            if (_frame.repeatDistance)
+                coverage->cover(first - _frame.repeatDistance, last - _frame.repeatDistance, _width);
+            _complete = coverage->_remaining == 0;
             break;
+        }
     }
 }
 
@@ -49,7 +89,7 @@ ContentPosition HorizontalScroller::position(
         _viewportWidth != viewportWidth || !(_config == config))
     {
         _endpointPresented = false;
-        _coveredWidth = 0;
+        _resetLoopCoverage = true;
         if (!_activated)
             _startMs = nowMs;
         _activated = false;
@@ -79,13 +119,15 @@ ContentPosition HorizontalScroller::position(
     if (speed == 0 || elapsed < config.scrollStartDelayMs)
     {
         if (_trackCompletion && !_complete && config.scrollMode == ScrollMode::Loop)
-            _frame = {Sample::Loop, 0};
+            _frame = {Sample::Loop, 0, 0, viewportWidth};
         return {0};
     }
 
     const uint64_t travel = elapsed - config.scrollStartDelayMs;
     if (config.scrollMode == ScrollMode::Loop)
     {
+        if (width > INT32_MAX - config.scrollGapPixels)
+            return {0};
         const int32_t period = width + config.scrollGapPixels;
         if (period <= 0)
             return {0};
@@ -94,7 +136,7 @@ ContentPosition HorizontalScroller::position(
         const uint64_t pixels = (travel / 1000 % period) * speed + travel % 1000 * speed / 1000;
         const auto offset = static_cast<int32_t>(pixels % period);
         if (_trackCompletion && !_complete)
-            _frame = {Sample::Loop, offset};
+            _frame = {Sample::Loop, offset, 0, viewportWidth, period};
         return {-offset, period};
     }
 

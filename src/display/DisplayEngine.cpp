@@ -2,6 +2,7 @@
 #include "BrightnessAdjustment.h"
 #include "../config/ViewsConfig.h"
 #include "../app/AppEvents.h"
+#include "../services/RestDevelopmentServer.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -894,6 +895,38 @@ void DisplayEngine::run()
             }
         }
 
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+        if (restDevelopmentServer.needsRuntime())
+        {
+            RestReadModel::Runtime runtime;
+            if (!isModalViewActive() && !_overlay.active())
+            {
+                const auto* active = getActiveView();
+                for (const auto* id : NormalViewIds)
+                    if (active && _viewRegistry.findView(id) == active)
+                        runtime.viewId = id;
+            }
+            runtime.mode = static_cast<uint8_t>(_mode);
+            runtime.presence = static_cast<uint8_t>(output);
+            runtime.outputBrightness = output == PresenceController::State::Off ? 0 : _driver.getEffectiveBrightness();
+            runtime.automatic = !manual;
+            runtime.overlay = _overlay.active();
+            runtime.ready = true;
+            runtime.policy = _measurementFreshness.policy();
+            _eventDispatcher.getRetainedEvent(AppEvents::IndoorTemperatureChanged, runtime.indoor);
+            _eventDispatcher.getRetainedEvent(AppEvents::AmbientLightChanged, runtime.ambient);
+            _eventDispatcher.getRetainedEvent(AppEvents::PresenceChanged, runtime.radar);
+            _eventDispatcher.getRetainedEvent(AppEvents::WeatherChanged, runtime.weather);
+            restDevelopmentServer.publishRuntime(runtime);
+
+            static uint64_t lastStackSample = 0;
+            if (nowMs - lastStackSample >= 1000)
+            {
+                restDevelopmentServer.publishStack(uxTaskGetStackHighWaterMark(nullptr), 0);
+                lastStackSample = nowMs;
+            }
+        }
+#endif
         const auto reason = _presence.reason();
         if (output != lastOutput || reason != lastReason)
         {

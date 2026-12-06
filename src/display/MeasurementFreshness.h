@@ -25,6 +25,9 @@ public:
 
     void configure(const Policy& policy) { _policy = policy; }
 
+    const Policy& policy() const { return _policy; }
+    static EventDispatcher::RetainedUpdate transformAt(Event& event, const Event* previous,
+                                                        const Policy& policy, uint64_t now);
     static EventDispatcher::RetainedUpdate transform(Event& event, const Event* previous, const void* context);
 
 private:

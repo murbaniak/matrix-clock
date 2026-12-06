@@ -27,6 +27,7 @@ public:
     bool submitLocation(const LocationResolutionRequest& request);
     bool takeResolution(Resolution& resolution);
     void reportHealth() const;
+    uint32_t stackHeadroom() const { return _stackFree.load(); }
 
 private:
     enum class State : uint8_t

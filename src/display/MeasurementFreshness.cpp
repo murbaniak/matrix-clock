@@ -74,16 +74,22 @@ EventDispatcher::RetainedUpdate MeasurementFreshness::transform(Event& event, co
                                                                 const void* context)
 {
     const auto& freshness = *static_cast<const MeasurementFreshness*>(context);
+    return transformAt(event, previous, freshness._policy, freshness._clock());
+}
+
+EventDispatcher::RetainedUpdate MeasurementFreshness::transformAt(Event& event, const Event* previous,
+                                                                  const Policy& policy, uint64_t now)
+{
     switch (event.id())
     {
         case AppEvents::IndoorTemperatureChanged:
-            return sensor<IndoorTemperatureMeasurement>(event, previous, freshness._clock(), freshness._policy.indoor);
+            return sensor<IndoorTemperatureMeasurement>(event, previous, now, policy.indoor);
         case AppEvents::AmbientLightChanged:
-            return sensor<AmbientLightMeasurement>(event, previous, freshness._clock(), freshness._policy.ambient);
+            return sensor<AmbientLightMeasurement>(event, previous, now, policy.ambient);
         case AppEvents::PresenceChanged:
-            return sensor<PresenceMeasurement>(event, previous, freshness._clock(), freshness._policy.presence);
+            return sensor<PresenceMeasurement>(event, previous, now, policy.presence);
         case AppEvents::WeatherChanged:
-            return weather(event, previous, freshness._clock());
+            return weather(event, previous, now);
         default:
             return Update::Unchanged;
     }

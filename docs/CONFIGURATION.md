@@ -13,7 +13,7 @@ Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config
 
 ## Persistence and recovery
 
-[ConfigurationStorage](../src/config/ConfigurationStorage.cpp) mounts LittleFS without automatic formatting. It manages `/config.json`, `/config.backup.json` and `/config.tmp.json`. Persistence validates and stages a replacement before rotating and promoting files. Load handles backup recovery. Read the storage implementation before changing failure handling or on-disk names.
+[ConfigurationStorage](../src/config/ConfigurationStorage.cpp) mounts LittleFS without automatic formatting. It manages `/config.json`, `/config.backup.json` and `/config.tmp.json`. Persistence validates and stages a replacement before rotating and promoting files. Load handles backup recovery. Read the storage implementation before changing failure handling or on-disk names. Saving measures the encoded JSON and allocates its exact byte length, up to 16 KiB. Staged verification reloads and validates the configuration and compares canonical JSON byte for byte using one compact buffer.
 
 [ConfigurationManager](../src/config/ConfigurationManager.cpp) loads persistent configuration or uses validated compiled profile defaults. It attempts to persist defaults on first boot when storage reports a missing configuration. It exposes snapshots with revisions and accepts replacements with an expected revision. Treat this as a stale-update check. Coordinate callers if adding concurrent access. Startup applies the snapshot to the existing views and services. A general live-reconfiguration workflow remains open.
 

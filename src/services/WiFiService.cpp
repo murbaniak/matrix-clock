@@ -1,4 +1,5 @@
 #include "WiFiService.h"
+#include "RestDevelopmentServer.h"
 
 #include <esp_timer.h>
 
@@ -239,7 +240,11 @@ void WiFiService::run()
 
     for (;;)
     {
-        update(monotonicMs());
+        const auto now = monotonicMs();
+        update(now);
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+        restDevelopmentServer.updateNetwork(localAddress(), now);
+#endif
 
         vTaskDelayUntil(
             &lastWakeTime,

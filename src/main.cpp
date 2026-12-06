@@ -1,6 +1,7 @@
 
 #include <Arduino.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
 #include "config/BrightnessChanges.h"
 #include "config/ConfigurationMailbox.h"
 #include <bootloader_random.h>
@@ -40,6 +41,7 @@
 
 #include "services/DateTimeService.h"
 #include "services/WiFiService.h"
+#include "services/RestDevelopmentServer.h"
 #include "services/OpenMeteoProvider.h"
 #include "services/WeatherService.h"
 #include "services/ButtonService.h"
@@ -469,6 +471,9 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    restDevelopmentServer.initialize(*config);
+#endif
     if (!initializeServices(config->services))
     {
         Serial.println("[APP] Service initialization failed");
@@ -610,6 +615,10 @@ void setup()
         "[APP] Initialization complete"
     );
     Diagnostics::reportBasic(configurationStorage, credentialStorage, dateTimeService, weatherService);
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
+    restDevelopmentServer.permit(true);
+#endif
 #endif
 }
 
@@ -672,7 +681,17 @@ void loop()
             {
                 pendingLocation = {};
                 if (result == ConfigurationUpdateResult::Success)
+                {
                     Serial.println("[LOCATION] Resolved location persisted");
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+                    constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+                    Serial.printf("[LOCATION] Persistence heap: free=%u min=%u largest=%u\r\n",
+                                  static_cast<unsigned>(heap_caps_get_free_size(caps)),
+                                  static_cast<unsigned>(heap_caps_get_minimum_free_size(caps)),
+                                  static_cast<unsigned>(heap_caps_get_largest_free_block(caps)));
+                    restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
+#endif
+                }
             }
         }
     }
@@ -696,6 +715,9 @@ void loop()
         else
         {
             configurationMailbox.suspend();
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+            restDevelopmentServer.permit(false);
+#endif
             const auto pendingBrightness = brightnessChanges.freeze();
             if (request.operation == SystemOperation::Restart)
             {
@@ -721,6 +743,9 @@ void loop()
             {
                 brightnessChanges.resume();
                 configurationMailbox.resume();
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+                restDevelopmentServer.permit(true);
+#endif
             }
         }
 
@@ -776,6 +801,10 @@ void loop()
             ? configurationManager.persistSettings(nowMs, viewRegistry, pending)
             : configurationManager.commitBrightness(pending, viewRegistry);
         const bool saved = result == ConfigurationUpdateResult::Success;
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+        if (saved)
+            restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
+#endif
         if (pending.manualPercent || pending.automaticCorrectionPercent)
             brightnessChanges.finish(pending.generation, saved,
                                      static_cast<uint64_t>(esp_timer_get_time()) / 1000);
@@ -791,6 +820,9 @@ void loop()
         else if (configurationManager.getRevision() != previousRevision)
             Serial.println("[BRIGHTNESS] Configuration saved");
     }
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    restDevelopmentServer.publishStack(0, weatherService.stackHeadroom());
+#endif
 #endif
     vTaskDelay(pdMS_TO_TICKS(1000));
 }

@@ -261,3 +261,13 @@ reset configuration. Preserve property-level menu conflicts and compare
 global boot-scoped revisions for typed cross-task edits. An unchanged edit
 keeps its revision and save deadline. Persistence alone does not advance it. Keep transport,
 Merge Patch parsing and credentials out of the mailbox.
+
+### Step 33.3 persistence memory
+
+Measure the canonical JSON document before allocating output. Saving keeps
+one pretty-printed byte buffer until the write completes, so validation and
+serialization still finish before a destination can be truncated. Verification
+keeps only the expected compact byte buffer and compares each byte as the
+reloaded configuration is serialized, using the same codec. The 16 KiB
+file limit applies to measured output and input. Staging, promotion, backup
+recovery and factory-reset ordering retain the existing storage paths.

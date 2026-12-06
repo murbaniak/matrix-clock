@@ -13,6 +13,7 @@
 #include <new>
 
 #include "ConfigurationSerializer.h"
+#include "ConfigurationHeapDiagnostics.h"
 #include "ConfigurationColor.h"
 #include "ValidationResult.h"
 
@@ -2634,7 +2635,8 @@ namespace
     {
         result.clear();
 
-        JsonDocument document;
+        ConfigurationHeapAllocator allocator("load JSON");
+        JsonDocument document(&allocator);
 
         // Parse the JSON document with bounded nesting.
 
@@ -2713,6 +2715,7 @@ namespace
 
         if (!candidate)
         {
+            logConfigurationAllocationFailure("decode candidate", sizeof(ApplicationConfig));
             result.addError(
                 ValidationErrorCode::OutOfMemory,
                 "",
@@ -2764,10 +2767,9 @@ namespace
 // Public serialization interface
 // --------------------------------------------------
 
-bool ConfigurationSerializer::serialize(
+bool ConfigurationSerializer::buildDocument(
     const ApplicationConfig& config,
-    Print& output,
-    bool pretty)
+    JsonDocument& document)
 {
     // Prevent access outside fixed-size arrays.
 
@@ -2778,8 +2780,6 @@ bool ConfigurationSerializer::serialize(
     {
         return false;
     }
-
-    JsonDocument document;
 
     JsonObject root = document.to<JsonObject>();
 
@@ -2804,12 +2804,17 @@ bool ConfigurationSerializer::serialize(
         config.display
     );
 
-    // Detect JSON document allocation failures.
+    return !document.overflowed();
+}
 
-    if (document.overflowed())
-    {
+bool ConfigurationSerializer::serialize(
+    const ApplicationConfig& config,
+    Print& output,
+    bool pretty)
+{
+    JsonDocument document;
+    if (!buildDocument(config, document))
         return false;
-    }
 
     // Verify that the complete document was written.
 

@@ -405,3 +405,26 @@ Startup service settings retain their runtime values until restart.
 Confirmed mailbox and menu edits share the existing deferred settings save and
 retry. An intervening location or brightness save preserves pending settings
 and startup service changes.
+
+## Step 33.3 read-only HTTP development access
+
+The native HTTP task is compiled only in an explicitly opted-in Wokwi Basic
+build. The Wi-Fi service owns listener start and stop based on connectivity
+and application permission. It can stop the listener without blocking the
+Arduino configuration owner. Stop signals the handler to abandon or cancel
+its bounded snapshot wait. The listener is withdrawn for restart or reset.
+The existing dual OTA partition layout is unchanged.
+
+The configuration handler obtains the typed exchange through the owner mailbox
+and serializes its coherent result directly with the existing codec. The
+display task publishes a coherent copy of its runtime state and four retained
+measurement events after the freshness pass. The handler rechecks expiry at
+response time using the same freshness logic. The Arduino loop samples
+LittleFS usage on startup and after successful writes, and the server reads
+that cached copy. HTTP handlers never touch the sensor hardware, dispatch
+events or read mutable configuration directly.
+
+The development listener and persistence logs use the same internal
+byte-addressable heap scope as REST diagnostics. The weather service uses
+Arduino's broader internal heap scope. See the
+[heap sampling notes](DEVELOPMENT.md#heap-diagnostic-semantics).

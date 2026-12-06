@@ -3,6 +3,7 @@
 #include "ApplicationConfig.h"
 #include "ConfigurationLimits.h"
 #include "ConfigurationDefaults.h"
+#include "ConfigurationHeapDiagnostics.h"
 #include "ConfigurationSerializer.h"
 #include "ConfigurationValidator.h"
 #include "ValidationResult.h"
@@ -88,12 +89,22 @@ namespace
     class BoundedPrintBuffer final : public Print
     {
     public:
+        BoundedPrintBuffer() = default;
+
         explicit BoundedPrintBuffer(size_t capacity)
-            : _buffer(
-                new (std::nothrow) uint8_t[capacity]
-            ),
-            _capacity(capacity)
         {
+            allocate(capacity);
+        }
+
+        void allocate(size_t capacity)
+        {
+            _buffer.reset(new (std::nothrow) uint8_t[capacity]);
+            _capacity = capacity;
+        }
+
+        void release()
+        {
+            _buffer.reset();
         }
 
         bool isReady() const
@@ -175,72 +186,102 @@ namespace
         bool _overflowed = false;
     };
 
+    // Compare the canonical bytes as ArduinoJson emits them. Count the
+    // writes even after a mismatch so short, long and changed output all
+    // produce VerificationFailed rather than a spurious write error.
+    class ComparingPrint final : public Print
+    {
+    public:
+        explicit ComparingPrint(const BoundedPrintBuffer& expected)
+            : _expected(expected)
+        {
+        }
+
+        size_t write(uint8_t value) override
+        {
+            return write(&value, 1);
+        }
+
+        size_t write(const uint8_t* bytes, size_t size) override
+        {
+            if (_matches &&
+                (size > _expected.size() - _size ||
+                 memcmp(_expected.data() + _size, bytes, size) != 0))
+            {
+                _matches = false;
+            }
+            _size += size;
+            return size;
+        }
+
+        bool matches() const
+        {
+            return _matches && _size == _expected.size();
+        }
+
+    private:
+        const BoundedPrintBuffer& _expected;
+        size_t _size = 0;
+        bool _matches = true;
+    };
+
+    ConfigurationStorageResult serializeConfiguration(
+        const ApplicationConfig& config,
+        bool pretty,
+        BoundedPrintBuffer& output)
+    {
+        ConfigurationHeapAllocator allocator(pretty ? "save JSON" : "verification expected JSON");
+        JsonDocument document(&allocator);
+        if (!ConfigurationSerializer::buildDocument(config, document))
+            return ConfigurationStorageResult::SerializationFailed;
+
+        const size_t size = pretty ? measureJsonPretty(document) : measureJson(document);
+        if (size > ConfigurationLimits::MaxConfigurationFileSize)
+            return ConfigurationStorageResult::FileTooLarge;
+
+        output.allocate(size);
+        if (!output.isReady())
+        {
+            logConfigurationAllocationFailure("serialization bytes", size);
+            return ConfigurationStorageResult::OutOfMemory;
+        }
+
+        const size_t written = pretty
+            ? serializeJsonPretty(document, output)
+            : serializeJson(document, output);
+        return written == size && written != 0 && output.getWriteError() == 0
+            ? ConfigurationStorageResult::Success
+            : ConfigurationStorageResult::SerializationFailed;
+    }
+
     ConfigurationStorageResult compareConfigurations(
         const ApplicationConfig& expected,
         const ApplicationConfig& actual)
     {
-        BoundedPrintBuffer expectedBuffer(
-            ConfigurationLimits::MaxConfigurationFileSize
-        );
+        BoundedPrintBuffer expectedBuffer;
+        const auto result = serializeConfiguration(expected, false, expectedBuffer);
+        if (result != ConfigurationStorageResult::Success)
+            return result;
 
-        if (!expectedBuffer.isReady())
-        {
-            return ConfigurationStorageResult::OutOfMemory;
-        }
-
-        BoundedPrintBuffer actualBuffer(
-            ConfigurationLimits::MaxConfigurationFileSize
-        );
-
-        if (!actualBuffer.isReady())
-        {
-            return ConfigurationStorageResult::OutOfMemory;
-        }
-
-        const bool expectedSerialized =
-            ConfigurationSerializer::serialize(
-                expected,
-                expectedBuffer,
-                false
-            );
-
-        const bool actualSerialized =
-            ConfigurationSerializer::serialize(
-                actual,
-                actualBuffer,
-                false
-            );
-
-        if (expectedBuffer.hasOverflowed() ||
-            actualBuffer.hasOverflowed())
-        {
-            return ConfigurationStorageResult::FileTooLarge;
-        }
-
-        if (!expectedSerialized ||
-            !actualSerialized ||
-            expectedBuffer.getWriteError() != 0 ||
-            actualBuffer.getWriteError() != 0)
-        {
+        ConfigurationHeapAllocator allocator("verification actual JSON");
+        JsonDocument document(&allocator);
+        if (!ConfigurationSerializer::buildDocument(actual, document))
             return ConfigurationStorageResult::SerializationFailed;
-        }
 
-        if (expectedBuffer.size() != actualBuffer.size())
-        {
+        const size_t size = measureJson(document);
+        if (size > ConfigurationLimits::MaxConfigurationFileSize)
+            return ConfigurationStorageResult::FileTooLarge;
+        if (size != expectedBuffer.size())
             return ConfigurationStorageResult::VerificationFailed;
-        }
 
-        if (memcmp(
-                expectedBuffer.data(),
-                actualBuffer.data(),
-                expectedBuffer.size()
-            ) != 0)
-        {
-            return ConfigurationStorageResult::VerificationFailed;
-        }
+        ComparingPrint comparison(expectedBuffer);
+        if (serializeJson(document, comparison) != size)
+            return ConfigurationStorageResult::SerializationFailed;
 
-        return ConfigurationStorageResult::Success;
-    }    
+        return comparison.matches()
+            ? ConfigurationStorageResult::Success
+            : ConfigurationStorageResult::VerificationFailed;
+    }
 
     ConfigurationStorageResult prepareTemporaryConfiguration(
         ConfigurationStorage& storage,
@@ -268,6 +309,7 @@ namespace
 
         if (!restored)
         {
+            logConfigurationAllocationFailure("verify staged config", sizeof(ApplicationConfig));
             return ConfigurationStorageResult::OutOfMemory;
         }
 
@@ -410,6 +452,7 @@ namespace
 
         if (!inspected)
         {
+            logConfigurationAllocationFailure("inspect committed config", sizeof(ApplicationConfig));
             return ConfigurationStorageResult::OutOfMemory;
         }
 
@@ -869,6 +912,7 @@ ConfigurationStorageResult ConfigurationStorage::load(
 
     if (!buffer)
     {
+        logConfigurationAllocationFailure("load file bytes", fileSize);
         file.close();
 
         return ConfigurationStorageResult::OutOfMemory;
@@ -906,6 +950,7 @@ ConfigurationStorageResult ConfigurationStorage::load(
 
     if (!candidate)
     {
+        logConfigurationAllocationFailure("load candidate", sizeof(ApplicationConfig));
         return ConfigurationStorageResult::OutOfMemory;
     }
 
@@ -1010,62 +1055,10 @@ ConfigurationStorageResult ConfigurationStorage::save(
             ValidationFailed;
     }
 
-    // --------------------------------------------
-    // Allocate bounded serialization buffer
-    // --------------------------------------------
-
-    BoundedPrintBuffer buffer(
-        ConfigurationLimits::
-            MaxConfigurationFileSize
-    );
-
-    if (!buffer.isReady())
-    {
-        return ConfigurationStorageResult::
-            OutOfMemory;
-    }
-
-    // --------------------------------------------
-    // Serialize configuration
-    // --------------------------------------------
-
-    const bool serialized =
-        ConfigurationSerializer::serialize(
-            configuration,
-            buffer,
-            true
-        );
-
-    // Check overflow before the generic
-    // serialization result.
-
-    if (buffer.hasOverflowed())
-    {
-        return ConfigurationStorageResult::
-            FileTooLarge;
-    }
-
-    if (
-        !serialized ||
-        buffer.getWriteError() != 0 ||
-        buffer.size() == 0
-    )
-    {
-        return ConfigurationStorageResult::
-            SerializationFailed;
-    }
-
-    // Defensive size check.
-
-    if (
-        buffer.size() >
-        ConfigurationLimits::
-            MaxConfigurationFileSize
-    )
-    {
-        return ConfigurationStorageResult::
-            FileTooLarge;
-    }
+    BoundedPrintBuffer buffer;
+    const auto serialized = serializeConfiguration(configuration, true, buffer);
+    if (serialized != ConfigurationStorageResult::Success)
+        return serialized;
 
     // --------------------------------------------
     // Reject directory destinations
@@ -1138,6 +1131,7 @@ ConfigurationStorageResult ConfigurationStorage::save(
         file.getWriteError() != 0;
 
     file.close();
+    buffer.release();
 
     if (
         written != expectedSize ||
@@ -1256,7 +1250,10 @@ ConfigurationStorageResult ConfigurationStorage::restoreFactoryConfiguration(
 
     std::unique_ptr<ApplicationConfig> verified(new (std::nothrow) ApplicationConfig{});
     if (!verified)
+    {
+        logConfigurationAllocationFailure("verify reset config", sizeof(ApplicationConfig));
         return ConfigurationStorageResult::OutOfMemory;
+    }
 
     if ((LittleFS.exists(backup) && !LittleFS.remove(backup)) ||
         (LittleFS.exists(primary) && !LittleFS.remove(primary)))
@@ -1740,6 +1737,46 @@ bool ConfigurationStorage::testTemporaryConfiguration(
         ) == ConfigurationStorageResult::Success,
         "Replacement temporary configuration matches candidate"
     );
+
+    // Padding with JSON whitespace exercises the actual file limit without
+    // requiring a different configuration schema or a large test buffer.
+    File boundary = LittleFS.open(TestPath, FILE_APPEND);
+    bool padded = boundary && boundary.size() < ConfigurationLimits::MaxConfigurationFileSize;
+    if (padded)
+    {
+        uint8_t spaces[128];
+        memset(spaces, ' ', sizeof(spaces));
+        size_t remaining = ConfigurationLimits::MaxConfigurationFileSize - boundary.size();
+        while (remaining != 0 && padded)
+        {
+            const size_t count = remaining < sizeof(spaces) ? remaining : sizeof(spaces);
+            padded = boundary.write(spaces, count) == count;
+            remaining -= count;
+        }
+        boundary.close();
+    }
+    check(padded, "Configuration fixture padded to the file limit");
+    if (padded)
+    {
+        check(load(TestPath, fixture->restored, registry, fixture->validation) ==
+                  ConfigurationStorageResult::Success &&
+              compareConfigurations(fixture->source, fixture->restored) ==
+                  ConfigurationStorageResult::Success,
+              "File at the size limit loads and verifies exactly");
+
+        boundary = LittleFS.open(TestPath, FILE_APPEND);
+        const bool appended = boundary && boundary.write(static_cast<uint8_t>(' ')) == 1;
+        boundary.close();
+        check(appended && load(TestPath, fixture->restored, registry, fixture->validation) ==
+                  ConfigurationStorageResult::FileTooLarge,
+              "File one byte over the limit rejected");
+    }
+
+    fixture->source.display.sequence.entryCount = ConfigurationLimits::MaxDisplaySequenceEntries + 1;
+    BoundedPrintBuffer invalidOutput;
+    check(serializeConfiguration(fixture->source, true, invalidOutput) ==
+              ConfigurationStorageResult::SerializationFailed && !invalidOutput.isReady(),
+          "Invalid serialization bounds fail before reserving output bytes");
 
     // Cleanup.
 

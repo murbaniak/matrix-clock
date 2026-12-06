@@ -101,7 +101,7 @@ Future client work includes a mobile application and home automation integration
 | --- | --- |
 | 33.1 | Lightweight API design and contract. [Approved and complete](REST_API.md). |
 | 33.2 | Configuration ownership, concurrency and shared application operations. Complete. All 15 manual Wokwi acceptance tests passed. |
-| 33.3 | HTTP server and read-only endpoints |
+| 33.3 | HTTP server and read-only endpoints. Complete for opt-in Wokwi development. Ten manual groups passed, one deferred. |
 | 33.4 | Configuration updates, runtime commands and authentication |
 | 33.5 | Integration testing, security review and milestone closure |
 
@@ -132,8 +132,13 @@ and runtime resource measurements. The full checklist remains open.
   detection in the installed enclosure.
 - Verify native factory reset interruption and recovery, including credential
   clearing and preservation of unrelated storage.
+- Verify HTTP listener shutdown and single-instance restart after Wi-Fi loss
+  and recovery in a REST-capable build. Test concurrent clients and peak
+  overlap with weather HTTPS and persistence.
 - Record runtime free and minimum heap, largest contiguous free block and stack
-  headroom per task. Revisit long-running stability and fragmentation.
+  headroom per task. Revisit long-running stability and fragmentation. Re-measure
+  HTTP task stack and heap once authentication and mutation endpoints exist.
+  [Physical acceptance checklist](HARDWARE.md#step-32-network-storage-and-memory-acceptance)
 
 
 Physical MAX6675 protocol, conversion timing, wiring and electrical behaviour,

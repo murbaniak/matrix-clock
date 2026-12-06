@@ -2,6 +2,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,6 +17,8 @@ public:
         Print& output,
         bool pretty = true
     );
+
+    static bool buildDocument(const ApplicationConfig& config, JsonDocument& document);
 
     static bool deserialize(
         Stream& input,

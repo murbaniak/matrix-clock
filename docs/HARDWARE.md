@@ -82,3 +82,17 @@ behaviour, open thermocouple detection and measurement accuracy.
 Wokwi uses a separate potentiometer on GPIO36 (ADC1 channel 0, DevKit v1 `VP`)
 and a fault switch on GPIO27 (`D27`). Left is healthy and right simulates an
 open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps.
+
+## Step 32 network, storage and memory acceptance
+
+- Disconnect and reconnect Wi-Fi and verify the HTTP listener stops and restarts
+  exactly once in a REST-capable build. Verify normal NTP and weather recovery.
+- Exercise concurrent HTTP clients and measure peak overlap of requests, weather
+  HTTPS retrieval and configuration persistence.
+- Run long enough to assess heap stability and fragmentation. Record free
+  internal byte-addressable heap, per-region low-water-mark sum, largest free
+  block and task stack headroom.
+- Verify native LittleFS and NVS on disposable physical hardware, including
+  backup and reset recovery, interrupted writes, and credential clearing.
+- Re-measure HTTP task stack and heap headroom once authentication and
+  mutation endpoints are integrated.

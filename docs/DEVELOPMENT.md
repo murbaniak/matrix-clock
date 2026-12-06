@@ -560,3 +560,113 @@ the reboot. On disposable Wokwi storage, verify Factory Reset restores the
 profile and normal startup. The configuration mailbox has no HTTP caller in
 this increment. Use the focused host regressions for its ordering and timeout
 states. Native LittleFS and NVS interruption tests remain deferred.
+
+## Wokwi read-only HTTP manual checks
+
+Use Wokwi for VS Code with its bundled Private IoT Gateway. The project
+already uses the Wokwi Wi-Fi profile and full Flash manifest. The public
+gateway cannot forward inbound connections. The local forward below needs a
+working VS Code gateway and license. If the port is unreachable, verify the
+gateway and port availability before treating it as an endpoint failure.
+[Wokwi VS Code networking](https://docs.wokwi.com/vscode/project-config#iot-gateway-esp32-wifi)
+
+1. Stop Wokwi and close its tab. In a PowerShell terminal at the repository root,
+   build the Wokwi development image in the normal Wokwi path.
+
+   ```powershell
+   $env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
+   pio run -e esp32dev_wokwi
+   Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
+   ```
+
+2. Append this temporary localhost-only rule to the root `wokwi.toml`.
+
+   ```toml
+   [[net.forward]]
+   from = "localhost:8180"
+   to = "target:80"
+   ```
+
+3. Run **Wokwi: Start Simulator** and keep its tab visible. Wait for
+   `[REST-DEV]` to report port 80, then run these commands on the Windows host.
+
+   ```powershell
+   $matrixApi = 'http://localhost:8180/api/v1'
+   curl.exe --max-time 5 -i "$matrixApi/system"
+   curl.exe --max-time 5 -i "$matrixApi/config"
+   curl.exe --max-time 5 -i "$matrixApi/display"
+   curl.exe --max-time 5 -i "$matrixApi/sensors"
+   curl.exe --max-time 5 -i "$matrixApi/diagnostics"
+   curl.exe --max-time 5 -i "$matrixApi/missing"
+   curl.exe --max-time 5 -i -X PATCH "$matrixApi/config"
+   ```
+
+   Expect JSON and 200 on the five reads once startup completes, 404 for the
+   unknown path and 405 with Allow GET for PATCH. Repeat the config read before
+   and after a menu edit. Check that the ETag changes on acceptance and that
+   persistence goes from pending to saved. Test valid zero, fault and recovery
+   using the sensor controls, and check settings, overlay and presence state.
+   If gateway disconnection is available, verify the listener stops and
+   starts again without duplicate instances.
+
+4. Stop Wokwi, close its tab, remove the temporary forward and rebuild ordinary
+   Wokwi Basic with `pio run -e esp32dev_wokwi` with the override clear.
+   The temporary development listener is unauthenticated. Keep it on localhost
+   and off untrusted networks. Production builds have no development listener.
+
+### Wokwi HTTP persistence and heap checks
+
+Keep the `[[net.forward]]` rule absent and leave the Wokwi gateway available for
+outbound Wi-Fi, NTP and HTTPS. Start with the unresolved location in the Wokwi
+LittleFS profile. Stop Wokwi and close its tab, then build the HTTP image into
+the normal Wokwi path.
+
+```powershell
+$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
+pio run -e esp32dev_wokwi
+Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
+```
+
+1. Open a fresh **Wokwi: Start Simulator** tab without sending HTTP requests.
+   Capture the `[REST-DEV]` heap lines before and after listener startup and
+   confirm the port 80 startup line appears.
+2. Wait for NTP, `[LOCATION] Resolved location persisted` and the first weather
+   observation. Confirm the outdoor temperature view shows the observation.
+   Capture the `[LOCATION] Persistence heap` line and the weather heap line.
+   The listener and persistence samples report free internal byte-addressable
+   heap, its per-region low-water-mark sum, and the largest free block.
+3. Confirm a setting such as the temperature unit in the physical settings menu.
+   Let the menu close and wait for `[SETTINGS] Configuration saved`. Restart
+   through the device's **Restart** action in the same simulation. Verify that
+   the new setting persists, the saved location is reused, and weather resumes.
+4. Watch for `[CONFIG] Allocation failed` and location-save retries throughout.
+   If a failure occurs, capture the stage, requested bytes, and all three
+   heap values with the surrounding weather and configuration messages.
+5. Stop and close Wokwi. With the override clear, restore the ordinary
+   Wokwi Basic image with `pio run -e esp32dev_wokwi`.
+
+Use the separate inbound HTTP checklist only when validating forwarding and
+endpoints. The persistence check requires no incoming traffic.
+
+### Heap diagnostic semantics
+
+Listener startup, location persistence, failure logs, and REST diagnostics
+sample regions with both `MALLOC_CAP_INTERNAL` and `MALLOC_CAP_8BIT`.
+The first-weather observation uses Arduino `ESP.getFreeHeap()` and
+`ESP.getMinFreeHeap()`. The installed Arduino core passes only
+`MALLOC_CAP_INTERNAL`, which can include internal regions that lack
+8-bit access. The weather value of 50,364 B is therefore from a different
+pool than the persistence value of 17,132 B.
+
+ESP-IDF sums individual matching heap-region low-water marks, which can
+have occurred at different times. This sum is distinct from the lowest
+simultaneous total free heap. The largest-block value is an instantaneous
+allocation limit for the selected capabilities. Application code never
+starts local minimum monitoring and the HTTP build links neither of its
+start/stop functions. A fixed set of regions within one boot should have a
+non-increasing low-water-mark sum. Persistence and REST use the same mask,
+so the later REST reading of 17,212 B cannot be explained by capability
+selection or local monitoring. The supplied captures do not establish
+whether those two readings came from the same uninterrupted boot.
+Use serial and REST samples from a single uninterrupted boot for a direct
+comparison. The review found no diagnostic code defect to correct.

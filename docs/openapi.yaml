@@ -2,7 +2,15 @@ openapi: "3.1.0"
 info:
   title: "Matrix Clock REST API"
   version: "1.0.0"
-  description: "Approved Step 33.1 contract. The initial two-client limit is subject to runtime validation. See REST_API.md for ownership, writable paths, limits and deployment prerequisites."
+  description: "Approved production contract. Step 33.3 implements five GET operations in the unauthenticated opt-in Wokwi development profile. Authentication and all PATCH and POST operations are planned. See REST_API.md for limits and deployment prerequisites."
+x-step-33-3-development:
+  profile: "Wokwi Basic with MATRIX_CLOCK_WOKWI_HTTP_DEV=1"
+  security: []
+  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics"]
+  unsupportedMethodStatus: 405
+  unsupportedMethodAllow: "GET"
+  unknownPathStatus: 404
+  errorSchema: "#/components/schemas/Error"
 servers: [{"url":"http://{host}/api/v1","variables":{"host":{"default":"matrix-clock.local","description":"Trusted intranet hostname or address. Do not expose directly to the internet."}}}]
 security: [{"administrator":[]}]
 paths:

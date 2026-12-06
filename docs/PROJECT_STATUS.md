@@ -4,7 +4,8 @@ Step 33 is next in the temporary execution order while physical hardware
 delivery is pending. Step 32 remains open with its full validation scope and
 original numbering. Step 33.1 is complete. The [REST design](REST_API.md) and
 [OpenAPI 3.1 contract](openapi.yaml) were approved against `main` at
-`f587411`. Step 33.2 owner-mediated configuration operations are complete.
+`f587411`. Steps 33.2 and 33.3 are complete. Step 33.3 passed manual Wokwi acceptance
+for the read-only API and configuration persistence.
 
 Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
 (23 for Step 27.3 and 19 for Step 27.3.1). Final review used `main` at
@@ -1002,9 +1003,149 @@ Basic overrides are clear.
 | Wokwi Basic | 68,332 B (20.9%) | 1,230,638 B (62.6%) | +1,976 B / +3,352 B |
 | Wokwi Extended, compile only | 55,840 B (17.0%) | 929,478 B (47.3%) | +1,976 B / +3,616 B |
 
-All 15 manual Wokwi acceptance tests passed. Step 33.3 still needs the native
-HTTP lifecycle, bounded handler waits and read-only runtime snapshots. Finalisation
+All 15 manual Wokwi acceptance tests passed. Finalisation
 used the recorded builds and host results. Wokwi retains the 4,000 ms manual
 view timeout in both the JSON profile and LittleFS image.
 
 [Manual regression checklist](DEVELOPMENT.md#configuration-owner-manual-regression-checks)
+
+## Step 33.3 native HTTP and read-only REST
+
+Implementation uses `main` baseline `161185a`. The five GET routes are available
+only in an opted-in Wokwi Basic build. Production access stays disabled. The
+Wi-Fi task manages the listener and the display task publishes coherent
+runtime and sensor snapshots. Configuration still uses the Arduino owner
+mailbox. Schema 16, hardware profiles and the Step 31 tag are unchanged.
+Focused host checks passed for system, display, sensor and diagnostics JSON,
+stale and zero readings, route lookup, ETag formatting, owner mailbox contention
+and timeout lifetime, coherent configuration JSON and credential exclusion.
+The opted-in listener uses a 6,144 B task stack, two client sessions and
+bounded I/O and owner waits. Manual results and headroom measurements follow.
+
+Build validation used `pio run -e esp32dev -e esp32dev_wokwi` for Basic.
+The Extended compile used `pio run -e esp32dev_wokwi` in an isolated build
+directory with `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`.
+The opt-in build used the same Wokwi target with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1`.
+
+| Firmware | Static RAM | App Flash | Change from Step 33.2 (RAM / Flash) | Change from tagged Step 31 (RAM / Flash) |
+| --- | ---: | ---: | ---: | ---: |
+| Production Basic | 69,636 B (21.3%) | 1,249,006 B (63.5%) | 0 B / −4 B | +1,976 B / +3,484 B |
+| Wokwi Basic | 68,332 B (20.9%) | 1,230,634 B (62.6%) | 0 B / −4 B | +1,976 B / +3,348 B |
+| Wokwi Extended, compile only | 55,840 B (17.0%) | 938,350 B (47.7%) | 0 B / +8,872 B | +1,976 B / +12,488 B |
+| Wokwi Basic, HTTP opt-in | 68,788 B (21.0%) | 1,273,810 B (64.8%) | +456 B / +43,172 B | +2,432 B / +46,524 B |
+
+The opt-in row compares against Wokwi Basic from each baseline and predates
+the persistence memory correction.
+[Manual checklist](DEVELOPMENT.md#wokwi-read-only-http-manual-checks)
+
+### Step 33.3 persistence memory correction
+
+Verified on `main` at `161185a6dbf065da3456606a4de4455d721a2061` with the
+existing uncommitted HTTP implementation. The reported Wokwi observation was
+153,080 B free before listener activation and repeated storage result 11
+with the listener running and forwarding disabled. The Basic observation
+was 153,960 B free after initialization and successful location persistence.
+The samples were taken at different points. The original failed allocation remains unconfirmed. Manual acceptance
+confirmed persistence works in the tested scenarios.
+
+Saving previously reserved 16,384 B for serialized bytes. Verification
+reserved two 16,384 B buffers at once, plus one JSON document. The new
+save allocates the exact pretty output. Verification keeps one exact-size
+compact buffer and compares the actual output byte for byte as it is emitted.
+For the shipped configurations, the production codec measured 7,513 B pretty
+and 4,541 B compact for Production, and 7,524 B pretty and 4,552 B compact
+for Wokwi. Wokwi serialization byte storage drops by 8,860 B during save and
+28,216 B during verification. A single JSON document can still overlap each
+output buffer. Allocator overhead, the typed configuration and load buffers,
+and concurrent task allocations are additional.
+
+Storage result 11 can arise from the committed-file inspection object,
+staged or reset read-back object, file input buffer, load candidate, parser
+JSON allocation, parser candidate, or serialization byte buffer. The old
+comparison introduced a second serialization-buffer allocation as well.
+Save-side JSON construction failure continues to surface as serialization
+failure. Failure diagnostics now report the allocation context, requested
+bytes, free internal heap, minimum free internal heap and largest free block.
+
+The opted-in listener retains a 6,144 B stack, two session slots, native
+server bookkeeping and the fixed runtime snapshot. Configuration exchanges,
+route JSON and response bodies are allocated in handlers on demand. An idle
+listener creates none of those request allocations. The geocoding response
+and its TLS objects go out of scope before the resolution is sent to the
+configuration owner. The following weather fetch can overlap persistence on
+the separate weather task and can hold TLS buffers and a response body of up
+to 16,385 B. No change to task ordering or listener allocation budgets was
+needed to remove the storage buffers.
+
+Focused Windows host checks used the production codec and storage code with
+an in-memory filesystem double. They passed staging and reload, equal and
+unequal canonical bytes, 16,384 B input and 16,385 B rejection, serialization
+bounds failure, injected pretty and compact output allocation failures,
+promotion failure and recovery, and factory-reset read-back. Separate host
+checks covered the configuration mailbox and coherent snapshots. These checks
+do not measure ESP32 heap fragmentation or physical LittleFS behavior.
+
+The normal Basic builds used `pio run -e esp32dev -e esp32dev_wokwi -j 8`.
+Wokwi Extended compiled with `pio run -e esp32dev_wokwi -j 8`, an isolated
+`PLATFORMIO_BUILD_DIR=.pio/step333-extended`, and
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`. The HTTP build uses
+`.pio/step333-http` and `-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1` with the same target.
+No Extended or Full suite or automated Wokwi session ran.
+
+| Firmware | Static RAM before and after | App flash before | App flash after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Production Basic | 69,636 B | 1,249,006 B | 1,251,210 B | +2,204 B |
+| Wokwi Basic | 68,332 B | 1,230,634 B | 1,232,778 B | +2,144 B |
+| Wokwi Extended, compile only | 55,840 B | 938,350 B | 943,506 B | +5,156 B |
+| Wokwi HTTP development | 68,788 B | 1,273,810 B | 1,278,254 B | +4,444 B |
+
+All four builds passed. The Wokwi manifest points to the normal Basic
+artifacts and the build overrides are clear. Host owner regressions also
+passed revision conflicts, deferred-save retry and stale pre-reset revision
+rejection. The ESP32 compiler measured `ApplicationConfig` at 3,104 B and
+`ValidationResult` at 3,608 B. The load and decode lifetime is unchanged.
+
+[Manual persistence and heap checks](DEVELOPMENT.md#wokwi-http-persistence-and-heap-checks)
+
+### Step 33.3 manual acceptance and runtime measurements
+
+The reported manual Wokwi acceptance was **10 groups passed, zero failed, one
+deferred**. Tests covered listener startup with forwarding disabled, weather
+location persistence, weather retrieval, and menu changes persisted across
+restart. Forwarding enabled all five GET routes (system, config, display,
+sensors and diagnostics). An unknown endpoint returned 404 with structured
+JSON. Unsupported PATCH returned 405 with `Allow: GET`.
+
+Confirmed menu changes advanced the ETag. The persistence header moved from
+pending to saved with the same ETag. Fourteen consecutive configuration reads
+succeeded, including during a configuration change and deferred persistence.
+Dynamic indoor temperature and illumination, valid zero readings, presence
+absence and recovery, simultaneous local faults with unavailable status and
+null values, and recovery of all three local sensors without disrupting
+weather passed. All seven display snapshots passed: manual navigation,
+brightness overlay activation and dismissal, settings entry and exit, and
+presence dimming and restoration.
+
+| Capture | Free heap (B) | Reported minimum (B) | Largest free block (B) |
+| --- | ---: | ---: | ---: |
+| Before HTTP listener start | 117,792 | | |
+| After HTTP listener start | 107,544 | | 106,484 |
+| After location persistence | 49,848 | 17,132 | 32,756 |
+| First weather observation | 139,880 | 50,364 | |
+| REST diagnostics before repeated requests | 106,180 | 17,212 | 94,196 |
+| REST diagnostics after repeated requests | 106,204 | 17,212 | 94,196 |
+
+The listener startup samples show a net reduction of 10,248 B. Display and
+weather stack headroom were 1,400 B and 2,844 B. HTTP stack headroom was
+1,148 B before and 1,144 B after the requests. LittleFS used 24,576 of
+131,072 B. The short request run showed no sustained heap loss or increased
+fragmentation. The roughly 17 KiB low-water-mark sum warrants monitoring in
+later steps. The [heap sampling notes](DEVELOPMENT.md#heap-diagnostic-semantics)
+explain the capability masks and the limits on comparing the captures.
+
+Wi-Fi disconnect and reconnect moved to Step 32 because the current simulator
+setup offered no suitable test mechanism. Concurrent HTTP clients, peak overlap
+with weather HTTPS and persistence, long-duration stability, physical LittleFS
+and NVS, and headroom with authentication and mutations remain open.
+[Physical acceptance checklist](HARDWARE.md#step-32-network-storage-and-memory-acceptance)

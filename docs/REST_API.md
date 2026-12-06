@@ -48,6 +48,28 @@ block while HTTP requests, weather HTTPS and persistence overlap. If HTTPS
 is added later, reassess session memory, handshake latency and Flash costs.
 [Baseline](PROJECT_STATUS.md#step-3145-final-technical-review-and-milestone-closure)
 
+## Step 33.3 implementation and acceptance
+
+The five GET routes are implemented in the explicitly opted-in Wokwi Basic
+image. Production and ordinary Wokwi builds leave the server disabled. This
+temporary listener is unauthenticated, must stay on the local development
+machine, and has no mutation routes. The production contract below still
+requires Basic authentication for all nine endpoints.
+
+The listener uses core 0, priority 1, a 6 KiB stack, two client sessions, and
+two-second send/receive waits. Native keepalive detects dead peers, and
+least-recently-used eviction allows new connections when both slots are occupied. The config handler uses the 2 s bounded owner
+wait, returns the approved ETag and persistence/restart headers, and keeps the
+snapshot's internal runtime handoff status separate from HTTP headers. JSON
+uses one bounded heap response buffer per request and sends a complete body.
+The configuration limit is 16 KiB and other responses are capped at 2 KiB.
+Manual Wokwi acceptance passed all five reads and verified structured 404
+and 405 responses, ETag changes on confirmed settings, deferred persistence
+without a revision change, and fourteen consecutive configuration reads.
+The Wi-Fi reconnect lifecycle is deferred to Step 32.
+[Acceptance and measurements](PROJECT_STATUS.md#step-333-manual-acceptance-and-runtime-measurements)
+[Manual procedure](DEVELOPMENT.md#wokwi-read-only-http-manual-checks)
+
 ## Ownership and reuse
 
 | Existing owner or path | Reuse and minimum extension |
@@ -69,7 +91,11 @@ resource or reconnect after a system command. Never blindly retry navigation
 or system operations. No additional application worker, command bus or
 operation-status endpoint is required.
 
-## Endpoints
+## Approved production endpoints
+
+The OpenAPI document describes the approved authenticated contract. Its
+Step 33.3 development profile lists the five implemented GET operations.
+PATCH, POST and authentication remain planned.
 
 All routes require HTTP Basic authentication as `admin` and return JSON. The
 initial transport is HTTP on the trusted intranet.

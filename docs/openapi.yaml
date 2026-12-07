@@ -2,14 +2,14 @@ openapi: "3.1.0"
 info:
   title: "Matrix Clock REST API"
   version: "1.0.0"
-  description: "Approved production contract. Step 33.4.2 implements five GET operations, configuration PATCH and administrator password POST in the authenticated opt-in Wokwi profile. Other POST operations and production activation are planned. See REST_API.md for limits and deployment prerequisites."
+  description: "Approved production contract. Step 33.4.3 implements the listed operations in Wokwi Basic, with authenticated REST enabled by default. Production activation remains planned. See REST_API.md for limits and deployment prerequisites."
 x-wokwi-development:
-  profile: "Wokwi Basic with MATRIX_CLOCK_WOKWI_HTTP_DEV=1"
+  profile: "Wokwi Basic"
   security: [{"administrator":[]}]
   authenticationPrecedesRouteErrors: true
-  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics", "patchConfig", "changeAdministratorPassword"]
+  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics", "patchConfig", "changeAdministratorPassword", "navigateDisplay", "restartSystem", "factoryResetSystem"]
   unsupportedMethodStatus: 405
-  unsupportedMethodAllow: "GET, PATCH for /config; POST for /system/password; GET for other implemented reads"
+  unsupportedMethodAllow: "GET, PATCH for /config; POST for /display/navigation, /system/password, /system/restart and /system/factory-reset; GET for other implemented reads"
   unknownPathStatus: 404
   errorSchema: "#/components/schemas/Error"
 servers: [{"url":"http://{host}/api/v1","variables":{"host":{"default":"matrix-clock.local","description":"Trusted intranet hostname or address. Do not expose directly to the internet."}}}]

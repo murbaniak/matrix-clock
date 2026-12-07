@@ -68,7 +68,7 @@ public:
     bool isOverlayActive() const { return _overlay.active(); }
     uint32_t modalGeneration() const { return _modalGeneration; }
 
-    void advanceToNextView();
+    bool advanceToNextView(bool requireUnobstructed = false);
     void setViewAvailability(const ViewModes& modes, uint8_t appendedViews = 0);
     void applyManualBrightness(uint8_t percent);
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);

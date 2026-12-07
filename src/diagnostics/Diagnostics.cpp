@@ -60,6 +60,7 @@ void Diagnostics::reportBasic(
 #include "ViewAppearanceTest.h"
 #include "ContentPresentationTest.h"
 #include "ConfigurationOwnershipTest.h"
+#include "RuntimeCommandTest.h"
 #include "RestReadModelTest.h"
 #include "RestBasicAuthTest.h"
 #include "WeatherTest.h"
@@ -112,6 +113,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "REST Basic header validation", assertionResult(RestBasicAuthTest::run()));
     reportResult(totals, "REST read-only response model", assertionResult(RestReadModelTest::run()));
     reportResult(totals, "Configuration owner handoff", assertionResult(ConfigurationOwnershipTest::mailbox()));
+    reportResult(totals, "REST runtime validation and handoff", assertionResult(RuntimeCommandTest::run()));
     reportResult(totals, "Configuration owner transactions", assertionResult(ConfigurationOwnershipTest::transactions(registry)));
     reportResult(totals, "Configuration merge patch", assertionResult(ConfigurationOwnershipTest::mergePatch(registry)));
     reportResult(totals, "Nested Wokwi merge patches", assertionResult(ConfigurationOwnershipTest::nestedWokwiPatches(registry)));

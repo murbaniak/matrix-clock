@@ -9,8 +9,8 @@ pio run -e esp32dev_wokwi
 
 | Environment | Filesystem input | Notes |
 | --- | --- | --- |
-| `esp32dev` | `data/` | Physical ESP32 profile |
-| `esp32dev_wokwi` | `data_wokwi/` | Simulation flag set, Basic diagnostics by default |
+| `esp32dev` | `data/` | Physical ESP32 profile, REST disabled |
+| `esp32dev_wokwi` | `data_wokwi/` | Basic diagnostics and REST on localhost port 8180 by default |
 
 [configure_wokwi.py](../scripts/configure_wokwi.py) selects Wokwi's data tree before building. [prepare_filesystem.py](../scripts/prepare_filesystem.py) builds LittleFS when the image is missing, its size differs from the compiled partition table, or `config.json` is newer. PlatformIO takes the image size from the selected partition scheme. Changes to other bundled files require an explicit `pio run -e <environment> -t buildfs`. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
 
@@ -360,9 +360,17 @@ and Ambient Light retain their order, followed by Temperature.
 | 2 Full | Extended plus exhaustive cases, maximum-size configuration, recovery, schema protection, storage failures and existing stress and memory stability checks. |
 
 Use the same Wokwi environment for all levels so the flash manifest and filesystem hooks stay in sync.
-POST runs first at every level. A regression image runs its suites once at boot and waits for
-reset without starting Wi-Fi, date/time or display application tasks. Keep all three levels
-and their existing tests and coverage.
+All levels inherit the checked-in Wokwi REST flag and link the listener.
+Basic runs the application with REST available through the checked-in
+`localhost:8180` forward. Extended and Full still run their suites and
+wait for reset without starting Wi-Fi, date/time or display application
+tasks. The listener is present in those images but does not start during
+diagnostics. POST runs first at every level.
+
+The standard validation builds are Production Basic, Wokwi Basic and Wokwi
+Extended. Compile Extended without running it unless explicitly instructed.
+Full retains its existing build and execution approval requirements.
+Production REST stays disabled until explicitly enabled in a future step.
 
 ### Manual Extended diagnostics
 
@@ -377,7 +385,8 @@ After a successful build, use **Wokwi: Start Simulator** in VS Code to execute E
 Capture each suite result and the aggregate, then confirm the firmware waits for reset.
 A skipped or incomplete result requires investigation.
 
-Stop the simulation and close its tab completely. Restore Basic in the same PowerShell shell:
+Stop the simulation and close its tab completely. Restore Basic with REST
+enabled in the same PowerShell shell by clearing the diagnostic override:
 
 ```powershell
 Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
@@ -565,29 +574,20 @@ states. Native LittleFS and NVS interruption tests remain deferred.
 
 Use Wokwi for VS Code with its bundled Private IoT Gateway. The project
 already uses the Wokwi Wi-Fi profile and full Flash manifest. The public
-gateway cannot forward inbound connections. The local forward below needs a
+gateway cannot forward inbound connections. The checked-in localhost forward needs a
 working VS Code gateway and license. If the port is unreachable, verify the
 gateway and port availability before treating it as an endpoint failure.
 [Wokwi VS Code networking](https://docs.wokwi.com/vscode/project-config#iot-gateway-esp32-wifi)
 
 1. Stop Wokwi and close its tab. In a PowerShell terminal at the repository root,
-   build the Wokwi development image in the normal Wokwi path.
+   build Wokwi Basic.
 
    ```powershell
-   $env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
-   pio run -e esp32dev_wokwi
    Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
+   pio run -e esp32dev_wokwi
    ```
 
-2. Append this temporary localhost-only rule to the root `wokwi.toml`.
-
-   ```toml
-   [[net.forward]]
-   from = "localhost:8180"
-   to = "target:80"
-   ```
-
-3. Run **Wokwi: Start Simulator** and keep its tab visible.
+2. Run **Wokwi: Start Simulator** and keep its tab visible.
    Wait for `[REST-DEV]` to report port 80, then run the commands below.
 
    ```powershell
@@ -610,22 +610,18 @@ gateway and port availability before treating it as an endpoint failure.
    If gateway disconnection is available, verify the listener stops and
    starts again without duplicate instances.
 
-4. Stop Wokwi, close its tab, remove the temporary forward and rebuild ordinary
-   Wokwi Basic with `pio run -e esp32dev_wokwi` with the override clear.
-   Keep the authenticated development listener on localhost
-   and off untrusted networks. Production builds have no development listener.
+3. Stop Wokwi and close its tab after validation. Keep the authenticated
+   development listener on localhost and off untrusted networks.
 
 ### Wokwi HTTP persistence and heap checks
 
-Keep the `[[net.forward]]` rule absent and leave the Wokwi gateway available for
-outbound Wi-Fi, NTP and HTTPS. Start with the unresolved location in the Wokwi
-LittleFS profile. Stop Wokwi and close its tab, then build the HTTP image into
-the normal Wokwi path.
+Leave the Wokwi gateway available for outbound Wi-Fi, NTP and HTTPS.
+Start with the unresolved location in the Wokwi LittleFS profile. Stop
+Wokwi and close its tab, then build Wokwi Basic.
 
 ```powershell
-$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
-pio run -e esp32dev_wokwi
 Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
+pio run -e esp32dev_wokwi
 ```
 
 1. Open a fresh **Wokwi: Start Simulator** tab without sending HTTP requests.
@@ -643,8 +639,7 @@ Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
 4. Watch for `[CONFIG] Allocation failed` and location-save retries throughout.
    If a failure occurs, capture the stage, requested bytes, and all three
    heap values with the surrounding weather and configuration messages.
-5. Stop and close Wokwi. With the override clear, restore the ordinary
-   Wokwi Basic image with `pio run -e esp32dev_wokwi`.
+5. Stop and close Wokwi.
 
 Use the separate inbound HTTP checklist only when validating forwarding and
 endpoints. The persistence check requires no incoming traffic.
@@ -678,16 +673,14 @@ The default-credential checklist passed in Step 33.4.1. Custom-password
 manual acceptance carries forward to Step 33.4.2.
 [Results and outstanding diagnostics](PROJECT_STATUS.md#step-3341-manual-acceptance-and-diagnostics)
 
-Close any running simulator and build the opt-in image.
+Close any running simulator and build Wokwi Basic.
 
 ```powershell
-$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
-pio run -e esp32dev_wokwi
 Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
+pio run -e esp32dev_wokwi
 ```
 
-Enable the localhost forwarding rule in the read-only procedure and start
-Wokwi normally. Wait for the port 80 startup line. No credentials are written
+Start Wokwi normally. Wait for the port 80 startup line. No credentials are written
 on startup. On a clean profile, the first request should return 401 and the
 second should return 200.
 
@@ -741,8 +734,7 @@ block before and after repeated requests. Check that configuration, diagnostics
 and serial output contain no Authorization value, password, salt, or verifier.
 Check for watchdog resets and
 capture timing during weather retrieval and persistence. The native SDK parser may reject over-limit
-wire headers before a structured API response. Stop Wokwi, remove forwarding
-and restore Wokwi Basic with the override clear.
+wire headers before a structured API response. Stop Wokwi after validation.
 
 ### Manual Wokwi mutation checks
 
@@ -760,13 +752,9 @@ Wait for reboot and REST startup, then verify `admin:admin` returns 200
 for GET `/api/v1/config` before repeating Group D. The obsolete credential
 fails closed, so use the physical menu to recover.
 
-Close Wokwi, build the opt-in image, and enable localhost-only forwarding
-as in the read-only checks. Start a fresh simulator tab.
+Build and start Wokwi Basic using the read-only checks above.
 
 ```powershell
-$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
-pio run -e esp32dev_wokwi
-Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
 $api = 'http://localhost:8180/api/v1'
 $auth = 'admin:admin'
 $headers = Join-Path ([IO.Path]::GetTempPath()) 'matrix-config-headers.txt'
@@ -870,8 +858,7 @@ After menu Restart, verify the correct custom credentials and prior settings
 still work. Send `Send-MatrixPatch '{}' $passwordTag` to confirm a pre-boot
 ETag is rejected. After menu Factory Reset, verify custom authentication
 fails, then set `$auth = 'admin:admin'` and check GET and the default
-configuration. Close the simulator, remove the localhost forwarding rule,
-clear the build override and restore Wokwi Basic. Delete the temporary
+configuration. Close the simulator. Delete the temporary
 header files with `Remove-Item -LiteralPath $headers,$requestHeaders`.
 
 #### Focused nested PATCH and rejection retest
@@ -908,9 +895,54 @@ guarantee for larger, incomplete or slow uploads.
 
 #### Step 33.4.2 heap acceptance
 
-Run the existing PowerShell acceptance suite against the opt-in HTTP
-build without changing its polling cadence. Capture the storage JSON
+Run the existing PowerShell acceptance suite against Wokwi Basic
+without changing its polling cadence. Capture the storage JSON
 and HTTP encoded heap samples, deferred save result, revision and
 weather status in the same run. Compare the largest internal
 byte-addressable block with allocation sizes. Keep the Arduino weather
 heap figures separate because they use a broader capability mask.
+
+### Manual Wokwi runtime command checks
+
+Final Step 33.4.3 acceptance passed Groups A–D and G–I. The PowerShell
+results cover navigation, restart and reset. The retained serial log
+covers only the final A–C regression. See the
+[final acceptance record](PROJECT_STATUS.md#step-3343-final-acceptance).
+Measure peak concurrent memory use in Step 33.5 before adding the embedded
+web interface. Physical ESP32 timing, resources, interrupted-operation
+recovery and long-term stability remain under Step 32.
+
+Build and start [Wokwi Basic](#wokwi-read-only-http-manual-checks).
+Groups A–F and the `All` invocation retain
+their existing scope. Run G, H and I individually. Use a disposable
+simulator instance. If needed, use Group D to create a disposable custom
+administrator password before H and I.
+
+```powershell
+$current = [pscredential]::new('admin', (Read-Host 'Active disposable password' -AsSecureString))
+.\Test-MatrixClock.ps1 -Group G -Credential $current
+.\Test-MatrixClock.ps1 -Group H -Credential $current
+.\Test-MatrixClock.ps1 -Group I -Credential $current
+```
+
+- G expects authentication and unsupported-action errors, a 200 with
+  the resulting manual view and unchanged configuration and ETag, and
+  409 while the settings modal is open. With an awake display and at
+  least two eligible views, confirm the manual view times out normally.
+  Check separately that a brightness overlay or presence blanking
+  blocks navigation without dismissing the overlay or waking the display.
+- H expects 202 before the listener disconnects. A pending display
+  setting and the active administrator credential must survive on a
+  new boot. The script restores the changed setting.
+- I requires an explicit `YES` before the destructive POST. It expects
+  202 before disconnect, then a new boot, saved Wokwi defaults, rejection
+  of the old password, and access with `admin:admin`. Stored Wi-Fi
+  credentials are cleared by the same reset path as the physical menu.
+
+Use serial output to confirm the sequence across restart or reset.
+If a response is lost, inspect the boot and authentication state
+before retrying. Direct reliance on the transport-send result cannot
+prove the client received it. Keep physical ESP32 transport and storage
+fault validation under Step 32. Restore
+[Wokwi Basic with REST enabled](#manual-extended-diagnostics) after
+diagnostic builds.

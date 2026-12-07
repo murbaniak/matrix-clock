@@ -29,3 +29,13 @@ struct ConfigurationEdit
     EditableSettings settings;
     ServicesConfig services;
 };
+
+struct DisplayNavigation
+{
+    const char* viewId = nullptr;
+    uint8_t mode = 0;
+    uint8_t outputBrightness = 0;
+    uint8_t presence = 0;
+    bool automatic = false;
+    bool overlay = false;
+};

@@ -629,6 +629,57 @@ void setup()
 void loop()
 {
 #if DIAGNOSTICS_LEVEL == 0
+    const auto runFactoryReset = [](bool prepareOnly = false)
+    {
+        auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});
+        return validation ? configurationManager.factoryReset(viewRegistry, *validation, prepareOnly)
+                          : ConfigurationUpdateResult::PersistenceFailed;
+    };
+    const auto reboot = []()
+    {
+        Serial.println("[SYSTEM] Operation complete; restarting");
+        Serial.flush();
+        ESP.restart();
+    };
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    static auto restSystemOperation = SystemOperation::None;
+    const auto releaseRestSystem = []()
+    {
+        if (!configurationManager.resetLocked())
+        {
+            brightnessChanges.resume();
+            configurationMailbox.resume();
+            restDevelopmentServer.permit(true);
+        }
+        settingsMailbox.releaseSystemOperation();
+    };
+    if (restSystemOperation != SystemOperation::None)
+    {
+        const auto response = configurationMailbox.takeResponse();
+        if (response == ConfigurationMailbox::Response::Pending)
+        {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            return;
+        }
+        const auto operation = restSystemOperation;
+        restSystemOperation = SystemOperation::None;
+        if (response == ConfigurationMailbox::Response::Sent)
+        {
+            restDevelopmentServer.permit(false);
+            const auto status = operation == SystemOperation::Restart ? ConfigurationUpdateResult::Success :
+                runFactoryReset();
+            if (status == ConfigurationUpdateResult::Success)
+            {
+                reboot();
+                return;
+            }
+            Serial.printf("[SYSTEM] Accepted reset failed (%u)\r\n", static_cast<unsigned>(status));
+        }
+        else if (configurationManager.resetLocked())
+            restDevelopmentServer.permit(false);
+        releaseRestSystem();
+    }
+#endif
     const auto reconcileSensors = []
     {
         const auto ambient = configurationManager.ambientLightConfig();
@@ -725,18 +776,14 @@ void loop()
             }
             else
             {
-                auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});
-                status = validation ? configurationManager.factoryReset(viewRegistry, *validation)
-                                    : ConfigurationUpdateResult::PersistenceFailed;
+                status = runFactoryReset();
                 if (configurationManager.resetLocked() || status == ConfigurationUpdateResult::Success)
                     brightnessChanges.discard();
             }
 
             if (status == ConfigurationUpdateResult::Success)
             {
-                Serial.println("[SYSTEM] Operation complete; restarting");
-                Serial.flush();
-                ESP.restart();
+                reboot();
                 return;
             }
             if (!configurationManager.resetLocked())
@@ -767,6 +814,34 @@ void loop()
             if (const auto* edit = std::get_if<ConfigurationEdit>(&exchange->data))
                 status = configurationManager.applyEdit(*edit, exchange->expected, now, viewRegistry, appendedViews);
 #if MATRIX_CLOCK_READ_ONLY_HTTP
+            else if (const auto* operation = std::get_if<SystemOperation>(&exchange->data))
+            {
+                if (!settingsMailbox.reserveSystemOperation())
+                {
+                    exchange->result = ConfigurationUpdateResult::OperationConflict;
+                    configurationMailbox.complete();
+                    return;
+                }
+                configurationMailbox.suspend();
+                const auto pendingBrightness = brightnessChanges.freeze();
+                status = *operation == SystemOperation::Restart
+                    ? configurationManager.flushForRestart(now, viewRegistry, pendingBrightness)
+                    : runFactoryReset(true);
+                if (configurationManager.resetLocked())
+                    brightnessChanges.discard();
+                const auto prepared = *operation;
+                exchange->result = status;
+                const bool waiting = configurationMailbox.complete();
+                if (waiting && status == ConfigurationUpdateResult::Success)
+                    restSystemOperation = prepared;
+                else
+                {
+                    if (configurationManager.resetLocked())
+                        restDevelopmentServer.permit(false);
+                    releaseRestSystem();
+                }
+                return;
+            }
             else if (auto* patch = std::get_if<JsonDocument>(&exchange->data))
                 status = configurationManager.applyMergePatch(*patch, exchange->expected, now, viewRegistry, appendedViews);
             else if (auto* password = std::get_if<AdministratorPasswordChange>(&exchange->data))

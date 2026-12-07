@@ -94,7 +94,9 @@ operation-status endpoint is required.
 
 The OpenAPI document describes the approved authenticated contract. Its
 Wokwi development profile enumerates the currently implemented operations.
-Configuration PATCH and password POST are implemented in Step 33.4.2. Other POST operations remain planned. The production listener stays disabled during REST development.
+Step 33.4.3 adds navigation, restart and factory reset to the authenticated
+default Wokwi Basic listener. The production listener stays disabled until
+explicitly enabled in a future step.
 
 All routes require HTTP Basic authentication as `admin` and return JSON. The
 initial transport is HTTP on the trusted intranet.
@@ -119,6 +121,24 @@ after the owner durably records intent. Give the response a bounded opportunity
 to send before reboot, then complete or recover via the reset journal. Further
 writes during a pending reset return 409. A lost response does not prove the
 command failed.
+
+Runtime POSTs accept one JSON member as shown above, with
+`Content-Type: application/json`, a `Content-Length` of at most 256 bytes
+and no If-Match requirement. Duplicate confirmation fields are rejected.
+Use 422 for an unsupported action or missing or invalid confirmation in a
+complete JSON object. A conflicting or blocked runtime command returns
+409 `operation_conflict`. The single owner slot can return 503 while busy.
+
+Navigation runs the normal next-view selection on the display task and
+returns the view snapshot produced there. It leaves configuration and ETag
+untouched. System commands reserve the existing settings operation gate
+against the physical menu and suspend configuration mailbox admission.
+Restart flushes pending settings and brightness before 202. Factory reset
+writes the existing recovery marker before 202, then restores defaults
+and clears credentials after the HTTP send succeeds. A failed send prevents
+immediate reboot or erasure. If reset intent was already persisted, the
+existing recovery path can complete it on a later boot. A failed preparation
+returns an error and cannot trigger an immediate reboot.
 
 Each sensor reports `status` and `ageMs`; age is null when no measurement
 timestamp exists. Status is `valid`, `invalid`, `stale`, `unavailable`
@@ -267,8 +287,10 @@ Custom version 2 records contain a version byte, 16-byte random salt and
 Version 1 and other unsupported versions fail closed. The owner stages
 and reads back the inactive NVS slot before persisting its selection. Factory
 reset clears both slots and the selector. Manual Wokwi acceptance passed all 12 default-credential test groups.
-The Wokwi opt-in controls listener
-activation. Production activation remains outside this increment.
+All Wokwi diagnostic levels build the REST listener. Basic starts it through
+the normal application Wi-Fi lifecycle. Extended and Full keep their
+regression-only startup without Wi-Fi. Production activation remains outside
+this increment.
 
 HTTP Basic over unencrypted HTTP exposes credentials to interception and
 replay. Use only on a trusted local network. Never expose it directly to the
@@ -306,7 +328,7 @@ preserved. The owner persists a freshly salted SHA-256 verifier
 using the existing staged NVS selector. Success is 204 with an empty body
 and does not mutate schema 16, its revision or LittleFS. Password
 persistence failure returns 500. Factory reset restores the publicly known
-default. Runtime POST command routes remain planned.
+default.
 
 Mailbox contention and timeouts return 503. A deadline before claiming
 cancels the request, while a claimed timeout returns `outcome_unknown`

@@ -18,7 +18,7 @@ struct ConfigurationRequest
 {
     // A snapshot request starts empty. An edit becomes a snapshot on success.
     std::variant<std::monostate, ConfigurationEdit, ConfigurationSnapshot,
-                 JsonDocument, AdministratorPasswordChange> data;
+                 JsonDocument, AdministratorPasswordChange, DisplayNavigation, SystemOperation> data;
     ConfigurationRevision expected;
     ConfigurationUpdateResult result = ConfigurationUpdateResult::NotInitialized;
 };
@@ -28,13 +28,16 @@ class ConfigurationMailbox
 public:
     using Request = std::unique_ptr<ConfigurationRequest>;
     enum class WaitResult { Pending, Ready, Canceled, OutcomeUnknown, Invalid };
+    enum class Response { Pending, Sent, Failed };
 
     // A zero ID means busy, suspended, or exhausted. The caller keeps its request.
-    uint64_t submit(Request& request)
+    uint64_t submit(Request& request, bool* suspended = nullptr)
     {
         portENTER_CRITICAL(&_lock);
+        if (suspended)
+            *suspended = _suspended;
         uint64_t id = 0;
-        if (!_suspended && !_slot && request && _lastId != UINT64_MAX &&
+        if (!_suspended && _state == State::Empty && request && _lastId != UINT64_MAX &&
             !std::holds_alternative<ConfigurationSnapshot>(request->data))
         {
             id = ++_lastId;
@@ -46,20 +49,22 @@ public:
     }
 
     // The owner borrows the slot until complete(), even if the caller times out.
-    ConfigurationRequest* claim()
+    ConfigurationRequest* claim(bool display = false)
     {
         portENTER_CRITICAL(&_lock);
-        auto* request = !_suspended && _state == State::Pending ? _slot.get() : nullptr;
+        auto* request = !_suspended && _state == State::Pending &&
+            std::holds_alternative<DisplayNavigation>(_slot->data) == display ? _slot.get() : nullptr;
         if (request)
             _state = State::Claimed;
         portEXIT_CRITICAL(&_lock);
         return request;
     }
 
-    void complete()
+    bool complete()
     {
         Request discarded;
         portENTER_CRITICAL(&_lock);
+        const bool waiting = _state == State::Claimed;
         if (_state == State::Abandoned)
         {
             discarded = std::move(_slot);
@@ -68,6 +73,7 @@ public:
         else if (_state == State::Claimed)
             _state = State::Ready;
         portEXIT_CRITICAL(&_lock);
+        return waiting;
     }
 
     // Poll until a bounded caller deadline, then call once with timedOut=true.
@@ -82,7 +88,10 @@ public:
             {
                 result = _state == State::Ready ? WaitResult::Ready : WaitResult::Canceled;
                 completed = std::move(_slot);
-                _state = State::Empty;
+                _state = result == WaitResult::Ready &&
+                    completed->result == ConfigurationUpdateResult::Success &&
+                    std::holds_alternative<SystemOperation>(completed->data)
+                    ? State::AwaitingResponse : State::Empty;
             }
             else if (timedOut && _state == State::Claimed)
             {
@@ -95,6 +104,26 @@ public:
         portEXIT_CRITICAL(&_lock);
         if (result == WaitResult::Ready)
             response = std::move(completed);
+        return result;
+    }
+
+    // Only a successful transport send authorizes the second owner phase.
+    void finishResponse(uint64_t id, bool sent)
+    {
+        portENTER_CRITICAL(&_lock);
+        if (_state == State::AwaitingResponse && id == _lastId)
+            _state = sent ? State::ResponseSent : State::ResponseFailed;
+        portEXIT_CRITICAL(&_lock);
+    }
+
+    Response takeResponse()
+    {
+        portENTER_CRITICAL(&_lock);
+        const auto result = _state == State::ResponseSent ? Response::Sent :
+            _state == State::ResponseFailed ? Response::Failed : Response::Pending;
+        if (result != Response::Pending)
+            _state = State::Empty;
+        portEXIT_CRITICAL(&_lock);
         return result;
     }
 
@@ -119,7 +148,7 @@ public:
     }
 
 private:
-    enum class State { Empty, Pending, Claimed, Ready, Abandoned };
+    enum class State { Empty, Pending, Claimed, Ready, Abandoned, AwaitingResponse, ResponseSent, ResponseFailed };
     portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
     Request _slot;
     uint64_t _lastId = 0;

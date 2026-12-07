@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "RestBasicAuth.h"
+#include "RestRuntimeCommand.h"
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <algorithm>
@@ -161,7 +162,7 @@ namespace
 
     bool whitespace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
-    bool strictJsonTokens(const char* cursor, const char* end)
+    bool strictJsonTokens(const char* cursor, const char* end, size_t& members)
     {
         // ArduinoJson accepts some JavaScript extensions. Restrict token
         // spelling here and leave structure and decoding to ArduinoJson.
@@ -236,6 +237,8 @@ namespace
                      ((c == '}' || c == ']') && previous == ',') ||
                      !c || !std::strchr("{}[],:", c))
                 return false;
+            if (c == ':')
+                ++members;
             previous = c;
         }
         return true;
@@ -346,7 +349,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     config.keep_alive_count = 2;
     config.recv_wait_timeout = 2;
     config.send_wait_timeout = 2;
-    config.max_uri_handlers = 7;
+    config.max_uri_handlers = 10;
     logHeap("before listener start");
     if (httpd_start(&_server, &config) == ESP_OK)
     {
@@ -376,6 +379,13 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
             {
                 uri.uri = PasswordPath;
                 uri.method = HTTP_POST;
+                result = httpd_register_uri_handler(_server, &uri);
+            }
+            for (const auto* path : RestRuntimeCommand::Paths)
+            {
+                if (result != ESP_OK)
+                    break;
+                uri.uri = path;
                 result = httpd_register_uri_handler(_server, &uri);
             }
         }
@@ -472,19 +482,20 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
             _retryAuthenticationAt = nowMs() + 1000;
         }
         httpd_resp_set_hdr(request, "WWW-Authenticate", "Basic realm=\"Matrix Clock\"");
-        error(request, "401 Unauthorized", "unauthorized", "Valid administrator credentials required");
+        rejectMutation(request, "401 Unauthorized", "unauthorized", "Valid administrator credentials required");
         result = ESP_FAIL;
     }
     else
     {
         _consecutiveFailures = 0;
         const auto route = RestReadModel::route(request->uri);
-        const bool passwordPath = std::strcmp(request->uri, PasswordPath) == 0;
-        if (route == Route::Unknown && !passwordPath)
+        const bool postPath = std::strcmp(request->uri, PasswordPath) == 0 ||
+            RestRuntimeCommand::route(request->uri) != RestRuntimeCommand::Route::None;
+        if (route == Route::Unknown && !postPath)
             result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
         else if (!registeredRoute)
         {
-            httpd_resp_set_hdr(request, "Allow", passwordPath ? "POST" : route == Route::Config ? "GET, PATCH" : "GET");
+            httpd_resp_set_hdr(request, "Allow", postPath ? "POST" : route == Route::Config ? "GET, PATCH" : "GET");
             result = error(request, "405 Method Not Allowed", "method_not_allowed", "Method is unavailable for this endpoint");
         }
         else if (request->method != HTTP_GET)
@@ -520,21 +531,23 @@ esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
 
 esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
 {
-    const bool password = request->method == HTTP_POST;
+    const bool patch = request->method == HTTP_PATCH;
+    const bool password = !patch && std::strcmp(request->uri, PasswordPath) == 0;
+    const auto runtime = RestRuntimeCommand::route(request->uri);
     if (!sameOrigin(request))
         return rejectMutation(request, "403 Forbidden", "forbidden", "Cross-origin mutation rejected");
     char type[40]{};
-    const auto* expectedType = password ? "application/json" : "application/merge-patch+json";
+    const auto* expectedType = patch ? "application/merge-patch+json" : "application/json";
     if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
         strcasecmp(type, expectedType) != 0)
         return rejectMutation(request, "415 Unsupported Media Type", "unsupported_media_type", "Unsupported Content-Type");
-    if (request->content_len > (password ? 256U : 4096U))
+    if (request->content_len > (patch ? 4096U : 256U))
         return rejectMutation(request, "413 Payload Too Large", "payload_too_large", "Request body exceeds limit");
     if (!request->content_len || !httpd_req_get_hdr_value_len(request, "Content-Length"))
         return rejectMutation(request, "400 Bad Request", "invalid_request", "Request body and Content-Length required");
 
     ConfigurationRevision revision;
-    if (!password)
+    if (patch)
     {
         char tag[46]{};
         if (!httpd_req_get_hdr_value_len(request, "If-Match"))
@@ -554,7 +567,8 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
             return error(request, "400 Bad Request", "invalid_request", "Request body incomplete");
 
         RequestReader reader{body.bytes.get(), body.bytes.get() + body.size};
-        if (!strictJsonTokens(reader.cursor, reader.end))
+        size_t members = 0;
+        if (!strictJsonTokens(reader.cursor, reader.end, members))
             return error(request, "400 Bad Request", "invalid_request", "Malformed JSON");
         JsonDocument document;
         const auto parsed = deserializeJson(document, reader, DeserializationOption::NestingLimit(12));
@@ -586,10 +600,21 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
             if (!valid)
                 return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid password request");
         }
-        else
+        else if (patch)
         {
             command->expected = revision;
             command->data.emplace<JsonDocument>(std::move(document));
+        }
+        else
+        {
+            using Command = RestRuntimeCommand::Route;
+            if (members != 1 || !RestRuntimeCommand::valid(runtime, document.as<JsonObjectConst>()))
+                return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid runtime command");
+            if (runtime == Command::Navigation)
+                command->data.emplace<DisplayNavigation>();
+            else
+                command->data.emplace<SystemOperation>(runtime == Command::Restart ?
+                    SystemOperation::Restart : SystemOperation::FactoryReset);
         }
     }
     return exchange(request, std::move(command), password);
@@ -601,9 +626,16 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
     if (auto* change = std::get_if<AdministratorPasswordChange>(&exchange->data))
         change->submittedUs = esp_timer_get_time();
-    const auto id = configurationMailbox.submit(exchange);
+    const bool system = std::holds_alternative<SystemOperation>(exchange->data);
+    const bool navigation = std::holds_alternative<DisplayNavigation>(exchange->data);
+    bool suspended = false;
+    const auto id = configurationMailbox.submit(exchange, &suspended);
     if (!id)
+    {
+        if (suspended)
+            return error(request, "409 Conflict", "operation_conflict", "System command in progress");
         return error(request, "503 Service Unavailable", "busy", "Configuration owner is busy");
+    }
 
     using Wait = ConfigurationMailbox::WaitResult;
     const auto started = nowMs();
@@ -622,12 +654,17 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
     if (result != Wait::Ready)
         return error(request, "503 Service Unavailable", "unavailable", "Owner response unavailable");
     using Update = ConfigurationUpdateResult;
+    if (exchange->result == Update::OperationConflict ||
+        (exchange->result == Update::ResetPending && (system || navigation)))
+        return error(request, "409 Conflict", "operation_conflict", "Runtime command unavailable in the current state");
     if (exchange->result == Update::RevisionConflict)
         return error(request, "412 Precondition Failed", "revision_mismatch", "Configuration revision changed");
     if (exchange->result == Update::ValidationFailed)
         return error(request, "422 Unprocessable Entity", "validation_failed", "Configuration patch rejected");
     if (exchange->result == Update::PersistenceFailed && password)
         return error(request, "500 Internal Server Error", "persistence_failed", "Password could not be saved");
+    if (exchange->result == Update::PersistenceFailed && system)
+        return error(request, "500 Internal Server Error", "persistence_failed", "System command could not be prepared");
     if (exchange->result != Update::Success)
         return error(request, "503 Service Unavailable", "unavailable", "Owner operation unavailable");
     if (password)
@@ -636,6 +673,25 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         httpd_resp_set_hdr(request, "Cache-Control", "no-store");
         httpd_resp_set_hdr(request, "Connection", "close");
         return httpd_resp_send(request, nullptr, 0);
+    }
+    if (system)
+    {
+        char body[80];
+        const auto size = std::snprintf(body, sizeof(body), "{\"operationId\":%llu,\"status\":\"accepted\"}",
+            static_cast<unsigned long long>(id));
+        httpd_resp_set_status(request, "202 Accepted");
+        const auto sent = send(request, body, static_cast<size_t>(size));
+        configurationMailbox.finishResponse(id, sent == ESP_OK);
+        return sent;
+    }
+    if (navigation)
+    {
+        JsonDocument document;
+        RestReadModel::display(document.to<JsonObject>(), std::get<DisplayNavigation>(exchange->data));
+        Body body(512);
+        if (document.overflowed() || serializeJson(document, body) != measureJson(document))
+            return error(request, "500 Internal Server Error", "serialization_failed", "Display JSON unavailable");
+        return body.reply(request);
     }
 
     return respondSnapshot(request, std::move(exchange));
@@ -677,7 +733,7 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
     switch (route)
     {
         case Route::System:
-            RestReadModel::system(root, _deviceName, "step-33.4.2-" __DATE__ " " __TIME__, nowMs(), _address.load());
+            RestReadModel::system(root, _deviceName, "step-33.4.3-" __DATE__ " " __TIME__, nowMs(), _address.load());
             break;
         case Route::Display:
         case Route::Sensors:

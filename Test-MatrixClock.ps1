@@ -1,11 +1,12 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Matrix Clock Step 33.4.2 acceptance for corrected Wokwi HTTP development firmware.
+Matrix Clock acceptance for Wokwi Basic with the development REST listener.
 .DESCRIPTION
-Use disposable settings. F and All include a manual factory reset.
-A, C, D and F change state. Stop on the first failure. Reconcile uncertain
-mutations through GET or authentication before rerunning. Use a localhost forward.
+Use disposable settings. All runs A through F, including a manual factory reset.
+Run G, H and I separately. I requires confirmation before a REST factory reset.
+Stop on the first failure. Reconcile uncertain
+mutations through GET or authentication before rerunning. Use the checked-in localhost forward.
 .EXAMPLE
 .\Test-MatrixClock.ps1 -Group B
 .EXAMPLE
@@ -14,7 +15,7 @@ $new = [pscredential]::new('admin', (Read-Host 'Disposable password' -AsSecureSt
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('A','B','C','D','E','F','All')][string]$Group,
+    [Parameter(Mandatory)][ValidateSet('A','B','C','D','E','F','G','H','I','All')][string]$Group,
     [uri]$Api = 'http://localhost:8180/api/v1',
     [pscredential]$Credential,
     [pscredential]$NewCredential,
@@ -455,6 +456,75 @@ function Run-F {
         $reset.Json.display.views.time.blinkColon -eq $true -and $reset.Restart -ceq 'false') 'Factory defaults or new boot ETag missing'
     Mark 'Custom password rejected; admin:admin, Celsius and default colon blinking restored'
 }
+function Accepted($Response) {
+    Check ($Response.Json.status -ceq 'accepted' -and
+        $Response.Json.operationId -is [ValueType] -and $Response.Json.operationId -gt 0) 'Invalid operation acceptance'
+}
+function Run-G {
+    $script:case = 'G1'
+    $before = Saved (Config)
+    $body = '{"action":"next"}'
+    [void](Call display/navigation 401 -Method POST -Type application/json -Body $body -NoAuth -Code unauthorized)
+    [void](Call display/navigation 422 -Method POST -Type application/json -Body '{"action":"previous"}' -Code validation_failed)
+    Same $before (Config)
+    Mark 'Unauthenticated and unsupported navigation rejected'
+    Physical 'Leave settings, dismiss any overlay and ensure the awake display has at least two eligible views.'
+    $script:case = 'G2'
+    $display = (Call display 200).Json
+    $next = (Call display/navigation 200 -Method POST -Type application/json -Body $body).Json
+    Check ($next.mode -ceq 'manual' -and $next.viewId -and !$next.brightnessOverlay) 'Expected an unblocked manual view'
+    Write-Host "  Display snapshot was $($display.viewId), navigation selected $($next.viewId)"
+    Same $before (Config)
+    Physical 'Verify the display responded as it does for physical next-view navigation.'
+    Mark 'Navigation returned the resulting display state and preserved configuration'
+    $script:case = 'G3'
+    Physical 'Open the physical settings menu and leave it open.'
+    [void](Call display/navigation 409 -Method POST -Type application/json -Body $body -Code operation_conflict)
+    Same $before (Config)
+    Physical 'Exit the settings menu.'
+    Mark 'Settings modal blocked REST navigation'
+}
+function Run-H {
+    $script:case = 'H1'
+    $before = Saved (Config)
+    $body = '{"confirm":"restart"}'
+    [void](Call system/restart 401 -Method POST -Type application/json -Body $body -NoAuth -Code unauthorized)
+    [void](Call system/restart 422 -Method POST -Type application/json -Body '{}' -Code validation_failed)
+    Same $before (Config)
+    Mark 'Unauthenticated and unconfirmed restart rejected'
+    $script:case = 'H2'
+    $original = $before.Json.display.views.time.blinkColon
+    $change = ConvertTo-Json -Depth 6 -Compress @{display=@{views=@{time=@{blinkColon=(!$original)}}}}
+    $pending = Patch $change $before
+    Check ($pending.Save -ceq 'pending') 'Expected a deferred save before REST restart'
+    Accepted (Call system/restart 202 -Method POST -Type application/json -Body $body)
+    $restarted = Rebooted $pending 'Wait for the REST-requested reboot to finish and the listener to start.'
+    $restore = ConvertTo-Json -Depth 6 -Compress @{display=@{views=@{time=@{blinkColon=$original}}}}
+    $restored = Saved (Patch $restore $restarted)
+    Check ($restored.Raw -ceq $before.Raw) 'Expected original configuration after restoration'
+    Mark 'HTTP 202 received, pending setting and credentials survived restart, setting restored'
+}
+function Run-I {
+    $script:case = 'I1'
+    $before = Saved (Config)
+    $body = '{"confirm":"factory-reset"}'
+    [void](Call system/factory-reset 401 -Method POST -Type application/json -Body $body -NoAuth -Code unauthorized)
+    [void](Call system/factory-reset 422 -Method POST -Type application/json -Body '{}' -Code validation_failed)
+    [void](Call system/factory-reset 422 -Method POST -Type application/json -Body '{"confirm":true}' -Code validation_failed)
+    [void](Call system/factory-reset 422 -Method POST -Type application/json -Body '{"confirm":"no","confirm":"factory-reset"}' -Code validation_failed)
+    Same $before (Config)
+    Mark 'Unauthenticated and invalid factory reset requests rejected'
+    $script:case = 'I2'
+    Physical 'Confirm this is a disposable target. If you type YES, REST Factory Reset will erase settings and stored Wi-Fi and administrator credentials.'
+    Accepted (Call system/factory-reset 202 -Method POST -Type application/json -Body $body)
+    Physical 'Wait for the REST-requested factory reset and reboot to finish and the listener to start.'
+    [void](Call config 401 -Code unauthorized)
+    $script:password = 'admin'
+    $reset = Config
+    Check ($reset.Boot -cne $before.Boot -and $reset.Save -ceq 'saved' -and $reset.Restart -ceq 'false' -and
+        $reset.Json.display.temperatureUnit -ceq 'celsius' -and $reset.Json.display.views.time.blinkColon -eq $true) 'Expected saved Wokwi factory defaults and a new boot'
+    Mark 'HTTP 202 received and reset restored Wokwi defaults and default authentication'
+}
 $exitStatus = 0
 $tempBody = $null
 try {
@@ -476,6 +546,7 @@ try {
             $replacement -cne $script:password) 'Supply a different disposable password of 1-64 printable ASCII characters'
     }
     if ($Group -eq 'F') { Check ($script:password -cne 'admin') 'Standalone F requires -Credential with the active custom password' }
+    if ($Group -eq 'I') { Check ($script:password -cne 'admin') 'Group I requires -Credential with the active custom password' }
     if ($SerialLogPath) { Check (Test-Path -LiteralPath $SerialLogPath -PathType Leaf) 'Serial log file does not exist' }
     $selection = if ($Group -eq 'All') { @('A','B','C','D','E','F') } else { @($Group) }
     foreach ($letter in $selection) {
@@ -494,6 +565,9 @@ try {
             }
             E { Run-E }
             F { Run-F }
+            G { Run-G }
+            H { Run-H }
+            I { Run-I }
         }
     }
 } catch {

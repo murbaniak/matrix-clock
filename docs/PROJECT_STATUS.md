@@ -1633,3 +1633,140 @@ with `pio run -e esp32dev_wokwi -j 10`. It used 68,884 B static RAM and
 the repository's schema 16 Wokwi defaults byte for byte. The temporary port
 forward and build override were cleared. A compile-gate check confirmed that
 production excludes the REST listener even with the opt-in flag defined.
+
+## Step 33.4.3 REST runtime commands
+
+Implementation is based on `main` at `ab7497fa632004352eec4ffe2d10dc5ae33bbb25`.
+The opt-in Wokwi HTTP image adds authenticated navigation, restart and
+factory-reset POSTs. Navigation uses the display task's existing manual
+selection and returns its resulting snapshot, with no new configuration
+revision. An active modal, brightness overlay, presence blanking or absence
+of a different eligible view returns 409.
+
+System requests reserve the existing physical settings operation gate and
+reuse the single REST mailbox. The Arduino owner flushes pending changes
+for restart or persists existing journal intent for reset. HTTP then
+sends 202. Only a successful send result authorizes the running owner
+to reboot or erase settings and credentials. Pending reset intent remains
+recoverable on a later boot if the send failed. The existing restart and
+reset work stays on the Arduino owner. No new task, queue or lock was added.
+
+Focused host tests exercised the runtime JSON parser and token validation,
+display sequence selection, mailbox and settings-gate conflicts, send
+acknowledgement and abandonment, and the configuration manager's restart
+flush and reset preparation and completion. They used NVS, LittleFS,
+FreeRTOS and transport substitutes where applicable. Existing Basic
+authentication parser checks passed with a Windows Base64 substitute.
+PowerShell syntax and mocked G–I request flow passed. These checks do
+not execute the native HTTP task, reset the simulator or prove client
+receipt of 202. See the [manual acceptance procedure](DEVELOPMENT.md#manual-wokwi-runtime-command-checks).
+
+| Build | Static RAM | Application flash | Flash change from Step 33.4.2 |
+| --- | ---: | ---: | ---: |
+| Production Basic | 70,188 B | 1,258,982 B | +112 B |
+| Wokwi Basic | 68,884 B | 1,240,514 B | +108 B |
+| Wokwi Extended, compile only | 56,376 B | 965,298 B | +2,280 B |
+| Opt-in Wokwi HTTP | 69,364 B | 1,302,302 B | +2,752 B |
+
+All four builds passed with `pio run -e esp32dev -j 10` or
+`pio run -e esp32dev_wokwi -j 10` and the documented profile flags.
+Static RAM is unchanged. Runtime commands use the existing request
+allocation, three additional native route registrations, and a
+256-byte request body cap. The system response uses an 80-byte stack
+buffer. Navigation uses the existing display JSON encoder and caps its
+encoded response buffer at 512 bytes. Runtime stack headroom and peak
+heap remain unmeasured.
+
+The final ordinary Wokwi Basic build excludes the REST listener. Its
+131,072-byte LittleFS image contains the unchanged schema 16 defaults
+byte for byte. A compile-gate check confirmed production excludes REST
+even with the HTTP opt-in flag defined. `git diff --check` passed.
+No diagnostic suite or simulator session ran during build validation.
+
+### Step 33.4.3 final acceptance
+
+Step 33.4.3 is complete for Wokwi REST development. All seven
+planned groups passed with no unresolved functional failures.
+
+| Group | Result |
+| --- | --- |
+| A | Passed configuration and persistence |
+| B | Passed request validation and rejection |
+| C | Passed configuration mutations and concurrency |
+| D | Passed authentication and password management |
+| G | 3/3 passed display navigation |
+| H | 2/2 passed remote restart |
+| I | 2/2 passed remote factory reset |
+
+Navigation returned HTTP 200 in 209 ms, selected the correct next view
+and preserved configuration and ETag. The settings modal blocked
+navigation with HTTP 409 in 207 ms. Restart returned a complete 37-byte
+HTTP 202 in 3,401 ms with curl exit 0. Pending configuration and custom
+credentials survived restart. Factory reset returned a complete 37-byte
+HTTP 202 in 402 ms with curl exit 0 and restored configuration and
+authentication defaults. Invalid and unauthenticated requests were
+rejected without configuration changes.
+
+The PowerShell results support D and G–I acceptance. The supplied serial
+log covers the final A–C regression only and records these observations.
+
+| Measure | Observed |
+| --- | ---: |
+| Lowest REST/application heap watermark | 8,652 B |
+| Normal owner PATCH free heap | 95,372–99,428 B |
+| Largest free block during later mutations | 90,100–94,196 B |
+| Minimum HTTP task stack headroom | 2,712 B |
+| Minimum owner stack headroom during PATCH | 2,956 B |
+| Minimum display task stack headroom | 1,244 B |
+| Weather task stack headroom after retrieval | 2,844 B |
+| REST listener net heap consumption across three boots | 12,960 B, 12,972 B, 12,964 B |
+| LittleFS usage after configuration changes | 24,576 of 131,072 B |
+| Display frame rate | 29.6–30.0 FPS |
+| POST duration in the A–C log | 3,489–3,490 ms |
+
+The A–C log showed no allocation failures, save failures, watchdog
+events or unexpected restarts. Its 8,652 B watermark is lower than the
+22,328 B observed during Step 33.4.2 acceptance. Location resolution,
+persistence, weather retrieval and REST requests overlapped in the
+current log, so the two readings do not provide a controlled comparison
+or establish a memory leak. Measure peak concurrent memory use during
+Step 33.5 before adding the embedded web interface. Physical ESP32
+resources, timing, interrupted-operation recovery and long-term stability
+remain deferred to Step 32.
+
+Closure on `main` at `ab7497f` included a focused diff review. The prior
+four builds and automated validation results remain evidence for the
+accepted implementation.
+
+#### Permanent Wokwi development settings
+
+Wokwi now defines the REST development flag in `platformio.ini` for all
+diagnostic levels and retains the localhost forward from port 8180 to
+port 80 in `wokwi.toml`. The flag no longer depends on a temporary build
+override. The compile-time gate enables Wokwi REST independently of the
+diagnostic level. The Wokwi linker retains the listener in all profiles.
+Extended and Full still skip application and Wi-Fi startup while running
+diagnostics. Production excludes REST.
+
+The standard development matrix is Production Basic, Wokwi Basic with
+REST enabled, and Wokwi Extended compiled without execution. Restore Wokwi
+Basic by clearing only the temporary diagnostic override.
+
+| Final build | Static RAM | Application flash | REST listener linked |
+| --- | ---: | ---: | --- |
+| Production Basic | 70,188 B | 1,258,982 B | No |
+| Wokwi Extended, compile only | 56,848 B | 1,015,982 B | Yes |
+| Wokwi Basic | 69,364 B | 1,302,302 B | Yes |
+
+Final verification used `main` at `ab7497f` with the Step 33.4.3 changes.
+Production Basic used `pio run -e esp32dev -j 10`. Wokwi Extended and
+Basic used `pio run -e esp32dev_wokwi -j 10`, with the diagnostic
+override cleared for the final Basic build. Verified listener symbols
+and route strings in both Wokwi images and their absence in Production.
+Checked the effective Full flags and compile-time gate without building
+or running Full. Extended was not executed.
+
+The restored Wokwi Basic image has the matching 131,072 B LittleFS image
+with unchanged schema 16 defaults. The localhost forward remains
+checked in and temporary build overrides are clear. Manual acceptance
+was not repeated. `git diff --check` passed.

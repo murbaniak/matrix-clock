@@ -391,19 +391,23 @@ bool DisplayEngine::configureManualViewTimeout(uint32_t timeoutMs)
     return true;
 }
 
-void DisplayEngine::advanceToNextView()
+bool DisplayEngine::advanceToNextView(bool requireUnobstructed)
 {
-    if (!isDisplayTaskContext() || isModalViewActive() || _presenceBlanked)
-        return;
+    if (!isDisplayTaskContext() || isModalViewActive() || _presenceBlanked ||
+        (requireUnobstructed && _overlay.active()))
+        return false;
 
     dismissOverlay();
     size_t nextIndex = 0;
     if (_displaySequence.findNextAvailableEntry(
-            _activeSequenceIndex + 1, SequenceSelection::Manual, nextIndex))
+            _activeSequenceIndex + 1, SequenceSelection::Manual, nextIndex,
+            requireUnobstructed ? getActiveView() : nullptr))
     {
         _mode = DisplayMode::Manual;
         selectSequenceEntry(nextIndex, monotonicMs());
+        return true;
     }
+    return false;
 }
 
 void DisplayEngine::setViewAvailability(const ViewModes& modes, uint8_t appendedViews)
@@ -896,7 +900,11 @@ void DisplayEngine::run()
         }
 
 #if MATRIX_CLOCK_READ_ONLY_HTTP
-        if (restDevelopmentServer.needsRuntime())
+        auto* navigation = configurationMailbox.claim(true);
+        if (navigation)
+            navigation->result = advanceToNextView(true) ? ConfigurationUpdateResult::Success :
+                ConfigurationUpdateResult::OperationConflict;
+        if (navigation || restDevelopmentServer.needsRuntime())
         {
             RestReadModel::Runtime runtime;
             if (!isModalViewActive() && !_overlay.active())
@@ -918,6 +926,11 @@ void DisplayEngine::run()
             _eventDispatcher.getRetainedEvent(AppEvents::PresenceChanged, runtime.radar);
             _eventDispatcher.getRetainedEvent(AppEvents::WeatherChanged, runtime.weather);
             restDevelopmentServer.publishRuntime(runtime);
+            if (navigation)
+            {
+                std::get<DisplayNavigation>(navigation->data) = runtime;
+                configurationMailbox.complete();
+            }
 
             static uint64_t lastStackSample = 0;
             if (nowMs - lastStackSample >= 1000)

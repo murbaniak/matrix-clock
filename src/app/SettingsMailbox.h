@@ -40,6 +40,16 @@ public:
         portEXIT_CRITICAL(&_lock);
     }
 
+    bool reserveSystemOperation()
+    {
+        portENTER_CRITICAL(&_lock);
+        const bool available = !_occupied && !_systemBusy;
+        if (available)
+            _systemBusy = true;
+        portEXIT_CRITICAL(&_lock);
+        return available;
+    }
+
 private:
     portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
     SettingsRequest _request;

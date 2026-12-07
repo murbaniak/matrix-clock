@@ -48,7 +48,7 @@ const DisplaySequenceEntry* DisplaySequence::getEntry(
 bool DisplaySequence::findNextAvailableEntry(
     size_t startIndex,
     SequenceSelection selection,
-    size_t& resultIndex
+    size_t& resultIndex, const View* excluded
 ) const
 {
     // Fallback indices stay stable when an actual entry is appended.
@@ -58,7 +58,7 @@ bool DisplaySequence::findNextAvailableEntry(
     for (size_t i = 0; i < count; ++i, index = (index + 1) % count)
     {
         const auto* entry = getEntry(index);
-        if (!entry || !entry->view || entry->view->mode() == ViewMode::Off ||
+        if (!entry || !entry->view || entry->view == excluded || entry->view->mode() == ViewMode::Off ||
             (index >= MaxEntries && entry->view->mode() != ViewMode::Manual))
             continue;
         if (selection == SequenceSelection::Manual ||

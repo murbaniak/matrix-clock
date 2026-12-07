@@ -99,7 +99,8 @@ public:
 
     ConfigurationUpdateResult flushForRestart(uint64_t nowMs, const ViewRegistry& registry,
                                              const BrightnessChange& brightness);
-    ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation);
+    ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation,
+                                           bool prepareOnly = false);
     LocationResolutionRequest locationResolutionRequest() const;
     const BrightnessConfig& brightnessConfig() const { return _config.display.brightness; }
     AmbientLightConfig ambientLightConfig() const { return _config.sensors.ambientLight; }

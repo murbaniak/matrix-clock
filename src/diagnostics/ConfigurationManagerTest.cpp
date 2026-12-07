@@ -444,6 +444,13 @@ namespace
               "Temperature menu changes preserve deferred persistence and hidden acquisition settings");
 
 
+        check(statistics, manager->factoryReset(registry, fixture.validation, true) == UpdateResult::Success &&
+                          credentials.resetMarker() == ResetMarker::Pending && manager->resetLocked() &&
+                          storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
+                              ConfigurationStorageResult::Success &&
+                          fixture.snapshot.display.temperatureUnit == TemperatureUnit::Fahrenheit,
+              "Preparing a reset journals intent without replacing the stored configuration");
+
         if (!LittleFS.mkdir(ConfigurationStorage::TestTemporaryPath))
         {
             check(statistics, false, "Block isolated reset staging");

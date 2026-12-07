@@ -970,7 +970,7 @@ ConfigurationUpdateResult ConfigurationManager::flushForRestart(
 }
 
 ConfigurationUpdateResult ConfigurationManager::factoryReset(
-    const ViewRegistry& registry, ValidationResult& validation)
+    const ViewRegistry& registry, ValidationResult& validation, bool prepareOnly)
 {
     using Result = ConfigurationUpdateResult;
     if (!_credentialStorage)
@@ -1014,6 +1014,11 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
 
     portENTER_CRITICAL(&_snapshotLock);
     _resetLocked = true;
+    portEXIT_CRITICAL(&_snapshotLock);
+    if (prepareOnly)
+        return Result::Success;
+
+    portENTER_CRITICAL(&_snapshotLock);
     ++_locationGeneration;
     _pendingSequenceAppends = 0;
     _settingsSave.clear();

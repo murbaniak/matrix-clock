@@ -49,7 +49,7 @@ namespace RestReadModel
             wifi["ipv4"] = nullptr;
     }
 
-    void display(JsonObject root, const Runtime& runtime)
+    void display(JsonObject root, const DisplayNavigation& runtime)
     {
         static constexpr const char* Modes[] = {"sequence", "manual", "modal"};
         static constexpr const char* Presence[] = {"active", "dimmed", "off"};

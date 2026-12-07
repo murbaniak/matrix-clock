@@ -32,7 +32,8 @@ public:
         size_t index) const;
 
     bool findNextAvailableEntry(
-        size_t startIndex, SequenceSelection selection, size_t& resultIndex
+        size_t startIndex, SequenceSelection selection, size_t& resultIndex,
+        const View* excluded = nullptr
     ) const;
 
     size_t count() const;

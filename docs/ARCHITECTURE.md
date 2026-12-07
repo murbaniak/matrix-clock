@@ -408,8 +408,10 @@ and startup service changes.
 
 ## Step 33.3 read-only HTTP development access
 
-The native HTTP task is compiled only in an explicitly opted-in Wokwi Basic
-build. The Wi-Fi service owns listener start and stop based on connectivity
+The shared Wokwi environment builds the native HTTP listener at every
+diagnostic level. A Wokwi linker flag retains the listener when diagnostic
+startup skips application networking. Production excludes it at compile
+time. The Wi-Fi service owns listener start and stop based on connectivity
 and application permission. It can stop the listener without blocking the
 Arduino configuration owner. Stop signals the handler to abandon or cancel
 its bounded snapshot wait. The listener is withdrawn for restart or reset.
@@ -467,3 +469,22 @@ accepted revision while a deferred save is in progress. Save completion
 publishes its new persistence state with the accepted revision. GET
 reuses a request-local snapshot, which is released before sending the
 encoded response. Mutations continue through the owner mailbox.
+
+### Step 33.4.3 runtime command ownership
+
+Navigation shares the existing single REST request slot with mutations.
+Only the display task can claim navigation. It uses the same manual
+view selection as physical input, rejects modal, overlay or blanked
+states, and returns its own resulting display snapshot. It does not
+renew presence or mutate configuration.
+
+The Arduino owner reserves the settings system-operation gate before
+preparing a REST restart or reset and suspends other REST submissions.
+Restart preparation flushes pending settings and brightness. Reset
+preparation validates defaults and persists the existing recovery
+marker while leaving configuration and credentials intact.
+The mailbox retains ownership until the HTTP task reports whether the
+202 send succeeded. The Arduino owner restarts or completes the reset
+only after a successful send. A failed send leaves a persisted reset
+intent recoverable on a subsequent boot. The mailbox and physical
+settings gate share admission without a new task, queue or lock.

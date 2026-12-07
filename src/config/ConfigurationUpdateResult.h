@@ -11,5 +11,6 @@ enum class ConfigurationUpdateResult : uint8_t
     RevisionExhausted,
     PersistenceFailed,
     InvalidCredentials,
-    ResetPending
+    ResetPending,
+    ResourceUnavailable
 };

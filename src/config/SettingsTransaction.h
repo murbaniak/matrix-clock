@@ -70,4 +70,5 @@ struct SettingsResult
     EditableSettings values;
     uint8_t appendedView = NormalViewCount;
     uint8_t appendedViews = 0;
+    uint8_t manualBrightnessPercent = 0; // Nonzero only for a REST brightness change.
 };

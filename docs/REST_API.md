@@ -73,7 +73,7 @@ The Wi-Fi reconnect lifecycle is deferred to Step 32.
 
 | Existing owner or path | Reuse and minimum extension |
 | --- | --- |
-| Arduino loop and ConfigurationManager | Keep configuration, revision, persistence and restart/reset on this owner. Copy config plus revision together in one owner turn. The current snapshot getter is an unsynchronised copy and is only safe on the owner. |
+| Arduino loop and ConfigurationManager | Keep configuration, revision, persistence and restart/reset on this owner. Copy config plus revision together in one owner turn. The startup getter is owner-only. GET copies the accepted snapshot under a short publication lock. |
 | ConfigurationSerializer and ConfigurationValidator | Use canonical schema 16 parsing, serialization and complete candidate validation. Refactor the existing candidate/commit path only as needed for deferred whole-candidate changes. Whole-config replacement currently saves immediately. |
 | SettingsMailbox and physical settings | Preserve targeted original-value conflict checks, deferred saving and authoritative results. Add one bounded REST request/result slot with an operation ID and an ownership handoff. Keep the menu mailbox and its existing behavior. |
 | DisplayEngine and EventDispatcher | Keep navigation, display state and retained measurement reads on the display task. Use a bounded request/reply handoff for navigation and a small copied runtime snapshot for reads. Reuse the existing policy and settings handoffs for changed live values. |
@@ -93,8 +93,8 @@ operation-status endpoint is required.
 ## Approved production endpoints
 
 The OpenAPI document describes the approved authenticated contract. Its
-Step 33.3 development profile lists the five implemented GET operations.
-PATCH and POST remain planned. The production listener stays disabled during REST development.
+Wokwi development profile enumerates the currently implemented operations.
+Configuration PATCH and password POST are implemented in Step 33.4.2. Other POST operations remain planned. The production listener stays disabled during REST development.
 
 All routes require HTTP Basic authentication as `admin` and return JSON. The
 initial transport is HTTP on the trusted intranet.
@@ -105,6 +105,7 @@ All API responses use `Cache-Control: no-store`. [OpenAPI 3.1 contract](openapi.
 | GET `/api/v1/system` | 200. Device name, firmware build identifier, hardware profile, uptime in ms, Wi-Fi connected flag and IPv4 address or null. |
 | GET `/api/v1/config` | 200. Complete non-secret schema 16 JSON, strong ETag and configuration status headers. |
 | PATCH `/api/v1/config` | 200. Full resulting non-secret configuration and headers, including for a no-op. |
+| POST `/api/v1/system/password` | 204 after the new administrator verifier is persisted and selected. |
 | GET `/api/v1/display` | 200. Active normal view ID or null, mode, brightness mode, effective output brightness (0?255), presence restriction and brightness overlay flag. |
 | GET `/api/v1/sensors` | 200. Indoor Celsius, weather Celsius, lux and presence flags with effective status and monotonic sample age. |
 | GET `/api/v1/diagnostics` | 200. Free/minimum internal heap, largest free block, LittleFS usage and available task stack headroom. Unavailable metrics are null. No raw logs or credentials. |
@@ -156,7 +157,7 @@ A no-op preserves revision and pending save timing. [RFC 7396](https://www.rfc-e
 Initial writable paths:
 
 - **Live:** settings transaction fields through their existing schema paths,
-  including brightness mode, manual view timeout, clock format and colon,
+  including brightness mode and manual percentage, manual view timeout, clock format and colon,
   view modes, global temperature unit, presence enablement and inactivity
   settings, ambient light enablement and temperature enablement. Reuse the
   existing missing-sequence-entry rule when changing a view to AUTO.
@@ -164,6 +165,8 @@ Initial writable paths:
   and `services.weather`, which startup currently applies to their owners.
   Credentials remain outside the API. Retain startup-active values of these
   groups until a controlled restart loads the saved configuration.
+- **After restart:** scrolling view text and foreground color. These share
+  deferred persistence and restart metadata with startup-only services.
 - Other leaves are readable in v1. The full GET representation remains
   schema 16. A patch combining live and restart-required fields is accepted
   atomically, with application timing defined per group.
@@ -205,9 +208,8 @@ native server may reject malformed wire traffic before the API handler runs.
 Use HTTP Basic with one fixed username, `admin`, on every REST endpoint.
 Store a salted password verifier in NVS, separate from application configuration.
 Reuse `CredentialStorage` where practical, with a dedicated administrator
-record containing the salt, verifier and its version/work factor. Use a
-platform password KDF such as PBKDF2-HMAC-SHA-256 and constant-time verification.
-Confirm KDF availability and calibrate its cost on-device. Bound header size,
+record containing the salt, verifier and its version. Use the platform
+cryptographic library and constant-time verifier comparison. Bound header size,
 password length and verification frequency. Use a small fixed failure budget
 and backoff. Keep Authorization and password material out of logs.
 
@@ -222,7 +224,9 @@ enhancement and is optional for the initial release.
 Use the same `admin:admin` default in both profiles when no custom record
 exists. Malformed or unreadable selected records fail closed. The publicly
 known default should be changed when password management becomes available.
-Step 33.4.2 plans the password-change API and custom-password acceptance.
+Step 33.4.2 implements the password-change API. Manual Wokwi acceptance
+passed password rotation, credential isolation, restart persistence and
+factory reset. Detailed internal timing is deferred to Step 32.
 Step 34 provides the password change interface. Step 35 covers Wi-Fi
 provisioning. Factory reset restores the administrator default by clearing
 the custom record through its recoverable flow. Keep CORS disabled.
@@ -239,7 +243,7 @@ Runtime handoff status reflects publication to the component owners. The owner
 reports persistence separately, including failures with retry pending.
 HTTP projection and merge-patch validation, handler waits and read-only display
 and sensor snapshots belong to the later endpoint increments.
-Before production exposure, confirm the KDF and its resource cost, enforce
+Before production exposure, measure verification's resource cost, enforce
 authentication on every route, and verify administrator credential clearing
 across interrupted factory reset. Measure HTTP overhead before raising the
 connection limits. This design increment changes only documentation.
@@ -256,10 +260,11 @@ consecutive failures a one-second global cooldown returns 429 with
 The header is bounded to 102 bytes and decoded passwords to 64 bytes.
 Password and token scratch buffers are wiped after use.
 
-An absent custom record selects the publicly known `admin` password without
-running the KDF. Production and Wokwi use the same verifier and storage code.
-Custom version 1 records contain a version byte, 16-byte random salt and
-32-byte PBKDF2-HMAC-SHA256 verifier with 100,000 iterations. The owner stages
+An absent custom record selects the publicly known `admin` password.
+Production and Wokwi use the same verifier and storage code.
+Custom version 2 records contain a version byte, 16-byte random salt and
+32-byte SHA-256 verifier derived from the salt followed by the password.
+Version 1 and other unsupported versions fail closed. The owner stages
 and reads back the inactive NVS slot before persisting its selection. Factory
 reset clears both slots and the selector. Manual Wokwi acceptance passed all 12 default-credential test groups.
 The Wokwi opt-in controls listener
@@ -268,3 +273,70 @@ activation. Production activation remains outside this increment.
 HTTP Basic over unencrypted HTTP exposes credentials to interception and
 replay. Use only on a trusted local network. Never expose it directly to the
 internet. [Wokwi authentication and measurement procedure](DEVELOPMENT.md#manual-wokwi-authentication-checks)
+
+
+## Step 33.4.2 configuration and password mutations
+
+The authenticated development image adds PATCH `/api/v1/config` and POST
+`/api/v1/system/password`. GET routes keep their previous response contract.
+Mutation requests require Content-Length and, for browser clients supplying
+Origin, an HTTP origin matching Host. The server rejects misplaced media
+types (415), oversized bodies (413), and malformed or incomplete JSON (400).
+Body receipt has a five-second deadline. Nesting is capped at 12.
+
+PATCH accepts an object of up to 4,096 bytes with Content-Type
+`application/merge-patch+json` and one strong boot-scoped If-Match value.
+Missing If-Match is 428, malformed preconditions are 400 and a nonmatching
+revision is 412. The Arduino owner checks the revision, recursively merges
+writable objects and replaces arrays wholesale, and decodes the resulting
+canonical document through the schema 16 codec. Writable properties in this
+increment are required. A replacement NTP array accepts one to three
+entries. Missing optional server slots are represented as empty strings
+in the canonical three-slot schema 16 response. Null deletion, unsupported or protected fields,
+and schema or application validation failures produce 422. No-op patches
+preserve revision and save timing. Effective edits increment once and
+reuse runtime handoff and five-second trailing deferred persistence.
+Header values describe the returned snapshot. Runtime handoff does not
+confirm that consumers have applied the update.
+
+Password POST accepts an object with only `newPassword`, a 1?64 byte
+printable ASCII string (space through tilde), under a 256-byte request
+limit with Content-Type `application/json`. Spaces and punctuation are
+preserved. The owner persists a freshly salted SHA-256 verifier
+using the existing staged NVS selector. Success is 204 with an empty body
+and does not mutate schema 16, its revision or LittleFS. Password
+persistence failure returns 500. Factory reset restores the publicly known
+default. Runtime POST command routes remain planned.
+
+Mailbox contention and timeouts return 503. A deadline before claiming
+cancels the request, while a claimed timeout returns `outcome_unknown`
+with an operation ID. Owner wait budgets are two seconds for PATCH and
+five seconds for password change. Clients can reconcile PATCH via GET.
+For password changes with unknown outcome, allow the operation to finish
+and then check authentication before attempting another update.
+
+The HTTP stack increases from 6,144 to 8,192 bytes (+2,048 B per listener)
+because the previous read-only high-water mark left 760 B and the new
+handler nests bounded JSON parsing under the existing request and auth
+frames. Actual stack, minimum free heap, verification latency and watchdog
+margin need manual measurement. Production HTTP remains disabled.
+Fast salted hashing leaves copied NVS records inexpensive to guess offline.
+Plain HTTP Basic permits interception and replay. Change the public default,
+use a strong unique password and restrict deployment to a trusted local
+network. Never expose the device directly to the internet.
+
+
+Authenticated mutation header errors may discard a declared body up to
+6,144 bytes through a 128-byte scratch buffer for at most 500 ms before
+responding. This does not raise accepted body limits. Requests with
+`Expect`, larger bodies, and incomplete uploads can close with unread data,
+so complete delivery of a rejection in these cases is not guaranteed.
+
+
+GET /api/v1/config copies the accepted configuration, ETag revision and
+persistence/restart metadata without submitting a mailbox request.
+LittleFS save and verification occur outside the snapshot critical section.
+A GET during saving can still return pending. Subsequent GETs observe saved
+or failed once the owner publishes that state. Resource-unavailable responses
+remain possible if the request-local snapshot cannot be allocated or the
+listener is stopping. PATCH and password changes retain the mailbox deadline.

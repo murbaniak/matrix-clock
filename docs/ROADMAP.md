@@ -103,8 +103,8 @@ Future client work includes a mobile application and home automation integration
 | 33.2 | Configuration ownership, concurrency and shared application operations. Complete. All 15 manual Wokwi acceptance tests passed. |
 | 33.3 | HTTP server and read-only endpoints. Complete for opt-in Wokwi development. Ten manual groups passed, one deferred. |
 | 33.4 | Configuration updates, runtime commands and authentication |
-| 33.4.1 | HTTP Basic authentication for Wokwi opt-in reads. Complete. All 12 default-authentication Wokwi groups passed. Custom-password acceptance and KDF calibration carry forward. |
-| 33.4.2 | Planned password-change API and manual custom-password acceptance. |
+| 33.4.1 | HTTP Basic authentication for Wokwi opt-in reads. Complete. All 12 default-authentication Wokwi groups passed. Custom-password acceptance carries forward. |
+| 33.4.2 | Configuration PATCH and password-change API functionally complete for opt-in Wokwi. Manual acceptance recorded 38 passes, zero failures and one deferred measurement (E2). |
 | 33.5 | Integration testing, security review and milestone closure. Investigate intermittent TCP resets and reassess overlap, concurrency, stack and long-running stability. |
 
 Keep endpoints within controlled development testing until HTTP Basic
@@ -140,6 +140,8 @@ and runtime resource measurements. The full checklist remains open.
 - Record runtime free and minimum heap, largest contiguous free block and stack
   headroom per task. Revisit long-running stability and fragmentation. Re-measure
   HTTP task stack and heap once authentication and mutation endpoints exist.
+  Measure detailed custom-authentication and password derivation timing,
+  physical ESP32 performance, peak concurrent resource use and long-term stability.
   [Physical acceptance checklist](HARDWARE.md#step-32-network-storage-and-memory-acceptance)
 
 

@@ -33,7 +33,10 @@ void InputController::onEvent(const Event& event)
         SettingsResult result;
         if (event.getPayload(result))
         {
-            if (_brightnessMode != result.values.brightnessMode)
+            if (result.manualBrightnessPercent)
+                _manualPercent = result.manualBrightnessPercent;
+            if (_brightnessMode != result.values.brightnessMode ||
+                (result.manualBrightnessPercent && _brightnessMode == BrightnessMode::Manual))
             {
                 _brightnessMode = result.values.brightnessMode;
                 _displayEngine.applyBrightnessMode(_brightnessMode, _manualPercent);

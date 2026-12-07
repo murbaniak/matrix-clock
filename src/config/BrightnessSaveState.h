@@ -29,6 +29,15 @@ public:
         _pending.automaticCorrectionPercent = 0;
     }
 
+    void discardManual()
+    {
+        if (_pending.manualPercent)
+        {
+            ++_pending.generation;
+            _pending.manualPercent = 0;
+        }
+    }
+
     BrightnessChange ready(uint64_t nowMs) const
     {
         const uint64_t elapsed = nowMs - _waitSince;

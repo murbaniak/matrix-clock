@@ -1,3 +1,4 @@
+#include "ConfigurationSerializer.h"
 #include <Arduino.h>
 #include <cstring>
 #include <limits>
@@ -199,6 +200,8 @@ bool ConfigurationManager::begin(
 
     _savedSettings = EditableSettings::from(_config);
     _savedServices = _startupServices = _config.services;
+    _savedScrolling = _startupScrolling = ScrollingContent::from(_config);
+    _savedManualPercent = _config.display.brightness.manualPercent;
     _locationTimeoutMs = _config.services.weather.requestTimeoutMs;
     _saveFailed = !_hasPersistedConfig;
     _revision = 1;
@@ -291,17 +294,45 @@ bool ConfigurationManager::getSnapshot(
     return true;
 }
 
-bool ConfigurationManager::getOwnedSnapshot(ConfigurationSnapshot& snapshot) const
+ConfigurationManager::ScrollingContent ConfigurationManager::ScrollingContent::from(
+    const ApplicationConfig& config)
 {
-    if (_bootId == ConfigurationBootId{} || _resetLocked || !_initialized)
-        return false;
-    snapshot.config = _config;
-    snapshot.revision = {_bootId, _revision};
-    snapshot.persistence = _saveFailed ? ConfigurationPersistence::Failed :
-        _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
-    snapshot.runtime = _runtime;
-    snapshot.restartRequired = !sameServices(_config.services, _startupServices);
-    return true;
+    ScrollingContent result;
+    const auto& scrolling = config.display.views.scrolling;
+    std::strcpy(result.text, scrolling.text);
+    result.color = scrolling.appearance.foregroundColor;
+    return result;
+}
+
+bool ConfigurationManager::ScrollingContent::matches(const ApplicationConfig& config) const
+{
+    const auto& scrolling = config.display.views.scrolling;
+    return std::strcmp(text, scrolling.text) == 0 && color == scrolling.appearance.foregroundColor;
+}
+
+void ConfigurationManager::ScrollingContent::apply(ApplicationConfig& config) const
+{
+    auto& scrolling = config.display.views.scrolling;
+    std::strcpy(scrolling.text, text);
+    scrolling.appearance.foregroundColor = color;
+}
+
+bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const bool ready = _bootId != ConfigurationBootId{} && !_resetLocked && _initialized;
+    if (ready)
+    {
+        snapshot.config = _config;
+        snapshot.revision = {_bootId, _revision};
+        snapshot.persistence = _saveFailed ? ConfigurationPersistence::Failed :
+            _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
+        snapshot.runtime = _runtime;
+        snapshot.restartRequired = !sameServices(_config.services, _startupServices) ||
+            !_startupScrolling.matches(_config);
+    }
+    portEXIT_CRITICAL(&_snapshotLock);
+    return ready;
 }
 
 bool ConfigurationManager::getWiFiCredentials(
@@ -378,6 +409,11 @@ ConfigurationManager::replaceConfiguration(
     uint8_t pendingAppends = 0;
     const bool deferServices = _settingsSave.pending() && sameServices(candidate.services, _config.services) &&
                                !sameServices(_savedServices, candidate.services);
+    const bool deferScrolling = _settingsSave.pending() &&
+        ScrollingContent::from(_config).matches(candidate) && !_savedScrolling.matches(candidate);
+    const bool deferManual = _settingsSave.pending() &&
+        candidate.display.brightness.manualPercent == _config.display.brightness.manualPercent &&
+        _savedManualPercent != candidate.display.brightness.manualPercent;
     if (_settingsSave.pending())
     {
         const auto active = editableSettings();
@@ -431,7 +467,7 @@ ConfigurationManager::replaceConfiguration(
                 }
             }
         }
-        if (deferServices || deferAppends || !(persisted == EditableSettings::from(candidate)))
+        if (deferServices || deferScrolling || deferManual || deferAppends || !(persisted == EditableSettings::from(candidate)))
         {
             saveCandidate.reset(new (std::nothrow) ApplicationConfig(candidate));
             if (!saveCandidate)
@@ -439,6 +475,10 @@ ConfigurationManager::replaceConfiguration(
             persisted.apply(*saveCandidate);
             if (deferServices)
                 saveCandidate->services = _savedServices;
+            if (deferScrolling)
+                _savedScrolling.apply(*saveCandidate);
+            if (deferManual)
+                saveCandidate->display.brightness.manualPercent = _savedManualPercent;
             auto& sequence = saveCandidate->display.sequence;
             size_t write = 0;
             for (size_t read = 0; read < sequence.entryCount; ++read)
@@ -483,23 +523,28 @@ ConfigurationManager::replaceConfiguration(
         nextLocation.latitude != current.latitude || nextLocation.longitude != current.longitude ||
         locationTimeoutChanged)
         ++_locationGeneration;
+    portENTER_CRITICAL(&_snapshotLock);
     _config = candidate;
     _savedSettings = persisted;
-    _savedServices = saveCandidate ? saveCandidate->services : candidate.services;
+    const auto& saved = saveCandidate ? *saveCandidate : candidate;
+    _savedServices = saved.services;
+    _savedScrolling = ScrollingContent::from(saved);
+    _savedManualPercent = saved.display.brightness.manualPercent;
     _hasPersistedConfig = true;
     _pendingSequenceAppends = pendingAppends;
-    if (!_pendingSequenceAppends && _savedSettings == editableSettings() && !deferServices)
+    if (!_pendingSequenceAppends && _savedSettings == editableSettings() && !deferServices && !deferScrolling && !deferManual)
     {
         _settingsSave.clear();
         _saveFailed = false;
     }
 
+    ++_revision;
+    portEXIT_CRITICAL(&_snapshotLock);
+
     if (ssidChanged)
     {
         loadCredentials();
     }
-
-    ++_revision;
 
     return ConfigurationUpdateResult::Success;
 }
@@ -584,6 +629,182 @@ ConfigurationUpdateResult ConfigurationManager::applySetting(
     return result;
 }
 
+namespace
+{
+    // Authorization of writable paths only. Shape and values come from the
+    // canonical serializer and the existing configuration decoder.
+    constexpr const char* LivePaths[] = {
+        "display.brightness.mode", "display.brightness.manualPercent",
+        "display.manualViewTimeoutMs", "display.temperatureUnit",
+        "display.views.scrolling.text", "display.views.scrolling.appearance.foregroundColor",
+        "display.views.time.use24HourFormat", "display.views.time.blinkColon",
+        "display.views.time.mode", "display.views.date.mode", "display.views.indoor.mode",
+        "display.views.outdoor.mode", "display.views.scrolling.mode",
+        "sensors.presence.enabled", "sensors.presence.inactivityTimeoutMs",
+        "sensors.presence.inactiveMode", "sensors.presence.dimBrightnessPercent",
+        "sensors.ambientLight.enabled", "sensors.temperature.enabled"
+    };
+    constexpr const char* ServicePaths[] = {"services.wifi", "services.dateTime", "services.weather"};
+
+    bool under(const char* path, const char* parent)
+    {
+        const size_t size = std::strlen(parent);
+        return std::strncmp(path, parent, size) == 0 && path[size] == '.';
+    }
+
+    void patchDiagnostic(const char* stage, const char* reason, const char* path = "")
+    {
+        Serial.printf("[CONFIG] PATCH %s: %s (%s)\r\n", stage, reason, path);
+    }
+
+    bool mergeWritable(JsonObject target, JsonObjectConst patch, const char* parent)
+    {
+        for (auto entry : patch)
+        {
+            auto old = target[entry.key()];
+            const auto value = entry.value();
+            // A request-supplied key may itself contain sensitive text. Only
+            // construct or log a leaf path after the canonical lookup succeeds.
+            if (entry.key().size() != std::strlen(entry.key().c_str()) || old.isUnbound())
+            {
+                patchDiagnostic("merge", "unsupported property under", parent);
+                return false;
+            }
+            char path[ConfigurationLimits::MaxValidationPathLength + 1];
+            const int written = std::snprintf(path, sizeof(path), "%s%s%s", parent,
+                                              *parent ? "." : "", entry.key().c_str());
+            if (written < 0 || static_cast<size_t>(written) >= sizeof(path))
+                return false;
+            bool leaf = false, branch = false;
+            for (const auto* field : LivePaths)
+            {
+                leaf |= std::strcmp(field, path) == 0;
+                branch |= under(field, path);
+            }
+            for (const auto* service : ServicePaths)
+            {
+                leaf |= under(path, service);
+                branch |= under(service, path) || std::strcmp(service, path) == 0;
+            }
+            if (!leaf && !branch)
+            {
+                patchDiagnostic("merge", "protected property", path);
+                return false;
+            }
+            if (value.isNull())
+            {
+                patchDiagnostic("merge", "required property removal", path);
+                return false;
+            }
+            if (old.is<JsonObject>())
+            {
+                if (!value.is<JsonObjectConst>())
+                {
+                    patchDiagnostic("merge", "object expected", path);
+                    return false;
+                }
+                if (!mergeWritable(old.as<JsonObject>(), value.as<JsonObjectConst>(), path))
+                    return false;
+            }
+            else
+            {
+                if (!leaf || value.is<JsonObjectConst>())
+                {
+                    patchDiagnostic("merge", "invalid property type", path);
+                    return false;
+                }
+                if (!old.set(value))
+                {
+                    patchDiagnostic("merge", "allocation failed", path);
+                    return false;
+                }
+                if (std::strcmp(path, "services.dateTime.ntpServers") == 0)
+                {
+                    auto servers = old.as<JsonArray>();
+                    if (servers && servers.size())
+                        while (servers.size() < ConfigurationLimits::MaxNtpServers)
+                            if (!servers.add(""))
+                            {
+                                patchDiagnostic("merge", "allocation failed", path);
+                                return false;
+                            }
+                }
+            }
+        }
+        return true;
+    }
+
+    void logPatchValidation(const char* stage, const ValidationResult& validation)
+    {
+        const auto* issue = validation.getError(0);
+        if (!issue)
+            return;
+        const char* rule = "invalid value or range";
+        switch (issue->code)
+        {
+            case ValidationErrorCode::MissingProperty:
+            case ValidationErrorCode::RequiredValueMissing: rule = "required property missing"; break;
+            case ValidationErrorCode::InvalidType: rule = "invalid property type"; break;
+            case ValidationErrorCode::UnknownProperty: rule = "unsupported property"; break;
+            case ValidationErrorCode::ConflictingValues: rule = "cross-property conflict"; break;
+            case ValidationErrorCode::InvalidArrayCount: rule = "invalid array count"; break;
+            case ValidationErrorCode::OutOfMemory: rule = "allocation failed"; break;
+            case ValidationErrorCode::ValueOutOfRange:
+                if (std::strcmp(issue->path, "services.weather") == 0)
+                    rule = "weather interval range or cross-property relationship";
+                break;
+            default: break;
+        }
+        patchDiagnostic(stage, rule, issue->path);
+    }
+
+}
+
+ConfigurationUpdateResult ConfigurationManager::applyMergePatch(
+    JsonDocument& patch, const ConfigurationRevision& expected, uint64_t nowMs,
+    const ViewRegistry& registry, uint8_t& appendedViews)
+{
+    using Result = ConfigurationUpdateResult;
+    if (_bootId == ConfigurationBootId{})
+        return Result::NotInitialized;
+    if (expected.boot != _bootId)
+        return Result::RevisionConflict;
+    const auto status = checkUpdate(expected.revision);
+    if (status != Result::Success)
+        return status;
+
+    if (!patch.is<JsonObject>())
+        return Result::ValidationFailed;
+
+    std::unique_ptr<ApplicationConfig> candidate;
+    {
+        JsonDocument candidateDocument;
+        if (!ConfigurationSerializer::buildDocument(_config, candidateDocument))
+        {
+            patchDiagnostic("serialize", "canonical document creation failed");
+            return Result::ResourceUnavailable;
+        }
+        if (!mergeWritable(candidateDocument.as<JsonObject>(), patch.as<JsonObjectConst>(), ""))
+            return candidateDocument.overflowed() ? Result::ResourceUnavailable : Result::ValidationFailed;
+        patch.clear();
+        candidate.reset(new (std::nothrow) ApplicationConfig{});
+        auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});
+        if (!candidate || !validation)
+        {
+            patchDiagnostic("decode", "allocation failed");
+            return Result::ResourceUnavailable;
+        }
+        if (!ConfigurationSerializer::decodeDocument(candidateDocument.as<JsonVariantConst>(), *candidate, *validation))
+        {
+            logPatchValidation("decode", *validation);
+            return Result::ValidationFailed;
+        }
+    }
+    const auto settings = EditableSettings::from(*candidate);
+    const auto* services = &candidate->services;
+    return acceptSettings(settings, *services, nowMs, registry, appendedViews, std::move(candidate));
+}
+
 ConfigurationUpdateResult ConfigurationManager::applyEdit(
     const ConfigurationEdit& edit, const ConfigurationRevision& expected, uint64_t nowMs,
     const ViewRegistry& registry, uint8_t& appendedViews)
@@ -600,20 +821,32 @@ ConfigurationUpdateResult ConfigurationManager::applyEdit(
 
 ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     const EditableSettings& values, const ServicesConfig& services, uint64_t nowMs,
-    const ViewRegistry& registry, uint8_t& appendedViews)
+    const ViewRegistry& registry, uint8_t& appendedViews, std::unique_ptr<ApplicationConfig> patchCandidate)
 {
     const auto old = editableSettings();
-    const bool liveChanged = !(values == old);
-    if (!liveChanged && sameServices(services, _config.services))
+    const bool patch = static_cast<bool>(patchCandidate);
+    const bool liveChanged = !(values == old) ||
+        (patch && patchCandidate->display.brightness.manualPercent != _config.display.brightness.manualPercent);
+    const bool scrollingChanged = patch && !ScrollingContent::from(_config).matches(*patchCandidate);
+    if (!liveChanged && !scrollingChanged && sameServices(services, _config.services))
         return ConfigurationUpdateResult::Success;
 
-    std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
+    auto candidate = std::move(patchCandidate);
+    if (!candidate)
+        candidate.reset(new (std::nothrow) ApplicationConfig(_config));
     std::unique_ptr<ValidationResult> validation(new (std::nothrow) ValidationResult{});
     if (!candidate || !validation)
-        return ConfigurationUpdateResult::PersistenceFailed;
+    {
+        if (patch)
+            patchDiagnostic("validate", "allocation failed");
+        return patch ? ConfigurationUpdateResult::ResourceUnavailable : ConfigurationUpdateResult::PersistenceFailed;
+    }
 
-    values.apply(*candidate);
-    candidate->services = services;
+    if (!patch)
+    {
+        values.apply(*candidate);
+        candidate->services = services;
+    }
     uint8_t inserted = 0;
     auto& sequence = candidate->display.sequence;
     for (size_t view = 0; view < NormalViewCount; ++view)
@@ -633,8 +866,13 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
         inserted |= 1U << view;
     }
     if (!ConfigurationValidator::validate(*candidate, registry, *validation))
+    {
+        if (patch)
+            logPatchValidation("validate", *validation);
         return ConfigurationUpdateResult::ValidationFailed;
+    }
 
+    portENTER_CRITICAL(&_snapshotLock);
     _config = *candidate;
     ++_revision;
     appendedViews = inserted;
@@ -642,13 +880,15 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     if (liveChanged)
         _runtime = ConfigurationRuntime::PendingHandoff;
     if (_hasPersistedConfig && !_pendingSequenceAppends && values == _savedSettings &&
-        sameServices(_config.services, _savedServices))
+        sameServices(_config.services, _savedServices) && _savedScrolling.matches(_config) &&
+        _savedManualPercent == _config.display.brightness.manualPercent)
     {
         _settingsSave.clear();
         _saveFailed = false;
     }
     else
         _settingsSave.schedule(nowMs);
+    portEXIT_CRITICAL(&_snapshotLock);
     return ConfigurationUpdateResult::Success;
 }
 
@@ -661,7 +901,9 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     const auto status = checkUpdate(_revision);
     if (status != ConfigurationUpdateResult::Success)
     {
+        portENTER_CRITICAL(&_snapshotLock);
         _settingsSave.schedule(nowMs);
+        portEXIT_CRITICAL(&_snapshotLock);
         return status;
     }
 
@@ -669,8 +911,10 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     std::unique_ptr<ValidationResult> validation(new (std::nothrow) ValidationResult{});
     if (!candidate || !validation)
     {
+        portENTER_CRITICAL(&_snapshotLock);
         _settingsSave.schedule(nowMs);
         _saveFailed = true;
+        portEXIT_CRITICAL(&_snapshotLock);
         return ConfigurationUpdateResult::PersistenceFailed;
     }
 
@@ -687,20 +931,26 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
         (_configurationStorage && _configurationStorage->saveConfiguration(
             *candidate, registry, *validation) != ConfigurationStorageResult::Success))
     {
+        portENTER_CRITICAL(&_snapshotLock);
         _settingsSave.schedule(nowMs);
         _saveFailed = true;
+        portEXIT_CRITICAL(&_snapshotLock);
         return ConfigurationUpdateResult::PersistenceFailed;
     }
 
+    portENTER_CRITICAL(&_snapshotLock);
     _config = *candidate;
     if (brightnessChanged)
         ++_revision;
     _savedSettings = editableSettings();
     _savedServices = _config.services;
+    _savedScrolling = ScrollingContent::from(_config);
+    _savedManualPercent = _config.display.brightness.manualPercent;
     _hasPersistedConfig = true;
     _saveFailed = false;
     _pendingSequenceAppends = 0;
     _settingsSave.clear();
+    portEXIT_CRITICAL(&_snapshotLock);
     return ConfigurationUpdateResult::Success;
 }
 
@@ -711,7 +961,9 @@ ConfigurationUpdateResult ConfigurationManager::flushForRestart(
         return ConfigurationUpdateResult::ResetPending;
     if (_settingsSave.pending())
     {
+        portENTER_CRITICAL(&_snapshotLock);
         _settingsSave.schedule(nowMs - ConfigurationSaveDelayMs);
+        portEXIT_CRITICAL(&_snapshotLock);
         return persistSettings(nowMs, registry, brightness);
     }
     return commitBrightness(brightness, registry);
@@ -726,7 +978,11 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
 
     const auto marker = _credentialStorage->resetMarker();
     if (marker != ResetMarker::Clear)
+    {
+        portENTER_CRITICAL(&_snapshotLock);
         _resetLocked = true;
+        portEXIT_CRITICAL(&_snapshotLock);
+    }
 
     const auto fail = [&]()
     {
@@ -748,15 +1004,20 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
 
     if (marker == ResetMarker::Clear && !_credentialStorage->setResetMarker(true))
     {
-        _resetLocked = _credentialStorage->resetMarker() != ResetMarker::Clear;
+        const bool pending = _credentialStorage->resetMarker() != ResetMarker::Clear;
+        portENTER_CRITICAL(&_snapshotLock);
+        _resetLocked = pending;
+        portEXIT_CRITICAL(&_snapshotLock);
         Serial.println("[RESET] Could not persist reset marker");
         return fail();
     }
 
+    portENTER_CRITICAL(&_snapshotLock);
     _resetLocked = true;
     ++_locationGeneration;
     _pendingSequenceAppends = 0;
     _settingsSave.clear();
+    portEXIT_CRITICAL(&_snapshotLock);
     const auto stored = _configurationStorage->restoreFactoryConfiguration(*defaults, registry, validation);
     if (stored != ConfigurationStorageResult::Success)
     {
@@ -778,15 +1039,19 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
         return Result::ResetPending;
     }
 
+    portENTER_CRITICAL(&_snapshotLock);
     _config = *defaults;
     _savedSettings = editableSettings();
     _savedServices = _config.services;
+    _savedScrolling = ScrollingContent::from(_config);
+    _savedManualPercent = _config.display.brightness.manualPercent;
     _hasPersistedConfig = true;
     _saveFailed = false;
     _wifiCredentials = {};
     _resetLocked = false;
     if (_revision < std::numeric_limits<uint32_t>::max())
         ++_revision;
+    portEXIT_CRITICAL(&_snapshotLock);
 
     Serial.println("[RESET] Factory defaults restored");
     return Result::Success;
@@ -853,7 +1118,9 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
     }
 
     _wifiCredentials = normalized;
+    portENTER_CRITICAL(&_snapshotLock);
     ++_revision;
+    portEXIT_CRITICAL(&_snapshotLock);
     return ConfigurationUpdateResult::Success;
 }
 
@@ -877,6 +1144,8 @@ ConfigurationUpdateResult ConfigurationManager::clearWiFiCredentials(
     }
 
     _wifiCredentials = WiFiCredentials{};
+    portENTER_CRITICAL(&_snapshotLock);
     ++_revision;
+    portEXIT_CRITICAL(&_snapshotLock);
     return ConfigurationUpdateResult::Success;
 }

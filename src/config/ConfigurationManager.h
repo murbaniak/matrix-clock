@@ -1,5 +1,8 @@
 #pragma once
 
+#include <ArduinoJson.h>
+#include <memory>
+#include <freertos/FreeRTOS.h>
 #include "LocationResolutionRequest.h"
 
 #include "DiagnosticsConfig.h"
@@ -54,14 +57,19 @@ public:
         uint32_t& revision
     ) const;
 
+    // Called during startup, before the listener is enabled.
     void setBootId(const ConfigurationBootId& id) { _bootId = id; }
-    bool getOwnedSnapshot(ConfigurationSnapshot& snapshot) const;
+    ConfigurationUpdateResult applyMergePatch(JsonDocument& patch, const ConfigurationRevision& expected,
+        uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
+    bool copySnapshot(ConfigurationSnapshot& snapshot) const;
     ConfigurationUpdateResult applyEdit(const ConfigurationEdit& edit, const ConfigurationRevision& expected,
                                         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
     void runtimeHandedOff()
     {
+        portENTER_CRITICAL(&_snapshotLock);
         if (_runtime == ConfigurationRuntime::PendingHandoff)
             _runtime = ConfigurationRuntime::HandedOff;
+        portEXIT_CRITICAL(&_snapshotLock);
     }
 
     bool getWiFiCredentials(
@@ -112,14 +120,28 @@ public:
 
 private:
     ConfigurationUpdateResult acceptSettings(const EditableSettings& values, const ServicesConfig& services,
-        uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
+        uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews,
+        std::unique_ptr<ApplicationConfig> patchCandidate = {});
     void loadCredentials();
     ConfigurationUpdateResult checkUpdate(uint32_t expectedRevision) const;
 
     ConfigurationStorage* _configurationStorage = nullptr;
     CredentialStorage* _credentialStorage = nullptr;
 
+    // Protect only snapshot-visible state and its publication. The loop is
+    // the only writer, and never holds this lock across validation or I/O.
+    mutable portMUX_TYPE _snapshotLock = portMUX_INITIALIZER_UNLOCKED;
     ApplicationConfig _config{};
+    struct ScrollingContent
+    {
+        char text[ConfigurationLimits::MaxScrollingTextLength + 1]{};
+        MatrixColor color{};
+        static ScrollingContent from(const ApplicationConfig& config);
+        bool matches(const ApplicationConfig& config) const;
+        void apply(ApplicationConfig& config) const;
+    };
+    ScrollingContent _savedScrolling, _startupScrolling;
+    uint8_t _savedManualPercent = 0;
     EditableSettings _savedSettings;
     ServicesConfig _savedServices;
     ServicesConfig _startupServices;

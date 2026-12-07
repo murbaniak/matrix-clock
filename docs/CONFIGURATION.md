@@ -493,4 +493,22 @@ The administrator verifier is stored in dedicated NVS slots and is never part of
 schema 16 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
+Version 2 records use salted SHA-256. Obsolete and unsupported versions
+fail closed and can be cleared with the physical Factory Reset action.
 Recovery repeats these erasures safely. See [REST authentication](REST_API.md#step-3341-authentication).
+
+The REST PATCH path edits only the [approved writable fields](REST_API.md#step-3342-configuration-and-password-mutations).
+It merges nested objects, replaces writable arrays, and rejects deletion
+of required fields before decoding with the schema 16 codec. The owner
+then uses the same complete validation, revision and deferred-save logic
+as typed settings. Password changes are a separate NVS operation.
+
+NTP replacement through PATCH accepts one to three entries and replaces
+the entire array. Empty trailing slots keep the persisted schema 16
+three-slot representation and do not retain servers from the old array.
+The primary server remains required.
+
+LittleFS load validates a bounded, streamed file into one private
+configuration scratch. The caller receives it only after exact read
+checks and existing schema and semantic validation. Transactional
+read-back comparison continues to use exact compact serialization.

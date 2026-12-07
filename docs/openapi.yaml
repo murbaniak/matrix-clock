@@ -2,14 +2,14 @@ openapi: "3.1.0"
 info:
   title: "Matrix Clock REST API"
   version: "1.0.0"
-  description: "Approved production contract. Step 33.3 implements five GET operations in the opt-in Wokwi development profile. Step 33.4.1 requires HTTP Basic authentication there. All PATCH and POST operations and production activation are planned. See REST_API.md for limits and deployment prerequisites."
-x-step-33-3-development:
+  description: "Approved production contract. Step 33.4.2 implements five GET operations, configuration PATCH and administrator password POST in the authenticated opt-in Wokwi profile. Other POST operations and production activation are planned. See REST_API.md for limits and deployment prerequisites."
+x-wokwi-development:
   profile: "Wokwi Basic with MATRIX_CLOCK_WOKWI_HTTP_DEV=1"
   security: [{"administrator":[]}]
   authenticationPrecedesRouteErrors: true
-  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics"]
+  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics", "patchConfig", "changeAdministratorPassword"]
   unsupportedMethodStatus: 405
-  unsupportedMethodAllow: "GET"
+  unsupportedMethodAllow: "GET, PATCH for /config; POST for /system/password; GET for other implemented reads"
   unknownPathStatus: 404
   errorSchema: "#/components/schemas/Error"
 servers: [{"url":"http://{host}/api/v1","variables":{"host":{"default":"matrix-clock.local","description":"Trusted intranet hostname or address. Do not expose directly to the internet."}}}]
@@ -78,7 +78,7 @@ paths:
     patch:
       summary: "Apply an atomic merge patch on the configuration owner"
       operationId: "patchConfig"
-      description: "The configuration owner checks the revision, validates and applies the patch in one serialized operation. Confirmed changes use existing deferred persistence. Verify the proposed 4096-byte request limit against supported atomic updates during implementation."
+      description: "The configuration owner checks the revision, validates and applies the patch in one serialized operation. Confirmed changes use existing deferred persistence. Object-shaped RFC 7396 merge patch with a 4096-byte body limit. Only the documented writable leaves and groups may change."
       requestBody:
         required: true
         content:
@@ -236,6 +236,47 @@ paths:
           "$ref": "#/components/responses/Error403"
         "409":
           "$ref": "#/components/responses/Error409"
+        "413":
+          "$ref": "#/components/responses/Error413"
+        "415":
+          "$ref": "#/components/responses/Error415"
+        "422":
+          "$ref": "#/components/responses/Error422"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/system/password":
+    post:
+      summary: "Persist and activate a new administrator password"
+      operationId: "changeAdministratorPassword"
+      description: "Authenticates using the current Basic credentials. The body limit is 256 bytes. The operation does not change the configuration revision."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              required: ["newPassword"]
+              properties:
+                newPassword:
+                  type: "string"
+                  writeOnly: true
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[ -~]+$"
+      responses:
+        "204":
+          description: "Password persisted and activated"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
         "413":
           "$ref": "#/components/responses/Error413"
         "415":

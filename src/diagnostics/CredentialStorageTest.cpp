@@ -153,17 +153,28 @@ namespace
         const bool persisted = reopened.begin() && verifies(reopened) && !defaults(reopened) &&
             !reopened.verifyAdministratorPassword(wrongPassword, sizeof(wrongPassword) - 1);
 
+        // SHA-256(bytes 0 through 15 || "diagnostic-password").
+        uint8_t known[49] = {
+            2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+            0x27, 0xff, 0x4c, 0xd1, 0x58, 0xf8, 0x6d, 0xf6, 0xe1, 0x6c, 0x2b, 0x13,
+            0x81, 0x33, 0xe1, 0x33, 0x24, 0xec, 0x81, 0xe2, 0x94, 0x02, 0xb9, 0x05,
+            0x45, 0x6e, 0x98, 0xfe, 0x5e, 0xf6, 0x31, 0x83
+        };
         Preferences preferences;
-        bool corrupted = false;
-        if (preferences.begin(TestNamespace, false))
+        const auto replaceRecord = [&]()
         {
-            const uint8_t bad[49]{};
-            corrupted = preferences.putBytes("adminAlternate", bad, sizeof(bad)) == sizeof(bad);
+            if (!preferences.begin(TestNamespace, false))
+                return false;
+            const bool written = preferences.putBytes("adminAlternate", known, sizeof(known)) == sizeof(known);
             preferences.end();
-        }
-        const bool rejected = corrupted && !verifies(reopened) && !defaults(reopened);
+            return written;
+        };
+        const bool knownAnswer = replaceRecord() && verifies(reopened);
+        known[0] = 1;
+        const bool rejected = replaceRecord() && !verifies(reopened) && !defaults(reopened);
         const bool cleared = storage.clearAdministratorCredentials() == Result::Success;
-        return absent && initialized && persisted && rejected && cleared && !verifies(reopened) && defaults(reopened);
+        return absent && initialized && persisted && knownAnswer && rejected && cleared &&
+            !verifies(reopened) && defaults(reopened);
     }
 
     // ------------------------------------------------------------

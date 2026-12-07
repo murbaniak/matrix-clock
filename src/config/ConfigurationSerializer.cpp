@@ -2627,16 +2627,9 @@ namespace
     };
 
     template<typename TInput>
-    bool deserializeConfiguration(
-        TInput& input,
-        ApplicationConfig& config,
-        ValidationResult& result,
-        bool* migrated = nullptr, uint16_t* sourceVersion = nullptr)
+    bool parseConfiguration(TInput& input, JsonDocument& document, ValidationResult& result)
     {
         result.clear();
-
-        ConfigurationHeapAllocator allocator("load JSON");
-        JsonDocument document(&allocator);
 
         // Parse the JSON document with bounded nesting.
 
@@ -2705,6 +2698,54 @@ namespace
             }
         }
 
+        return true;
+    }
+
+    bool decodeConfiguration(JsonVariantConst document, ApplicationConfig& scratch,
+                             ValidationResult& result, bool* migrated, uint16_t* sourceVersion)
+    {
+        if (!deserializeApplication(
+                document,
+                scratch,
+                result))
+        {
+            return false;
+        }
+
+        if (!result.isValid())
+        {
+            return false;
+        }
+
+        const auto version = scratch.schemaVersion;
+        const bool legacy = version < ConfigurationLimits::SchemaVersion;
+        if (legacy)
+        {
+            // The decoded fields are preserved and new fields already hold
+            // their migration defaults.
+            scratch.schemaVersion = ConfigurationLimits::SchemaVersion;
+            if (!ConfigurationValidator::validate(scratch, result))
+                return false;
+        }
+        if (migrated)
+            *migrated = legacy;
+
+        if (sourceVersion)
+            *sourceVersion = version;
+
+        return true;
+    }
+
+    template<typename TInput>
+    bool deserializeConfiguration(
+        TInput& input, ApplicationConfig& config, ValidationResult& result,
+        bool* migrated = nullptr, uint16_t* sourceVersion = nullptr)
+    {
+        ConfigurationHeapAllocator allocator("load JSON");
+        JsonDocument document(&allocator);
+        if (!parseConfiguration(input, document, result))
+            return false;
+
         // Decode into a temporary configuration.
         // The caller's configuration remains unchanged
         // if any deserialization error occurs.
@@ -2725,47 +2766,40 @@ namespace
             return false;
         }
 
-        if (!deserializeApplication(
-                document.as<JsonVariantConst>(),
-                *candidate,
-                result))
-        {
+        if (!decodeConfiguration(document.as<JsonVariantConst>(), *candidate, result, migrated, sourceVersion))
             return false;
-        }
-
-        if (!result.isValid())
-        {
-            return false;
-        }
-
-        const auto version = candidate->schemaVersion;
-        const bool legacy = version < ConfigurationLimits::SchemaVersion;
-        if (legacy)
-        {
-            // The decoded fields are preserved and new fields already hold
-            // their migration defaults.
-            candidate->schemaVersion = ConfigurationLimits::SchemaVersion;
-            if (!ConfigurationValidator::validate(*candidate, result))
-                return false;
-        }
-        if (migrated)
-            *migrated = legacy;
-
-        if (sourceVersion)
-            *sourceVersion = version;
-
-        // Commit only after successful decoding.
 
         config = *candidate;
-
         return true;
-    }    
+    }
 
 } // namespace
 
 // --------------------------------------------------
 // Public serialization interface
 // --------------------------------------------------
+
+bool ConfigurationSerializer::decodeDocument(
+    JsonVariantConst document, ApplicationConfig& scratch, ValidationResult& result)
+{
+    result.clear();
+    return deserializeApplication(document, scratch, result) && result.isValid();
+}
+
+bool ConfigurationSerializer::deserializeScratch(
+    Stream& input, ApplicationConfig& scratch, ValidationResult& result,
+    bool* migrated, uint16_t* sourceVersion)
+{
+    ConfigurationHeapAllocator allocator("load JSON");
+    JsonDocument document(&allocator);
+    if (!parseConfiguration(input, document, result))
+        return false;
+#if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_WOKWI_HTTP_DEV)
+    static bool reported = false; // Configuration owner only.
+    logConfigurationHeapSample("storage JSON parsed, scratch allocated", sizeof(scratch), reported);
+#endif
+    return decodeConfiguration(document.as<JsonVariantConst>(), scratch, result, migrated, sourceVersion);
+}
 
 bool ConfigurationSerializer::buildDocument(
     const ApplicationConfig& config,

@@ -39,6 +39,13 @@ public:
         portEXIT_CRITICAL(&_lock);
     }
 
+    void discardManual()
+    {
+        portENTER_CRITICAL(&_lock);
+        _state.discardManual();
+        portEXIT_CRITICAL(&_lock);
+    }
+
     BrightnessChange ready(uint64_t nowMs)
     {
         portENTER_CRITICAL(&_lock);

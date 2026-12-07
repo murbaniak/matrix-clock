@@ -2,13 +2,17 @@
 #include <Preferences.h>
 #include <nvs.h>
 #include <esp_random.h>
-#include <mbedtls/pkcs5.h>
+#include <mbedtls/sha256.h>
 #include <mbedtls/platform_util.h>
 #include <string.h>
 #include <mutex>
 
 #include "CredentialStorage.h"
 #include "WiFiCredentials.h"
+#include "../services/RestDevelopment.h"
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+#include <esp_timer.h>
+#endif
 
 // The installed mbed TLS header declares this C symbol without a C++ guard.
 extern "C" {
@@ -37,8 +41,7 @@ namespace
         return result == ESP_OK && slot <= DefaultAdministratorSlot;
     }
 
-    constexpr uint8_t AdministratorVersion = 1;
-    constexpr unsigned AdministratorIterations = 100000;
+    constexpr uint8_t AdministratorVersion = 2;
     struct AdministratorRecord
     {
         uint8_t version;
@@ -50,9 +53,14 @@ namespace
     bool deriveAdministratorVerifier(const uint8_t* password, size_t length,
                                      const AdministratorRecord& record, uint8_t* verifier)
     {
-        return mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, password, length,
-            record.salt, sizeof(record.salt), AdministratorIterations,
-            sizeof(record.verifier), verifier) == 0;
+        mbedtls_sha256_context context;
+        mbedtls_sha256_init(&context);
+        const bool derived = mbedtls_sha256_starts(&context, 0) == 0 &&
+            mbedtls_sha256_update(&context, record.salt, sizeof(record.salt)) == 0 &&
+            mbedtls_sha256_update(&context, password, length) == 0 &&
+            mbedtls_sha256_finish(&context, verifier) == 0;
+        mbedtls_sha256_free(&context);
+        return derived;
     }
 
     bool isValidCredentials(
@@ -343,19 +351,36 @@ bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t
     if (!_available || !password || !length || length > MaxAdministratorPassword)
         return false;
     for (size_t i = 0; i < length; ++i)
-        if (password[i] < 32 || password[i] == 127)
+        if (password[i] < 32 || password[i] > 126)
             return false;
 
     AdministratorRecord record{};
     record.version = AdministratorVersion;
     esp_fill_random(record.salt, sizeof(record.salt));
-    if (!deriveAdministratorVerifier(password, length, record, record.verifier))
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    const auto derivationStarted = esp_timer_get_time();
+#endif
+    const bool derived = deriveAdministratorVerifier(password, length, record, record.verifier);
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    Serial.printf("[REST-DEV] Password derivation=%lld us success=%u\r\n",
+        static_cast<long long>(esp_timer_get_time() - derivationStarted), static_cast<unsigned>(derived));
+#endif
+    if (!derived)
         return false;
 
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    const auto nvsStarted = esp_timer_get_time();
+#endif
     const std::lock_guard<std::mutex> lock(administratorMutex);
     nvs_handle_t handle;
     if (resetMarker() != ResetMarker::Clear || nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
+    {
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+        Serial.printf("[REST-DEV] Password NVS open/reset check failed after %lld us\r\n",
+            static_cast<long long>(esp_timer_get_time() - nvsStarted));
+#endif
         return false;
+    }
 
     uint8_t current = 0;
     bool saved = false;
@@ -383,6 +408,10 @@ bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t
         }
     }
     nvs_close(handle);
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+    Serial.printf("[REST-DEV] Password NVS=%lld us saved=%u\r\n",
+        static_cast<long long>(esp_timer_get_time() - nvsStarted), static_cast<unsigned>(saved));
+#endif
     return saved;
 }
 

@@ -599,11 +599,11 @@ gateway and port availability before treating it as an endpoint failure.
    curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/sensors"
    curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/diagnostics"
    curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/missing"
-   curl.exe --max-time 10 -i --user $matrixUser -X PATCH "$matrixApi/config"
+   curl.exe --max-time 10 -i --user $matrixUser -X POST "$matrixApi/config"
    ```
 
    Expect JSON and 200 on the five reads once startup completes, 404 for the
-   unknown path and 405 with Allow GET for PATCH. Repeat the config read before
+   unknown path and 405 with Allow GET, PATCH for POST. Repeat the config read before
    and after a menu edit. Check that the ETag changes on acceptance and that
    persistence goes from pending to saved. Test valid zero, fault and recovery
    using the sensor controls, and check settings, overlay and presence state.
@@ -710,7 +710,7 @@ foreach ($route in 'system','config','display','sensors','diagnostics') {
     curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/$route"
 }
 curl.exe -i --user $matrixUser "$matrixApi/missing"
-curl.exe -i --user $matrixUser -X PATCH "$matrixApi/config"
+curl.exe -i --user $matrixUser -X POST "$matrixApi/config"
 1..5 | ForEach-Object {
     curl.exe -sS -o NUL -w "%{http_code} %{time_total}s`n" --user $matrixUser "$matrixApi/config"
     curl.exe -sS -o NUL -w "%{http_code} %{time_total}s`n" --user 'admin:wrong' "$matrixApi/config"
@@ -731,7 +731,7 @@ Expect pending to become saved at the same ETag. After Restart the same
 credentials and saved setting should survive with a new boot-scoped ETag.
 After Factory Reset, `admin:admin` must return 200. When the password-change API is available, first verify the custom password succeeds and the default
 fails. After reset, confirm the custom password fails and the default succeeds.
-The current HTTP API has no password change endpoint.
+See the Step 33.4.2 checks below for the password change endpoint.
 
 Capture default verification time separately from custom verification time
 where a diagnostic fixture can set a custom record. Record serial handler
@@ -740,8 +740,177 @@ curl wall time, and diagnostics free heap, per-region minimum and largest
 block before and after repeated requests. Check that configuration, diagnostics
 and serial output contain no Authorization value, password, salt, or verifier.
 Check for watchdog resets and
-capture timing during weather retrieval and persistence. Treat the 100,000
-iteration work factor as provisional until these measurements and physical
-ESP32 calibration are complete. The native SDK parser may reject over-limit
+capture timing during weather retrieval and persistence. The native SDK parser may reject over-limit
 wire headers before a structured API response. Stop Wokwi, remove forwarding
 and restore Wokwi Basic with the override clear.
+
+### Manual Wokwi mutation checks
+
+The final salted SHA-256 implementation passed 38 functional assertions
+with zero failures. Groups A–C were repeated on that firmware. E1 passed,
+and E2 internal authentication and derivation timings were not measured.
+Step 32 owns the deferred measurements. See the
+[final acceptance record](PROJECT_STATUS.md#step-3342-final-acceptance).
+
+If the simulator has a version 1 PBKDF2 credential, start the new firmware
+and open **Settings > System > Factory Reset** on the simulated clock.
+Select **Yes** and hold **SET** to confirm. This
+resets stored settings and erases stored Wi-Fi and administrator credentials.
+Wait for reboot and REST startup, then verify `admin:admin` returns 200
+for GET `/api/v1/config` before repeating Group D. The obsolete credential
+fails closed, so use the physical menu to recover.
+
+Close Wokwi, build the opt-in image, and enable localhost-only forwarding
+as in the read-only checks. Start a fresh simulator tab.
+
+```powershell
+$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
+pio run -e esp32dev_wokwi
+Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
+$api = 'http://localhost:8180/api/v1'
+$auth = 'admin:admin'
+$headers = Join-Path ([IO.Path]::GetTempPath()) 'matrix-config-headers.txt'
+$requestHeaders = Join-Path ([IO.Path]::GetTempPath()) 'matrix-patch-headers.txt'
+function Get-MatrixTag {
+  curl.exe -fsS --max-time 15 --user $auth -D $headers -o NUL "$api/config"
+  if ($LASTEXITCODE) { throw 'GET /config failed' }
+  $line = Select-String -LiteralPath $headers -Pattern '^ETag:\s*(.+)$'
+  if (!$line) { throw 'No ETag returned' }
+  $line.Matches[0].Groups[1].Value.Trim()
+}
+function Send-MatrixPatch([string]$body, [string]$tag) {
+  "If-Match: $tag" | Set-Content -LiteralPath $requestHeaders -Encoding ascii
+  $body | curl.exe --max-time 15 -si --user $auth -X PATCH "$api/config" `
+    -H 'Content-Type: application/merge-patch+json' -H "@$requestHeaders" --data-binary '@-'
+}
+```
+
+**A. PATCH, ETag and persistence**
+
+```powershell
+$originalTag = Get-MatrixTag
+Send-MatrixPatch '{"display":{"temperatureUnit":"fahrenheit","views":{"time":{"blinkColon":false}}}}' $originalTag
+$acceptedTag = Get-MatrixTag
+Send-MatrixPatch '{}' $acceptedTag
+Start-Sleep -Seconds 6
+curl.exe -si --user $auth "$api/config"
+```
+
+Check 200, one revision increment for the effective change, no increment
+for the empty patch, and saved with the same ETag after deferred persistence.
+If the profile already has both values, first choose a different value.
+
+**B. Invalid patches and atomic rejection**
+
+```powershell
+Send-MatrixPatch '{"display":{"temperatureUnit":"celsius","manualViewTimeoutMs":0}}' $acceptedTag
+Send-MatrixPatch '{"display":{"temperatureUnit":null}}' $acceptedTag
+Send-MatrixPatch '{"schemaVersion":16}' $acceptedTag
+Send-MatrixPatch '{"display":' $acceptedTag
+Send-MatrixPatch '{}' $originalTag
+'{}' | curl.exe -si --user $auth -X PATCH "$api/config" -H 'Content-Type: application/json' --data-binary '@-'
+'{}' | curl.exe -si --user $auth -X PATCH "$api/config" -H 'Content-Type: application/merge-patch+json' --data-binary '@-'
+Send-MatrixPatch (' ' * 4096 + '{}') $acceptedTag
+'{}' | curl.exe -si -X PATCH "$api/config" -H 'Content-Type: application/merge-patch+json' --data-binary '@-'
+Get-MatrixTag
+```
+
+Expect 422, 422, 422, 400, 412, 415, 428, 413 and 401 respectively.
+Check the configuration and accepted ETag remain unchanged.
+
+**C. Runtime and menu interaction**
+
+```powershell
+Send-MatrixPatch '{"services":{"dateTime":{"ntpServers":["pool.ntp.org","time.nist.gov","time.google.com"]}}}' (Get-MatrixTag)
+$beforeMenu = Get-MatrixTag
+```
+
+Verify all three entries replace the original array and restart-required is
+true for a change. Verify live temperature format and colon behavior when
+their views are visible. Confirm a different physical menu setting and send
+`Send-MatrixPatch '{}' $beforeMenu`. Expect 412 and verify the menu update.
+
+**D. Password change and custom authentication**
+
+```powershell
+$passwordTag = Get-MatrixTag
+'{"newPassword":""}' | curl.exe --max-time 15 -si --user $auth -X POST "$api/system/password" -H 'Content-Type: application/json' --data-binary '@-'
+'{"newPassword":"Wokwi test:Pass!"}' | curl.exe --max-time 15 -si --user $auth -X POST "$api/system/password" -H 'Content-Type: application/json' --data-binary '@-'
+curl.exe --max-time 15 -si --user $auth "$api/system"
+$auth = 'admin:Wokwi test:Pass!'
+curl.exe --max-time 15 -si --user $auth "$api/system"
+(Get-MatrixTag) -eq $passwordTag
+```
+
+Expect 422, 204 with no response body, 401, then 200. Confirm the ETag did
+not change. If a claimed request times out, allow it to finish and test
+authentication before attempting another change.
+
+**E. Timing and resources**
+
+```powershell
+1..5 | ForEach-Object {
+  curl.exe --max-time 15 -sS -o NUL -w "%{http_code} %{time_total}s`n" --user $auth "$api/config"
+}
+curl.exe --max-time 15 -sS --user $auth "$api/diagnostics"
+```
+
+Capture default-auth timings before changing the password and compare with
+custom-auth timing, password-update and PATCH owner timing. Record free heap,
+minimum heap, largest block and both owner and HTTP stack high-water marks.
+Check for resets, timeouts and unusual weather/persistence overlap.
+For E2, retain the serial lines for internal custom verification and
+password derivation. Curl durations include more than the firmware's
+authentication work. Compare heap figures only within comparable boots and
+background service phases when benchmarking.
+
+**F. Restart and factory reset**
+
+After menu Restart, verify the correct custom credentials and prior settings
+still work. Send `Send-MatrixPatch '{}' $passwordTag` to confirm a pre-boot
+ETag is rejected. After menu Factory Reset, verify custom authentication
+fails, then set `$auth = 'admin:admin'` and check GET and the default
+configuration. Close the simulator, remove the localhost forwarding rule,
+clear the build override and restore Wokwi Basic. Delete the temporary
+header files with `Remove-Item -LiteralPath $headers,$requestHeaders`.
+
+#### Focused nested PATCH and rejection retest
+
+Run the PATCH helper above with the current ETag for each request.
+On the original Wokwi profile, run the multi-branch no-op first.
+
+```powershell
+Send-MatrixPatch '{"display":{"brightness":{"mode":"automatic","manualPercent":100},"views":{"scrolling":{"text":"MATRIX CLOCK","appearance":{"foregroundColor":"lime"}}}},"services":{"dateTime":{"ntpServers":["ch.pool.ntp.org","pool.ntp.org","time.google.com"]}}}' (Get-MatrixTag)
+Send-MatrixPatch '{"display":{"brightness":{"mode":"manual","manualPercent":40}}}' (Get-MatrixTag)
+Send-MatrixPatch '{"display":{"brightness":{"manualPercent":80}}}' (Get-MatrixTag)
+Send-MatrixPatch '{"display":{"views":{"scrolling":{"text":"REST API TEST","appearance":{"foregroundColor":"red"}}}}}' (Get-MatrixTag)
+Send-MatrixPatch '{"services":{"dateTime":{"ntpServers":["pool.ntp.org","time.google.com"]}}}' (Get-MatrixTag)
+```
+
+Expect 200 each time. Check the first revision stays unchanged, manual
+brightness updates on the display, and the second manual patch preserves
+manual mode. Check that scrolling content and exactly two NTP servers are
+stored, with the third NTP slot empty. Scrolling changes take effect after
+restart. Confirm saved status carries the same ETag.
+
+From the same session, retry the two reported transport cases. Capture
+the HTTP status, complete JSON and curl exit code.
+
+```powershell
+'{"display":{"temperatureUnit":"fahrenheit"}}' | curl.exe -si --user $auth -X PATCH "$api/config" -H 'Content-Type: application/json' --data-binary '@-'
+$LASTEXITCODE
+Send-MatrixPatch (' ' * 5044 + '{}') (Get-MatrixTag)
+$LASTEXITCODE
+```
+
+Expect 415 and 413. Do not interpret complete error delivery here as a
+guarantee for larger, incomplete or slow uploads.
+
+#### Step 33.4.2 heap acceptance
+
+Run the existing PowerShell acceptance suite against the opt-in HTTP
+build without changing its polling cadence. Capture the storage JSON
+and HTTP encoded heap samples, deferred save result, revision and
+weather status in the same run. Compare the largest internal
+byte-addressable block with allocation sizes. Keep the Arduino weather
+heap figures separate because they use a broader capability mask.

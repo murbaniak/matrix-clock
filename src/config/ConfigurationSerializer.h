@@ -18,6 +18,13 @@ public:
         bool pretty = true
     );
 
+    // Decode into disposable scratch. On failure it may contain partial values.
+    static bool decodeDocument(JsonVariantConst document, ApplicationConfig& scratch, ValidationResult& result);
+
+    // Storage already owns scratch and publishes it only after validation.
+    static bool deserializeScratch(Stream& input, ApplicationConfig& scratch, ValidationResult& result,
+                                   bool* migrated, uint16_t* sourceVersion);
+
     static bool buildDocument(const ApplicationConfig& config, JsonDocument& document);
 
     static bool deserialize(

@@ -274,14 +274,18 @@ recovery and factory-reset ordering retain the existing storage paths.
 
 ### Step 33.4.1 administrator verifier
 
-Use the installed mbed TLS PBKDF2-HMAC-SHA256 implementation with a 16-byte
-random salt, a 32-byte verifier and constant-time comparison. Record version
-1 fixes the iteration count at 100,000. The 49-byte blob is separate from the
-Wi-Fi record. Unknown versions, wrong sizes and NVS errors fail closed. A
-single server-wide cooldown follows three failed requests to bound repeated
-derivations without an additional task or a session cache. The initial work
-factor requires target measurements before acceptance. It is a compromise
-between offline guessing cost and per-request CPU cost on the ESP32.
+Step 33.4.2 supersedes the provisional PBKDF2 verifier. Version 2 stores
+the mbed TLS SHA-256 digest of the 16-byte random salt followed by the
+password bytes. Each rotation generates a fresh salt. Verification compares
+the 32-byte digest in constant time. The 49-byte blob remains separate from
+the Wi-Fi record. Version 1, other unsupported versions, wrong sizes and
+NVS errors fail closed. Factory reset clears obsolete records.
+
+SHA-256 keeps per-request Basic authentication work small. A unique salt
+prevents reuse of precomputed results across records, but fast hashing makes
+offline guessing cheap if NVS is copied. The server-wide cooldown limits
+online attempts only. Deploy on trusted local networks only and use a strong,
+unique password. Plain HTTP Basic exposes credentials to interception and replay.
 
 The administrator default is `admin` in both profiles and has no stored
 verifier or startup cost. Custom updates use two private NVS blob slots and
@@ -289,3 +293,12 @@ a selector. This keeps the previous record active while the new record is
 written and read back. Failed selector writes attempt to restore the previous
 selection. Physical flash failures that also prevent recovery are outside the
 host failure-injection guarantees.
+
+### Step 33.4.2 REST mutations
+
+Use the canonical schema 16 serializer as the merge target and existing
+decoder and validator for the candidate. Maintain only a writable-path
+allowlist. Release the patch, candidate document and decoder scratch
+before the existing typed edit allocates its validation state. Route
+password writes through the same owner mailbox and reset barrier while
+preserving the independent NVS operation and empty success response.

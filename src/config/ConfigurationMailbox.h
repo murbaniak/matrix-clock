@@ -1,13 +1,24 @@
 #pragma once
 
 #include <memory>
+#include <ArduinoJson.h>
+#include <mbedtls/platform_util.h>
 #include <freertos/FreeRTOS.h>
 #include "ConfigurationExchange.h"
+
+struct AdministratorPasswordChange
+{
+    uint8_t bytes[64]{};
+    size_t size = 0;
+    int64_t submittedUs = 0;
+    ~AdministratorPasswordChange() { mbedtls_platform_zeroize(bytes, sizeof(bytes)); }
+};
 
 struct ConfigurationRequest
 {
     // A snapshot request starts empty. An edit becomes a snapshot on success.
-    std::variant<std::monostate, ConfigurationEdit, ConfigurationSnapshot> data;
+    std::variant<std::monostate, ConfigurationEdit, ConfigurationSnapshot,
+                 JsonDocument, AdministratorPasswordChange> data;
     ConfigurationRevision expected;
     ConfigurationUpdateResult result = ConfigurationUpdateResult::NotInitialized;
 };

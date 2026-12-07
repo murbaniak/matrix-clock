@@ -472,7 +472,7 @@ bool initializeApplicationConfiguration()
     }
 
 #if MATRIX_CLOCK_READ_ONLY_HTTP
-    restDevelopmentServer.initialize(*config, credentialStorage);
+    restDevelopmentServer.initialize(*config, credentialStorage, configurationManager);
 #endif
     if (!initializeServices(config->services))
     {
@@ -759,23 +759,53 @@ void loop()
         if (auto* exchange = configurationMailbox.claim())
         {
             auto status = ConfigurationUpdateResult::Success;
+            const auto before = configurationManager.editableSettings();
+            const auto beforeManual = configurationManager.brightnessConfig().manualPercent;
+            uint8_t appendedViews = 0;
+            const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+            bool passwordOperation = false;
             if (const auto* edit = std::get_if<ConfigurationEdit>(&exchange->data))
-            {
-                const auto before = configurationManager.editableSettings();
-                uint8_t appendedViews = 0;
-                const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
                 status = configurationManager.applyEdit(*edit, exchange->expected, now, viewRegistry, appendedViews);
-                if (status == ConfigurationUpdateResult::Success && !(before == configurationManager.editableSettings()))
+#if MATRIX_CLOCK_READ_ONLY_HTTP
+            else if (auto* patch = std::get_if<JsonDocument>(&exchange->data))
+                status = configurationManager.applyMergePatch(*patch, exchange->expected, now, viewRegistry, appendedViews);
+            else if (auto* password = std::get_if<AdministratorPasswordChange>(&exchange->data))
+            {
+                passwordOperation = true;
+                Serial.printf("[REST-DEV] Password owner wait=%lld us\r\n",
+                    static_cast<long long>(esp_timer_get_time() - password->submittedUs));
+                status = credentialStorage.setAdministratorPassword(password->bytes, password->size)
+                    ? ConfigurationUpdateResult::Success : ConfigurationUpdateResult::PersistenceFailed;
+                exchange->data.emplace<std::monostate>();
+            }
+            if (passwordOperation || std::holds_alternative<JsonDocument>(exchange->data))
+            {
+                constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+                Serial.printf("[REST-DEV] Owner %s=%llu ms free=%u min=%u largest=%u stack=%u B\r\n",
+                    passwordOperation ? "password" : "patch",
+                    static_cast<unsigned long long>(esp_timer_get_time() / 1000 - now),
+                    static_cast<unsigned>(heap_caps_get_free_size(caps)),
+                    static_cast<unsigned>(heap_caps_get_minimum_free_size(caps)),
+                    static_cast<unsigned>(heap_caps_get_largest_free_block(caps)),
+                    static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+            }
+#endif
+            if (!passwordOperation && status == ConfigurationUpdateResult::Success)
+            {
+                const auto manual = configurationManager.brightnessConfig().manualPercent;
+                if (manual != beforeManual)
+                    brightnessChanges.discardManual();
+                if (!(before == configurationManager.editableSettings()) || manual != beforeManual)
                 {
                     reconcileSensors();
-                    pendingResult = {0, status, configurationManager.editableSettings(), NormalViewCount, appendedViews};
+                    pendingResult = {0, status, configurationManager.editableSettings(), NormalViewCount, appendedViews,
+                                     manual == beforeManual ? uint8_t{0} : manual};
                     settingsResultPending = true;
                     systemResult = false;
                 }
+                if (!configurationManager.copySnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
+                    status = ConfigurationUpdateResult::NotInitialized;
             }
-            if (status == ConfigurationUpdateResult::Success &&
-                !configurationManager.getOwnedSnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
-                status = ConfigurationUpdateResult::NotInitialized;
             exchange->result = status;
             configurationMailbox.complete();
         }

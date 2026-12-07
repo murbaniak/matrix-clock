@@ -4,15 +4,18 @@
 #if MATRIX_CLOCK_READ_ONLY_HTTP
 
 #include "RestReadModel.h"
+#include "../config/ConfigurationMailbox.h"
 #include <atomic>
 #include <esp_http_server.h>
 
 class CredentialStorage;
+class ConfigurationManager;
 
 class RestDevelopmentServer
 {
 public:
-    void initialize(const ApplicationConfig& config, const CredentialStorage& credentials);
+    void initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
+                    const ConfigurationManager& configuration);
     void permit(bool permitted) { _permitted.store(permitted); }
     void updateNetwork(uint32_t address, uint64_t now);
     bool needsRuntime() const { return _serving.load(); }
@@ -23,10 +26,14 @@ public:
 private:
     static esp_err_t handle(httpd_req_t* request);
     static esp_err_t routeError(httpd_req_t* request, httpd_err_code_t error);
-    esp_err_t dispatch(httpd_req_t* request, bool registeredGet);
+    esp_err_t dispatch(httpd_req_t* request, bool registeredRoute);
     esp_err_t respond(httpd_req_t* request, RestReadModel::Route route);
     esp_err_t respondConfig(httpd_req_t* request);
+    esp_err_t mutate(httpd_req_t* request);
+    esp_err_t respondSnapshot(httpd_req_t* request, ConfigurationMailbox::Request snapshot);
+    esp_err_t exchange(httpd_req_t* request, ConfigurationMailbox::Request command, bool password = false);
 
+    const ConfigurationManager* _configuration = nullptr;
     const CredentialStorage* _credentials = nullptr; // Published before listener startup.
     unsigned _consecutiveFailures = 0; // HTTP task only.
     uint64_t _retryAuthenticationAt = 0;

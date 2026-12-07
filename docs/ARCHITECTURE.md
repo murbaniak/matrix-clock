@@ -433,9 +433,37 @@ Arduino's broader internal heap scope. See the
 
 The HTTP task authenticates native GET and route-error callbacks through one
 dispatch gate before invoking a read. The request checks the NVS selector under a short lock. An absent custom
-record uses the default password without running the KDF. A selected custom
-record is copied under the lock and verified after releasing it. The owner
+record uses the default password. A selected version 2 record is copied under
+the lock and verified with salted SHA-256 after releasing it. The owner
 stages the inactive slot before writing the selector. The Arduino owner is the only NVS writer for this
 record and withdraws HTTP permission before factory reset. The handler checks
 permission again after verification. There is no retained administrator state
 in the server. The credential is outside the configuration owner exchange.
+
+### Step 33.4.2 mutation handoff
+
+The HTTP task receives and parses the bounded request, then transfers its
+single payload through the configuration mailbox. The Arduino owner checks
+the patch revision and merges against the canonical JSON of its current
+configuration. It releases temporary documents and candidate storage before
+applying the typed transaction and returning a coherent snapshot. Password
+operations share the reset barrier and wipe their password exchange on
+completion, cancellation or abandonment. The response for a password
+change contains no configuration snapshot.
+
+Manual brightness changes use the existing display settings event and
+supersede an earlier pending manual brightness save. Scrolling text and
+foreground color remain startup-applied. The configuration owner compares
+scrolling content with its startup copy for restart metadata and keeps
+separate saved values for deferred-write isolation.
+
+### Step 33.4.2 configuration snapshot publication
+
+GET /config copies the accepted configuration and metadata from the
+configuration manager under the same short critical section used for
+owner publication. The owner prepares candidates and performs LittleFS
+and NVS work outside that section. GET therefore continues to return the
+accepted revision while a deferred save is in progress. Save completion
+publishes its new persistence state with the accepted revision. GET
+reuses a request-local snapshot, which is released before sending the
+encoded response. Mutations continue through the owner mailbox.

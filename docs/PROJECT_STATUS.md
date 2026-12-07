@@ -1171,7 +1171,7 @@ Ordinary startup now only binds the listener's references and does no
 administrator credential I/O or password derivation. Existing button
 gestures are unchanged. Ordinary Wokwi startup passed manual acceptance.
 
-Custom passwords use fresh salt, a versioned verifier and 100,000
+The Step 33.4.1 prototype used fresh salt, a versioned verifier and 100,000
 PBKDF2-HMAC-SHA256 iterations. The configuration owner writes the inactive
 NVS slot and checks its contents before switching the active selector.
 Factory reset and its recovery verify removal of credentials and selector.
@@ -1275,3 +1275,361 @@ build identifier to `step-33.4.1`; the static RAM and flash totals above
 still apply. The ordinary Wokwi Basic firmware and LittleFS image were
 restored and temporary forwarding and build overrides were removed.
 Completed regression tests were not repeated.
+
+## Step 33.4.2 configuration mutations and administrator password change
+
+Verified on `main` at `d07f12a9c9e6e9fc022b28b27c2b21095eaf0620` with
+this increment applied in the working tree. Authenticated configuration
+PATCH and password POST are available in opt-in Wokwi. Production access
+remains disabled. Configuration stays on schema 16.
+
+Focused Windows host checks passed for owner merge and typed validation,
+atomic rejection, array replacement, old boot and stale revisions,
+no-op timing, restart-required flags, menu conflicts, mailbox lifetime
+and deferred save/retry. Wire-level host doubles exercised missing and
+malformed If-Match, media type, oversized and incomplete bodies, strict
+JSON tokens, cross-origin rejection, and password envelopes. The credential
+fixture passed rotation, rejection of former credentials, persistence
+across reopen, staged write failure and reset removal. The owner fixture
+covered interrupted reset recovery. These ran with Windows transport or
+storage doubles where applicable, not native ESP32 sockets or NVS.
+
+| Firmware | Static RAM | App flash |
+| --- | ---: | ---: |
+| Production Basic | 69,652 B | 1,256,270 B |
+| Wokwi Basic | 68,348 B | 1,237,810 B |
+| Wokwi Extended, compile only | 55,840 B | 958,022 B |
+| Wokwi HTTP development | 68,828 B | 1,296,218 B |
+
+Both Basic profiles passed `pio run -e esp32dev -e esp32dev_wokwi -j 10`.
+The Wokwi Extended and HTTP builds used `pio run -e esp32dev_wokwi -j 10`
+with isolated build directories and `PLATFORMIO_BUILD_SRC_FLAGS` of
+`-D DIAGNOSTICS_LEVEL=1` and `-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1`, respectively.
+Extended was not executed. Full was not built or executed. No Wokwi session
+ran during implementation. The normal Basic manifest and filesystem image
+are restored. Source review and `git diff --check` passed.
+
+HTTP task stack allocation is 8,192 B (+2,048 B heap at listener start).
+The initial password operation used the existing 100,000-iteration work factor.
+Default and custom authentication, PATCH and password operation duration,
+overall handler time, heap and both task-stack minima can be sampled
+during manual acceptance. Target timings, native request behavior, resource
+headroom during overlap, watchdog margin and physical flash validation
+remain open.
+[Manual mutation checks](DEVELOPMENT.md#manual-wokwi-mutation-checks)
+
+
+### Step 33.4.2 manual findings and focused correction
+
+Group A passed effective PATCH, revision 2 ? 3, pending ? saved with
+stable ETag, and an identical no-op. Group B confirmed 412, 428, 400,
+422, 415, 413 and 401 in the reported negative cases. Rejected requests
+left the full configuration and ETag unchanged. Two early error classes
+also produced truncated responses and curl 56 with nonempty uploads.
+
+The production merge and validator reproduced all five reported 422
+responses against the checked-in Wokwi JSON. The writable-path check
+blocked manual percentage, scrolling text and scrolling foreground color.
+The two-server array reached the schema decoder, which requires three
+canonical slots. The correction supports the three leaves, keeps manual
+brightness live, and marks scrolling changes restart-required. NTP PATCH
+replaces all slots and pads omitted optional entries with empty strings.
+The earlier focused tests exercised approved paths and a full three-server
+array, so they bypassed these two gates. The complete schema and validator
+still check the resulting candidate. Owner diagnostics identify merge,
+decode and validation failures, without logging patch values.
+
+ESP-IDF session processing skips the normal purge on handler failure and
+closes the socket. lwIP can reset a connection when closing with unread
+receive data. This path fits the reported difference between empty and
+nonempty uploads, but the simulator's TCP sequence was not captured.
+Authenticated header rejections now consume at most 6,144 declared bytes
+using 128 bytes of scratch space and a 500 ms deadline. Larger or incomplete
+uploads can still truncate a response. Accepted-body limits are unchanged.
+[ESP-IDF session processing](https://github.com/espressif/esp-idf/blob/v5.5.5/components/esp_http_server/src/httpd_sess.c#L391-L410)
+[lwIP close behavior](https://github.com/lwip-tcpip/lwip/blob/STABLE-2_2_0_RELEASE/src/core/tcp.c#L333-L338)
+
+| Same-session Wokwi capture | Free heap | Minimum free heap | Largest block | HTTP stack headroom |
+| --- | ---: | ---: | ---: | ---: |
+| After Group A | 103,212 B | 14,632 B | 94,196 B | 2,776 B |
+| After Group B | 103,204 B | 14,632 B | 94,196 B | 2,696 B |
+
+The samples show no significant sustained loss. The HTTP stack remains
+8,192 bytes. These captures predate this correction. Manual nested
+acceptance and transport retest remain open.
+
+The focused Windows host regression used the actual Wokwi JSON, owner merge
+and normal codec and validator. All five patches now succeed, including the
+original multi-branch no-op. Follow-up checks covered deferred flash
+isolation during a location save, stable revision on persistence, invalid
+nested input, and a forced candidate allocation failure that returned
+resource unavailable without mutating the configuration. Transport
+doubles covered bounded reads for 415 and 413, the discard cap, Expect
+handling, and a slow body above the discard deadline.
+
+| Corrected firmware | Static RAM | App flash |
+| --- | ---: | ---: |
+| Production Basic | 70,180 B | 1,258,326 B |
+| Wokwi Basic | 68,876 B | 1,239,926 B |
+| Wokwi Extended, compile only | 56,368 B | 961,654 B |
+| Wokwi HTTP development | 69,356 B | 1,298,586 B |
+
+The added 528 B of static RAM retains saved and startup scrolling content,
+the saved manual percentage and alignment padding. Build commands are the
+same as for Step 33.4.2 above. No diagnostic suite or automated Wokwi
+session ran. [Focused manual retest](DEVELOPMENT.md#focused-nested-patch-and-rejection-retest)
+
+### Step 33.4.2 peak heap and persistence correction
+
+Verified on `main` at `d07f12a9c9e6e9fc022b28b27c2b21095eaf0620` with
+the uncommitted increment applied. In the supplied Wokwi run a PATCH was
+accepted at revision 3. During configuration GET polling, persistence
+failed with 5,732 B free, a 1,164 B minimum and a largest block of 2,932 B.
+The decoder needed one contiguous 3,104 B block. The automatic save retry
+succeeded at the same revision. The later weather failure recovered and
+its cause remains unconfirmed.
+
+The save caller holds a 3,104 B configuration candidate and 3,608 B
+validation result. During committed-file inspection or staged read-back
+there is also one inspected or restored configuration, the load scratch,
+and the parsed JSON document. Previously the load additionally kept the
+entire file on heap and the serializer allocated its own 3,104 B candidate
+to preserve its public failure-atomic API. Storage already validates its
+private scratch before publication. It now decodes directly into that scratch
+and reads via a 256 B stack buffer, requesting a matching 256 B VFS buffer.
+The ESP32 VFS default is 4,096 B if resizing fails. The public decoder still
+allocates its own scratch and publishes only after a successful decode.
+Exact staged verification, recovery, and the 16 KiB file bound remain.
+
+| Allocation budget | Before | After |
+| --- | ---: | ---: |
+| Storage decode phase, excluding JSON and filesystem bookkeeping | 23,548 B heap | 13,176 B heap with resized VFS buffer, or about 17,016 B if resizing fails, plus 256 B stack scratch |
+| HTTP configuration response, shipped Wokwi profile | 8,192 B final buffer capacity | 4,552 B exact allocation |
+
+The storage estimate uses the host-measured 7,524 B canonical pretty JSON
+size for the shipped Wokwi profile. It excludes allocator metadata and does
+not represent a device-wide peak. Previously HTTP response growth could
+transiently hold an old and new buffer if reallocation moved it. The
+configured-size JSON document and typed REST snapshot still overlap
+encoding, then are released before sending the complete body. PATCH releases
+its receive buffer before mailbox submission, its patch document after the
+merge, and its canonical document before final owner validation.
+
+Once the owner returns a snapshot, synchronous HTTP encoding and sending
+can overlap a deferred save on the owner. The weather task can hold TLS
+state and a response buffer of up to 16,385 B while reading. The successful
+HTTPS path calls `http.end()` before parsing weather JSON, with HTTP reuse
+disabled, and the body is released when fetching returns. The reported
+run does not identify which HTTP/TLS allocations were live at the failed
+allocation. REST and storage sample internal byte-addressable heap. The
+legacy weather sample uses Arduino's broader internal heap mask.
+
+Focused Windows tests passed short reads and unchanged output on failure,
+public decoder allocation failure, a storage load with only one typed
+scratch allocation permitted, exact staged comparison, size limits,
+backup recovery, transactional failures, and factory reset verification.
+The response fixture used one 4,552 B allocation, checked complete output
+and injected allocation failure. The existing owner host fixture passed
+the nested PATCHes, no-op, persistence isolation, retry and revision checks.
+These tests use filesystem or transport doubles and do not establish
+native timing or heap behavior. The HTTP opt-in logs the parsed-storage
+and encoded-response phases with heap, requested bytes and stack headroom.
+The HTTP startup message now identifies the authenticated REST listener.
+
+| Firmware | Static RAM | App flash |
+| --- | ---: | ---: |
+| Production Basic | 70,180 B | 1,258,598 B |
+| Wokwi Basic | 68,876 B | 1,240,162 B |
+| Wokwi Extended, compile only | 56,368 B | 962,510 B |
+| Wokwi HTTP development | 69,356 B | 1,297,518 B |
+
+All four profiles built. Basic validation used
+`pio run -e esp32dev -e esp32dev_wokwi -j 10`, followed by
+`pio run -e esp32dev -j 10` for the last short-read fix. Isolated HTTP and
+Extended used the existing Wokwi build with their respective overrides.
+The restored Wokwi Basic image corresponds to the final fix. Extended and
+Full were not executed. Full was not built. Source review and
+`git diff --check` passed. Native effectiveness remains pending acceptance
+using the existing PowerShell suite.
+
+
+### Step 33.4.2 GET snapshots during deferred persistence
+
+After the heap changes, manual Wokwi Group A passed including deferred
+persistence and visual Fahrenheit. Group B passed all 16 reported assertions,
+including full 413 and 415 responses with curl exit code 0. Group C passed
+the nested no-op but twice received a 79-byte HTTP 503 while polling GET
+during persistence. The first run later confirmed revision 5 saved with
+its complete data. The first failure's resource sample showed 100,612 B
+free, a 6,180 B minimum and a 94,196 B largest free block. There was no
+reported allocation failure.
+
+The old GET used the mutation mailbox and its 2,000 ms deadline. A
+synchronous LittleFS save occupied the Arduino owner, so an overlapping
+GET could remain pending and reach the pre-claim cancellation path. Its
+compact `request_canceled` response is exactly 79 bytes, matching the
+capture. Neither mailbox spinlock nor an NVS mutex is held across the save.
+A near-deadline successful poll is possible because a ready result is
+collected before the pending-timeout branch.
+
+GET now copies accepted configuration and metadata under a short FreeRTOS
+critical section. Owner publication protects the configuration, revision,
+persistence, restart and handoff state together. Serialization, writes,
+verification and credential operations remain outside the lock. The
+request-local snapshot and exact-sized HTTP response are still released
+at their previous boundaries. There is no permanent second configuration
+copy and no change to the mutation deadlines. Group C now labels its
+baseline and Fahrenheit PATCH and save stages separately. The suite's
+poll timing and acceptance criteria are unchanged.
+
+A focused Windows host fixture used the actual configuration manager,
+a mutex-backed FreeRTOS double and a storage double blocked during the
+owner save. Concurrent snapshot reads completed before the save was
+released and returned a coherent accepted revision and pending status.
+Success and failure published saved and failed at that revision, and the
+retry moved failed to saved. Stale and invalid patches were rejected.
+This verifies the synchronization in the host fixture. Native Wokwi
+Group C remains pending. Concurrent reads across PATCH publication also returned
+matching values and metadata for the revision they observed.
+
+| Firmware | Static RAM | App flash |
+| --- | ---: | ---: |
+| Production Basic | 70,188 B | 1,258,870 B |
+| Wokwi Basic | 68,884 B | 1,240,406 B |
+| Wokwi Extended, compile only | 56,376 B | 962,786 B |
+| Wokwi HTTP development | 69,364 B | 1,299,014 B |
+
+Static RAM is 8 B higher in each profile than the preceding heap correction.
+The HTTP stack remains 8,192 B and the request-local allocation is unchanged.
+Basic builds ran with `pio run -e esp32dev -e esp32dev_wokwi -j 10`.
+The isolated Extended and HTTP builds used `pio run -e esp32dev_wokwi -j 10`
+with the existing Extended and HTTP flags. No diagnostic suite or Wokwi
+session ran. The Group C script parsed successfully and `git diff --check`
+passed. Ordinary Basic and its matching Wokwi LittleFS image were restored.
+
+### Step 33.4.2 password rotation timing
+
+Group C passed manual Wokwi acceptance. D1 rejected an empty password.
+D2 reached the 5,000 ms owner exchange deadline after claim. The
+`outcome_unknown` JSON is 112 bytes with a single-digit operation ID,
+matching the capture. The HTTP task abandoned its reply while the owner
+retained the request. The owner can still activate the credential by
+completing the NVS write and selector update. The subsequent credential
+checks confirmed the old password at the time they ran. Configuration
+ETag and configuration persistence cannot confirm the credential outcome.
+
+The opt-in HTTP build now reports password mailbox wait, owner execution,
+PBKDF2 derivation, and NVS write timing. Its existing HTTP log reports
+credential verification and total request time, and the owner log reports
+internal heap and stack headroom. Collect the serial lines through owner
+completion even if HTTP returns 503. Then check which credential is active.
+After a successful rotation, time one ordinary authenticated GET using the
+custom credential to measure the per-request cost. No credential material
+is logged. The work factor, deadline, and mailbox semantics are unchanged.
+Target timing and D2 acceptance remain pending.
+
+Focused Windows host checks passed for mailbox cancellation and abandonment,
+credential rotation and reopen, NVS failures, malformed selection, and reset.
+The host uses BCrypt and a storage double. Its roughly 77–104 ms per
+derivation is a host reference only. All four PlatformIO profiles compiled.
+
+| Firmware | Static RAM | App flash |
+| --- | ---: | ---: |
+| Production Basic | 70,188 B | 1,258,870 B |
+| Wokwi Basic | 68,884 B | 1,240,406 B |
+| Wokwi Extended, compile only | 56,376 B | 962,786 B |
+| Wokwi HTTP development | 69,364 B | 1,299,430 B |
+
+Builds used `pio run -e esp32dev` and `pio run -e esp32dev_wokwi`
+with the documented Extended and HTTP flags for those two profiles.
+Ordinary Wokwi Basic was restored with the override clear. Its 131,072 B
+LittleFS image contains the current Wokwi configuration byte for byte.
+No firmware diagnostic suite or simulator session ran. `git diff --check`
+passed.
+
+### Step 33.4.2 administrator verifier replacement
+
+Manual Wokwi reported 71.246 seconds for the previous password derivation,
+a password-change timeout, and a CPU 0 task watchdog reboot on subsequent
+authentication. Version 2 uses mbed TLS SHA-256 over a fresh 16-byte random
+salt followed by the password bytes. The 32-byte digest is compared in
+constant time. Version 1 and other unsupported records fail closed. The
+existing NVS selector, rotation mailbox, throttling, request limits, and
+schema 16 configuration remain unchanged.
+
+Salting prevents reuse of precomputed hashes across records, but the fast
+digest makes offline guessing inexpensive if NVS is copied. The HTTP
+listener is restricted to trusted local-network use and must never be
+exposed directly to the internet. Plain HTTP Basic can expose credentials
+to interception and replay. Use a strong, unique administrator password.
+
+Focused host checks against the actual credential storage code passed with
+a BCrypt SHA-256 adapter and an NVS double. They covered a known answer,
+fresh salts, rotation, wrong passwords, NVS failures, reopen, unsupported
+versions and reset. The existing Group D script parsed and passed mocked
+REST contract checks without edits. Native Wokwi and physical ESP32
+authentication timing remain unverified. Recover obsolete Wokwi state
+through the clock's physical Factory Reset menu before repeating Group D.
+
+| Firmware | Static RAM | App flash |
+| --- | ---: | ---: |
+| Production Basic | 70,188 B | 1,258,870 B |
+| Wokwi Basic | 68,884 B | 1,240,406 B |
+| Wokwi Extended, compile only | 56,376 B | 963,018 B |
+| Wokwi HTTP development | 69,364 B | 1,299,550 B |
+
+Verification used `main` at `d07f12a9`. Builds used
+`pio run -e esp32dev -j 10` and `pio run -e esp32dev_wokwi -j 10`
+with the documented Extended and HTTP flags for those profiles. Ordinary
+Wokwi Basic was rebuilt with the override clear. The restored 131,072 B
+LittleFS image contains the current Wokwi configuration byte for byte.
+No firmware diagnostic suite or simulator session ran. `git diff --check`
+passed.
+
+### Step 33.4.2 final acceptance
+
+Step 33.4.2 is functionally complete for opt-in Wokwi. The final salted
+SHA-256 implementation recorded 38 manual acceptance passes, zero failures
+and one measurement deferred. Groups A–C were repeated on the final firmware.
+
+| Group | Result | Coverage |
+| --- | --- | --- |
+| A | 4/4 passed | Configuration mutations, deferred persistence, no-ops and live display integration |
+| B | 16/16 passed | Validation, atomic rejection, revision preconditions, complete error responses and configuration integrity |
+| C | 9/9 passed | Multi-branch updates, brightness, physical menu changes, restart requirements, NTP replacement and configuration restoration |
+| D | 4/4 passed | Password validation and rotation, old and new credentials, credential isolation |
+| E1 | Passed | Repeated custom-authenticated GETs and resource stability |
+| E2 | Not measured, deferred to Step 32 | Detailed internal custom verification and password derivation timings were unavailable in the retained serial log |
+| F | 4/4 passed | Configuration and credential persistence across restart, previous-boot ETag rejection and factory reset |
+
+Password rotation returned HTTP 204 in 240 ms. The old password returned
+401 in 147 ms and the new password returned 200 in 173 ms. Five timed
+custom-authenticated configuration GETs measured 347/1,019/2,077 ms
+minimum/mean/maximum. Successful configuration-owner operations took
+approximately 93–110 ms. Display rendering maintained approximately 30 FPS,
+and LittleFS used 24,576 of 131,072 bytes.
+
+Group E free heap moved from 102,072 to 102,064 bytes, with minimum heap
+unchanged at 22,348 bytes and the largest block unchanged at 94,196 bytes.
+Final A–B regression minimum heap was 22,328 bytes. The lowest observed
+HTTP stack headroom in the final regression log was 2,760 bytes.
+Final Group C diagnostics were captured during weather retrieval after
+restart, and a later serial message confirmed that retrieval succeeded.
+The heap observations span different boots and background service phases
+and cannot be used as controlled memory benchmarks.
+
+Final acceptance reported no unexpected HTTP failures, configuration save
+failures, allocation failures or watchdog crashes. Step 32 retains detailed
+authentication timing, physical ESP32 performance, peak concurrent resource
+consumption and long-term stability. The
+[salted SHA-256 trade-off and trusted-local-network restriction](DECISIONS.md#step-3341-administrator-verifier)
+still apply to unencrypted HTTP Basic.
+
+Closure on `main` at `d07f12a9` included a focused diff review and
+`git diff --check`. The previous four builds and focused host checks remain
+the validation baseline. Only ordinary Wokwi Basic was rebuilt for closure
+with `pio run -e esp32dev_wokwi -j 10`. It used 68,884 B static RAM and
+1,240,406 B application flash. The restored 131,072 B LittleFS image contains
+the repository's schema 16 Wokwi defaults byte for byte. The temporary port
+forward and build override were cleared. A compile-gate check confirmed that
+production excludes the REST listener even with the opt-in flag defined.

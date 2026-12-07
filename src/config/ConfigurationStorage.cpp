@@ -9,6 +9,7 @@
 #include "ValidationResult.h"
 
 #include <Arduino.h>
+#include <algorithm>
 #include <LittleFS.h>
 
 #include <memory>
@@ -26,6 +27,75 @@ namespace
 
     constexpr char TemporaryConfigurationPath[] =
         "/config.tmp.json";
+
+    // Bound file reads to the size checked at open. Buffer short chunks so
+    // ArduinoJson's single-byte reads never require a heap-sized file copy.
+    class BufferedConfigurationInput final : public Stream
+    {
+    public:
+        static constexpr size_t BufferSize = 256;
+
+        BufferedConfigurationInput(File& file, size_t size) : _file(file), _remaining(size) {}
+
+        int available() override { return static_cast<int>(_remaining + _count - _offset); }
+        int peek() override { return refill() ? _buffer[_offset] : -1; }
+        int read() override
+        {
+            const int byte = peek();
+            if (byte >= 0)
+                ++_offset;
+            return byte;
+        }
+
+        size_t readBytes(char* output, size_t length) override
+        {
+            size_t copied = 0;
+            while (copied < length && refill())
+            {
+                const size_t count = std::min(length - copied, _count - _offset);
+                memcpy(output + copied, _buffer + _offset, count);
+                _offset += count;
+                copied += count;
+            }
+            return copied;
+        }
+
+        size_t write(uint8_t) override { return 0; }
+
+        bool finish()
+        {
+            // Preserve full-file read error detection even if parsing stopped early.
+            do { _offset = _count; } while (refill());
+            return !_failed && _remaining == 0;
+        }
+
+    private:
+        bool refill()
+        {
+            if (_offset < _count)
+                return true;
+            if (_failed || !_remaining)
+                return false;
+            const size_t requested = std::min(_remaining, sizeof(_buffer));
+            _count = _file.read(_buffer, requested);
+            _offset = 0;
+            if (_count != requested)
+            {
+                _failed = true;
+                _count = 0;
+                return false;
+            }
+            _remaining -= _count;
+            return true;
+        }
+
+        File& _file;
+        size_t _remaining;
+        size_t _count = 0;
+        size_t _offset = 0;
+        bool _failed = false;
+        uint8_t _buffer[BufferSize];
+    };
 
     bool isValidPath(const char* path)
     {
@@ -902,76 +972,29 @@ ConfigurationStorageResult ConfigurationStorage::load(
         return ConfigurationStorageResult::FileTooLarge;
     }
 
-    // ----------------------------------------
-    // Allocate a bounded input buffer.
-    // ----------------------------------------
-
-    std::unique_ptr<uint8_t[]> buffer(
-        new (std::nothrow) uint8_t[fileSize]
-    );
-
-    if (!buffer)
-    {
-        logConfigurationAllocationFailure("load file bytes", fileSize);
-        file.close();
-
-        return ConfigurationStorageResult::OutOfMemory;
-    }
-
-    // ----------------------------------------
-    // Read the complete configuration file.
-    // ----------------------------------------
-
-    const size_t bytesRead =
-        file.read(
-            buffer.get(),
-            fileSize
-        );
-
-    const bool completeRead =
-        bytesRead == fileSize &&
-        file.position() == fileSize &&
-        file.size() == fileSize;
-
-    file.close();
-
-    if (!completeRead)
-    {
-        return ConfigurationStorageResult::FileReadFailed;
-    }
-
-    // ----------------------------------------
-    // Allocate a temporary configuration.
-    // ----------------------------------------
-
-    std::unique_ptr<ApplicationConfig> candidate(
-        new (std::nothrow) ApplicationConfig{}
-    );
-
+    std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig{});
     if (!candidate)
     {
         logConfigurationAllocationFailure("load candidate", sizeof(ApplicationConfig));
         return ConfigurationStorageResult::OutOfMemory;
     }
 
-    // ----------------------------------------
-    // Deserialize the complete memory buffer.
-    // ----------------------------------------
-
     bool legacy = false;
     uint16_t version = 0;
-    const bool deserialized =
-        ConfigurationSerializer::deserialize(
-            buffer.get(),
-            fileSize,
-            *candidate,
-            validation, &legacy, &version
-        );
-
-    // The input buffer is no longer required.
-    // Release it before semantic validation.
-
-    buffer.reset();
+    // Limit the VFS stdio buffer as well. If the platform cannot resize
+    // it, streaming still avoids the full-file allocation.
+    file.setBufferSize(BufferedConfigurationInput::BufferSize);
+    BufferedConfigurationInput input(file, fileSize);
+    const bool deserialized = ConfigurationSerializer::deserializeScratch(
+        input, *candidate, validation, &legacy, &version);
+    const bool completeRead = input.finish() && file.position() == fileSize && file.size() == fileSize;
+    file.close();
+    if (!completeRead)
+    {
+        // An incomplete file must not be classified using partial parser errors.
+        validation.clear();
+        return ConfigurationStorageResult::FileReadFailed;
+    }
 
     if (!deserialized)
     {
@@ -1771,6 +1794,19 @@ bool ConfigurationStorage::testTemporaryConfiguration(
                   ConfigurationStorageResult::FileTooLarge,
               "File one byte over the limit rejected");
     }
+
+    // The streamed parser must still reject content after the root and
+    // leave the caller's configuration untouched.
+    const auto rewritten = save(TestPath, fixture->source, registry, fixture->validation);
+    boundary = LittleFS.open(TestPath, FILE_APPEND);
+    const bool trailing = boundary && boundary.write(static_cast<uint8_t>('x')) == 1;
+    boundary.close();
+    fixture->restored.display.brightness.manualPercent = 41;
+    check(rewritten == ConfigurationStorageResult::Success && trailing &&
+              load(TestPath, fixture->restored, registry, fixture->validation) ==
+                  ConfigurationStorageResult::DeserializationFailed &&
+              fixture->restored.display.brightness.manualPercent == 41,
+          "Streamed load rejects trailing content without publishing scratch");
 
     fixture->source.display.sequence.entryCount = ConfigurationLimits::MaxDisplaySequenceEntries + 1;
     BoundedPrintBuffer invalidOutput;

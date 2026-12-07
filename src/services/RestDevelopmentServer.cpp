@@ -8,8 +8,13 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
+#include <strings.h>
+#include <sys/socket.h>
 #include "../config/ConfigurationMailbox.h"
 #include "../config/ConfigurationSerializer.h"
+#include "../config/ConfigurationManager.h"
+#include "../config/ConfigurationHeapDiagnostics.h"
 
 RestDevelopmentServer restDevelopmentServer;
 
@@ -51,6 +56,203 @@ namespace
         return send(request, body, static_cast<size_t>(size));
     }
 
+    constexpr char PasswordPath[] = "/api/v1/system/password";
+
+    bool parseEtag(const char* tag, ConfigurationRevision& revision)
+    {
+        if (std::strlen(tag) < 36 || tag[0] != '"' || tag[33] != '-')
+            return false;
+        const auto hex = [](char c) -> int
+        {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            return -1;
+        };
+        for (size_t i = 0; i < revision.boot.size(); ++i)
+        {
+            const int high = hex(tag[1 + 2 * i]);
+            const int low = hex(tag[2 + 2 * i]);
+            if (high < 0 || low < 0)
+                return false;
+            revision.boot[i] = static_cast<uint8_t>(16 * high + low);
+        }
+
+        const char* digit = tag + 34;
+        if (*digit < '0' || *digit > '9' || (*digit == '0' && digit[1] != '"'))
+            return false;
+        unsigned long long value = 0;
+        do
+        {
+            value = value * 10 + (*digit++ - '0');
+            if (value > UINT32_MAX)
+                return false;
+        } while (*digit >= '0' && *digit <= '9');
+        if (digit[0] != '"' || digit[1] != '\0')
+            return false;
+        revision.revision = static_cast<uint32_t>(value);
+        return true;
+    }
+
+    bool sameOrigin(httpd_req_t* request)
+    {
+        char origin[128]{}, host[120]{};
+        if (!httpd_req_get_hdr_value_len(request, "Origin"))
+            return httpd_req_get_hdr_value_str(request, "Origin", origin, sizeof(origin)) == ESP_ERR_NOT_FOUND;
+        return httpd_req_get_hdr_value_str(request, "Origin", origin, sizeof(origin)) == ESP_OK &&
+               httpd_req_get_hdr_value_str(request, "Host", host, sizeof(host)) == ESP_OK &&
+               host[0] && !std::strpbrk(host, "/?#@, \t") &&
+               std::strncmp(origin, "http://", 7) == 0 && strcasecmp(origin + 7, host) == 0;
+    }
+
+    bool readBody(httpd_req_t* request, char* bytes, size_t size, unsigned budgetMs = 5000)
+    {
+        const int socket = httpd_req_to_sockfd(request);
+        const auto deadline = nowMs() + budgetMs;
+        char discard[128];
+        size_t offset = 0;
+        while (offset < size)
+        {
+            const auto now = nowMs();
+            if (now >= deadline)
+                return false;
+            const auto remaining = std::min<uint64_t>(2000, deadline - now);
+            const timeval timeout{static_cast<long>(remaining / 1000),
+                                  static_cast<long>((remaining % 1000) * 1000)};
+            if (setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0)
+                return false;
+            const size_t chunk = bytes ? size - offset : std::min(size - offset, sizeof(discard));
+            const int count = httpd_req_recv(request, bytes ? bytes + offset : discard, chunk);
+            if (!bytes)
+                mbedtls_platform_zeroize(discard, sizeof(discard));
+            if (count <= 0)
+                return false;
+            offset += static_cast<size_t>(count);
+        }
+        return nowMs() <= deadline;
+    }
+
+    esp_err_t rejectMutation(httpd_req_t* request, const char* status, const char* code, const char* message)
+    {
+        // Consume small, already-sent uploads before sending a rejection.
+        // A waiting Expect client, slow body or large upload must not stall
+        // the single HTTP task or trigger the SDK's unrestricted purge.
+        constexpr size_t MaxDiscardBytes = 6144;
+        constexpr unsigned DiscardBudgetMs = 500;
+        if (request->content_len && request->content_len <= MaxDiscardBytes &&
+            !httpd_req_get_hdr_value_len(request, "Expect"))
+            readBody(request, nullptr, request->content_len, DiscardBudgetMs);
+        return error(request, status, code, message);
+    }
+
+    struct RequestReader
+    {
+        const char* cursor;
+        const char* end;
+
+        int read() { return cursor == end ? -1 : static_cast<unsigned char>(*cursor++); }
+        size_t readBytes(char* output, size_t size)
+        {
+            const size_t available = std::min(size, static_cast<size_t>(end - cursor));
+            std::memcpy(output, cursor, available);
+            cursor += available;
+            return available;
+        }
+    };
+
+    bool whitespace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
+    bool strictJsonTokens(const char* cursor, const char* end)
+    {
+        // ArduinoJson accepts some JavaScript extensions. Restrict token
+        // spelling here and leave structure and decoding to ArduinoJson.
+        const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+        char previous = 0;
+        while (cursor != end)
+        {
+            const char c = *cursor++;
+            if (whitespace(c))
+                continue;
+            if (c == '"')
+            {
+                bool closed = false;
+                while (cursor != end)
+                {
+                    const char value = *cursor++;
+                    if (value == '"')
+                    {
+                        closed = true;
+                        break;
+                    }
+                    if (static_cast<unsigned char>(value) < 32)
+                        return false;
+                    if (value == 92)
+                    {
+                        if (cursor == end || !*cursor || !std::strchr("\"\\/bfnrtu", *cursor++))
+                            return false;
+                        if (cursor[-1] == 'u')
+                        {
+                            for (unsigned i = 0; i < 4; ++i)
+                                if (cursor == end || !std::isxdigit(static_cast<unsigned char>(*cursor++)))
+                                    return false;
+                        }
+                    }
+                }
+                if (!closed)
+                    return false;
+            }
+            else if (c == '-' || digit(c))
+            {
+                const char* number = cursor - 1 + (c == '-');
+                if (number == end || !digit(*number))
+                    return false;
+                cursor = number + 1;
+                if (*number != '0')
+                    while (cursor != end && digit(*cursor)) ++cursor;
+                if (cursor != end && *cursor == '.')
+                {
+                    if (++cursor == end || !digit(*cursor))
+                        return false;
+                    while (cursor != end && digit(*cursor)) ++cursor;
+                }
+                if (cursor != end && (*cursor == 'e' || *cursor == 'E'))
+                {
+                    ++cursor;
+                    if (cursor != end && (*cursor == '+' || *cursor == '-')) ++cursor;
+                    if (cursor == end || !digit(*cursor))
+                        return false;
+                    while (cursor != end && digit(*cursor)) ++cursor;
+                }
+                if (cursor != end && !whitespace(*cursor) && !std::strchr(",]}", *cursor))
+                    return false;
+            }
+            else if (const char* literal = c == 't' ? "rue" : c == 'f' ? "alse" : c == 'n' ? "ull" : nullptr)
+            {
+                const auto size = std::strlen(literal);
+                if (static_cast<size_t>(end - cursor) < size || std::memcmp(cursor, literal, size))
+                    return false;
+                cursor += size;
+            }
+            else if ((c == ':' && previous != '"') ||
+                     ((c == '}' || c == ']') && previous == ',') ||
+                     !c || !std::strchr("{}[],:", c))
+                return false;
+            previous = c;
+        }
+        return true;
+    }
+
+    struct RequestBody
+    {
+        std::unique_ptr<char[]> bytes;
+        size_t size;
+        bool secret;
+        ~RequestBody()
+        {
+            if (bytes && secret)
+                mbedtls_platform_zeroize(bytes.get(), size);
+        }
+    };
+
     // Serialize once using the existing Print codec. Grow only as needed and cap
     // allocation at the route's budget. The body is sent as one HTTP response.
     class Body final : public Print
@@ -58,6 +260,20 @@ namespace
     public:
         explicit Body(size_t limit) : _limit(limit) {}
         ~Body() { std::free(_data); }
+        bool reserve(size_t capacity)
+        {
+            if (!capacity || capacity > _limit)
+                return false;
+            auto* data = static_cast<char*>(std::realloc(_data, capacity));
+            if (!data)
+            {
+                logConfigurationAllocationFailure("HTTP response", capacity);
+                return false;
+            }
+            _data = data;
+            _capacity = capacity;
+            return true;
+        }
         size_t write(uint8_t value) override { return write(&value, 1); }
         size_t write(const uint8_t* data, size_t length) override
         {
@@ -66,11 +282,8 @@ namespace
             if (_size + length > _capacity)
             {
                 const size_t capacity = std::min(_limit, std::max(_size + length, _capacity ? _capacity * 2 : size_t{512}));
-                auto* newData = static_cast<char*>(std::realloc(_data, capacity));
-                if (!newData)
+                if (!reserve(capacity))
                     return 0;
-                _data = newData;
-                _capacity = capacity;
             }
             std::memcpy(_data + _size, data, length);
             _size += length;
@@ -86,9 +299,11 @@ namespace
     };
 }
 
-void RestDevelopmentServer::initialize(const ApplicationConfig& config, const CredentialStorage& credentials)
+void RestDevelopmentServer::initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
+                                       const ConfigurationManager& configuration)
 {
     _credentials = &credentials;
+    _configuration = &configuration;
     std::strcpy(_deviceName, config.device.name);
     _weatherEnabled = config.services.weather.enabled;
 }
@@ -122,7 +337,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.core_id = 0;
     config.task_priority = tskIDLE_PRIORITY + 1;
-    config.stack_size = 6144;
+    config.stack_size = 8192;
     config.max_open_sockets = 2;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
@@ -131,7 +346,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     config.keep_alive_count = 2;
     config.recv_wait_timeout = 2;
     config.send_wait_timeout = 2;
-    config.max_uri_handlers = 5;
+    config.max_uri_handlers = 7;
     logHeap("before listener start");
     if (httpd_start(&_server, &config) == ESP_OK)
     {
@@ -151,9 +366,24 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
         }
         if (result == ESP_OK)
         {
+            httpd_uri_t uri{};
+            uri.uri = "/api/v1/config";
+            uri.method = HTTP_PATCH;
+            uri.handler = handle;
+            uri.user_ctx = this;
+            result = httpd_register_uri_handler(_server, &uri);
+            if (result == ESP_OK)
+            {
+                uri.uri = PasswordPath;
+                uri.method = HTTP_POST;
+                result = httpd_register_uri_handler(_server, &uri);
+            }
+        }
+        if (result == ESP_OK)
+        {
             _serving.store(true);
             logHeap("after listener start");
-            Serial.println("[REST-DEV] Authenticated Wokwi read-only server started on port 80");
+            Serial.println("[REST-DEV] Authenticated Wokwi REST server started on port 80");
             return;
         }
         Serial.printf("[REST-DEV] Registration failed: %s\r\n", esp_err_to_name(result));
@@ -200,7 +430,7 @@ esp_err_t RestDevelopmentServer::handle(httpd_req_t* request)
     return static_cast<RestDevelopmentServer*>(request->user_ctx)->dispatch(request, true);
 }
 
-esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredGet)
+esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredRoute)
 {
     if (!_serving.load() || !_permitted.load())
         return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
@@ -249,13 +479,16 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredG
     {
         _consecutiveFailures = 0;
         const auto route = RestReadModel::route(request->uri);
-        if (route == Route::Unknown)
+        const bool passwordPath = std::strcmp(request->uri, PasswordPath) == 0;
+        if (route == Route::Unknown && !passwordPath)
             result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
-        else if (!registeredGet)
+        else if (!registeredRoute)
         {
-            httpd_resp_set_hdr(request, "Allow", "GET");
-            result = error(request, "405 Method Not Allowed", "method_not_allowed", "Only GET is available");
+            httpd_resp_set_hdr(request, "Allow", passwordPath ? "POST" : route == Route::Config ? "GET, PATCH" : "GET");
+            result = error(request, "405 Method Not Allowed", "method_not_allowed", "Method is unavailable for this endpoint");
         }
+        else if (request->method != HTTP_GET)
+            result = mutate(request);
         else if (request->content_len)
         {
             error(request, "400 Bad Request", "invalid_request", "GET requires an empty body");
@@ -279,6 +512,95 @@ esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
     auto exchange = ConfigurationMailbox::Request(new (std::nothrow) ConfigurationRequest);
     if (!exchange)
         return error(request, "503 Service Unavailable", "busy", "Configuration exchange unavailable");
+    if (!_serving.load() || !_permitted.load() || !_configuration ||
+        !_configuration->copySnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
+        return error(request, "503 Service Unavailable", "unavailable", "Configuration snapshot unavailable");
+    return respondSnapshot(request, std::move(exchange));
+}
+
+esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
+{
+    const bool password = request->method == HTTP_POST;
+    if (!sameOrigin(request))
+        return rejectMutation(request, "403 Forbidden", "forbidden", "Cross-origin mutation rejected");
+    char type[40]{};
+    const auto* expectedType = password ? "application/json" : "application/merge-patch+json";
+    if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
+        strcasecmp(type, expectedType) != 0)
+        return rejectMutation(request, "415 Unsupported Media Type", "unsupported_media_type", "Unsupported Content-Type");
+    if (request->content_len > (password ? 256U : 4096U))
+        return rejectMutation(request, "413 Payload Too Large", "payload_too_large", "Request body exceeds limit");
+    if (!request->content_len || !httpd_req_get_hdr_value_len(request, "Content-Length"))
+        return rejectMutation(request, "400 Bad Request", "invalid_request", "Request body and Content-Length required");
+
+    ConfigurationRevision revision;
+    if (!password)
+    {
+        char tag[46]{};
+        if (!httpd_req_get_hdr_value_len(request, "If-Match"))
+            return rejectMutation(request, "428 Precondition Required", "precondition_required", "If-Match is required");
+        if (httpd_req_get_hdr_value_str(request, "If-Match", tag, sizeof(tag)) != ESP_OK ||
+            !parseEtag(tag, revision))
+            return rejectMutation(request, "400 Bad Request", "invalid_request", "One strong configuration ETag is required");
+    }
+
+    ConfigurationMailbox::Request command;
+    {
+        RequestBody body{std::unique_ptr<char[]>(new (std::nothrow) char[request->content_len]),
+                         request->content_len, password};
+        if (!body.bytes)
+            return error(request, "503 Service Unavailable", "unavailable", "Request storage unavailable");
+        if (!readBody(request, body.bytes.get(), body.size))
+            return error(request, "400 Bad Request", "invalid_request", "Request body incomplete");
+
+        RequestReader reader{body.bytes.get(), body.bytes.get() + body.size};
+        if (!strictJsonTokens(reader.cursor, reader.end))
+            return error(request, "400 Bad Request", "invalid_request", "Malformed JSON");
+        JsonDocument document;
+        const auto parsed = deserializeJson(document, reader, DeserializationOption::NestingLimit(12));
+        if (parsed == DeserializationError::NoMemory)
+            return error(request, "503 Service Unavailable", "unavailable", "Request storage unavailable");
+        while (reader.cursor != reader.end && whitespace(*reader.cursor))
+            ++reader.cursor;
+        if (parsed || reader.cursor != reader.end || !document.is<JsonObject>())
+            return error(request, "400 Bad Request", "invalid_request", "A complete JSON object is required");
+
+        command.reset(new (std::nothrow) ConfigurationRequest);
+        if (!command)
+            return error(request, "503 Service Unavailable", "busy", "Configuration exchange unavailable");
+        if (password)
+        {
+            const auto value = document["newPassword"].as<JsonString>();
+            bool valid = document.size() == 1 && value.size() > 0 &&
+                value.size() <= CredentialStorage::MaxAdministratorPassword;
+            for (size_t i = 0; i < value.size(); ++i)
+                valid &= static_cast<uint8_t>(value.c_str()[i]) >= 32 && static_cast<uint8_t>(value.c_str()[i]) <= 126;
+            if (valid)
+            {
+                auto& change = command->data.emplace<AdministratorPasswordChange>();
+                change.size = value.size();
+                std::memcpy(change.bytes, value.c_str(), change.size);
+            }
+            if (value.c_str())
+                mbedtls_platform_zeroize(const_cast<char*>(value.c_str()), value.size());
+            if (!valid)
+                return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid password request");
+        }
+        else
+        {
+            command->expected = revision;
+            command->data.emplace<JsonDocument>(std::move(document));
+        }
+    }
+    return exchange(request, std::move(command), password);
+}
+
+esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMailbox::Request exchange, bool password)
+{
+    if (!_serving.load() || !_permitted.load())
+        return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
+    if (auto* change = std::get_if<AdministratorPasswordChange>(&exchange->data))
+        change->submittedUs = esp_timer_get_time();
     const auto id = configurationMailbox.submit(exchange);
     if (!id)
         return error(request, "503 Service Unavailable", "busy", "Configuration owner is busy");
@@ -288,22 +610,52 @@ esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
     Wait result;
     do
     {
-        const bool expire = !_serving.load() || !_permitted.load() || nowMs() - started >= WaitMs;
+        const bool expire = !_serving.load() || !_permitted.load() || nowMs() - started >= (password ? 5000 : WaitMs);
         result = configurationMailbox.collect(id, exchange, expire);
         if (result == Wait::Pending)
             vTaskDelay(1);
     } while (result == Wait::Pending);
     if (result == Wait::Canceled)
-        return error(request, "503 Service Unavailable", "request_canceled", "Snapshot request canceled before claim");
+        return error(request, "503 Service Unavailable", "request_canceled", "Request canceled before claim");
     if (result == Wait::OutcomeUnknown)
         return error(request, "503 Service Unavailable", "outcome_unknown", "Configuration owner already claimed the request", id);
-    if (result != Wait::Ready || exchange->result != ConfigurationUpdateResult::Success)
-        return error(request, "503 Service Unavailable", "unavailable", "Configuration snapshot unavailable");
+    if (result != Wait::Ready)
+        return error(request, "503 Service Unavailable", "unavailable", "Owner response unavailable");
+    using Update = ConfigurationUpdateResult;
+    if (exchange->result == Update::RevisionConflict)
+        return error(request, "412 Precondition Failed", "revision_mismatch", "Configuration revision changed");
+    if (exchange->result == Update::ValidationFailed)
+        return error(request, "422 Unprocessable Entity", "validation_failed", "Configuration patch rejected");
+    if (exchange->result == Update::PersistenceFailed && password)
+        return error(request, "500 Internal Server Error", "persistence_failed", "Password could not be saved");
+    if (exchange->result != Update::Success)
+        return error(request, "503 Service Unavailable", "unavailable", "Owner operation unavailable");
+    if (password)
+    {
+        httpd_resp_set_status(request, "204 No Content");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(request, "Connection", "close");
+        return httpd_resp_send(request, nullptr, 0);
+    }
 
+    return respondSnapshot(request, std::move(exchange));
+}
+
+esp_err_t RestDevelopmentServer::respondSnapshot(httpd_req_t* request, ConfigurationMailbox::Request exchange)
+{
     const auto& snapshot = std::get<ConfigurationSnapshot>(exchange->data);
     Body body(ConfigurationLimits::MaxConfigurationFileSize);
-    if (!ConfigurationSerializer::serialize(snapshot.config, body, false))
-        return error(request, "500 Internal Server Error", "serialization_failed", "Configuration JSON unavailable");
+    {
+        ConfigurationHeapAllocator allocator("HTTP configuration JSON");
+        JsonDocument document(&allocator);
+        if (!ConfigurationSerializer::buildDocument(snapshot.config, document))
+            return error(request, "500 Internal Server Error", "serialization_failed", "Configuration JSON unavailable");
+        const auto size = measureJson(document);
+        if (!body.reserve(size) || serializeJson(document, body) != size)
+            return error(request, "500 Internal Server Error", "serialization_failed", "Configuration JSON unavailable");
+        static bool reported = false; // HTTP task only.
+        logConfigurationHeapSample("HTTP config encoded", size, reported);
+    }
     char tag[46];
     RestReadModel::etag(snapshot.revision, tag);
     const char* persistence = snapshot.persistence == ConfigurationPersistence::Saved ? "saved" :
@@ -325,7 +677,7 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
     switch (route)
     {
         case Route::System:
-            RestReadModel::system(root, _deviceName, "step-33.4.1-" __DATE__ " " __TIME__, nowMs(), _address.load());
+            RestReadModel::system(root, _deviceName, "step-33.4.2-" __DATE__ " " __TIME__, nowMs(), _address.load());
             break;
         case Route::Display:
         case Route::Sensors:

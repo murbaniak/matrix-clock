@@ -51,10 +51,9 @@ is added later, reassess session memory, handshake latency and Flash costs.
 ## Step 33.3 implementation and acceptance
 
 The five GET routes are implemented in the explicitly opted-in Wokwi Basic
-image. Production and ordinary Wokwi builds leave the server disabled. This
-temporary listener is unauthenticated, must stay on the local development
-machine, and has no mutation routes. The production contract below still
-requires Basic authentication for all nine endpoints.
+image. Production and ordinary Wokwi builds leave the server disabled. The
+development listener requires HTTP Basic authentication and has five read
+routes. Keep it on the local development machine.
 
 The listener uses core 0, priority 1, a 6 KiB stack, two client sessions, and
 two-second send/receive waits. Native keepalive detects dead peers, and
@@ -95,7 +94,7 @@ operation-status endpoint is required.
 
 The OpenAPI document describes the approved authenticated contract. Its
 Step 33.3 development profile lists the five implemented GET operations.
-PATCH, POST and authentication remain planned.
+PATCH and POST remain planned. The production listener stays disabled during REST development.
 
 All routes require HTTP Basic authentication as `admin` and return JSON. The
 initial transport is HTTP on the trusted intranet.
@@ -220,12 +219,13 @@ to the internet, including through port forwarding. HTTPS remains a future
 enhancement and is optional for the initial release.
 [HTTP Basic](https://www.rfc-editor.org/rfc/rfc7617)
 
-Keep initial administrator password setup in Step 35 provisioning. Until
-provisioned, keep the production REST API unavailable. Factory reset clears
-the administrator record through the existing recoverable reset flow.
-Controlled Wokwi development may explicitly configure disposable development
-credentials in isolated test NVS and exercise the same authentication checks.
-Production has no development credential fallback. Keep CORS disabled.
+Use the same `admin:admin` default in both profiles when no custom record
+exists. Malformed or unreadable selected records fail closed. The publicly
+known default should be changed when password management becomes available.
+Step 33.4.2 plans the password-change API and custom-password acceptance.
+Step 34 provides the password change interface. Step 35 covers Wi-Fi
+provisioning. Factory reset restores the administrator default by clearing
+the custom record through its recoverable flow. Keep CORS disabled.
 For browser mutations, require a matching Origin when supplied and reject
 cross-site requests. Use the specified JSON media types and explicit destructive
 confirmation. The account model uses no sessions, authentication tokens,
@@ -243,3 +243,28 @@ Before production exposure, confirm the KDF and its resource cost, enforce
 authentication on every route, and verify administrator credential clearing
 across interrupted factory reset. Measure HTTP overhead before raising the
 connection limits. This design increment changes only documentation.
+
+## Step 33.4.1 authentication
+
+A single gate checks Basic authentication before an application read or
+structured 404/405 response. Unauthenticated requests receive a generic 401
+with `WWW-Authenticate: Basic realm="Matrix Clock"`. All well-formed
+incorrect usernames and passwords take the same verification path. Native
+HTTP parsing may reject invalid wire requests before the gate. After three
+consecutive failures a one-second global cooldown returns 429 with
+`Retry-After: 1`. A successful authentication clears the failure count.
+The header is bounded to 102 bytes and decoded passwords to 64 bytes.
+Password and token scratch buffers are wiped after use.
+
+An absent custom record selects the publicly known `admin` password without
+running the KDF. Production and Wokwi use the same verifier and storage code.
+Custom version 1 records contain a version byte, 16-byte random salt and
+32-byte PBKDF2-HMAC-SHA256 verifier with 100,000 iterations. The owner stages
+and reads back the inactive NVS slot before persisting its selection. Factory
+reset clears both slots and the selector. Manual Wokwi acceptance passed all 12 default-credential test groups.
+The Wokwi opt-in controls listener
+activation. Production activation remains outside this increment.
+
+HTTP Basic over unencrypted HTTP exposes credentials to interception and
+replay. Use only on a trusted local network. Never expose it directly to the
+internet. [Wokwi authentication and measurement procedure](DEVELOPMENT.md#manual-wokwi-authentication-checks)

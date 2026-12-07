@@ -10,6 +10,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_heap_caps.h>
+#include <bootloader_random.h>
 
 #include <string.h>
 
@@ -124,6 +125,45 @@ namespace
             static_cast<long>(after.largestFreeBlock) -
             static_cast<long>(before.largestFreeBlock)
         );
+    }
+
+    bool testAdministratorCredentials(CredentialStorage& storage)
+    {
+        constexpr uint8_t password[] = "diagnostic-password";
+        constexpr uint8_t wrongPassword[] = "wrong-password";
+        const auto verifies = [&](const CredentialStorage& instance)
+        {
+            return instance.verifyAdministratorPassword(password, sizeof(password) - 1);
+        };
+
+        constexpr uint8_t defaultPassword[] = "admin";
+        const auto defaults = [&](const CredentialStorage& instance)
+        {
+            bool usedDefault = false;
+            return instance.verifyAdministratorPassword(defaultPassword, sizeof(defaultPassword) - 1,
+                                                        &usedDefault) && usedDefault;
+        };
+        const bool absent = storage.clearAdministratorCredentials() == Result::Success &&
+            defaults(storage) && !verifies(storage);
+        bootloader_random_enable();
+        const bool initialized = storage.setAdministratorPassword(password, sizeof(password) - 1);
+        bootloader_random_disable();
+
+        CredentialStorage reopened(CredentialStorage::DiagnosticNamespace::Test);
+        const bool persisted = reopened.begin() && verifies(reopened) && !defaults(reopened) &&
+            !reopened.verifyAdministratorPassword(wrongPassword, sizeof(wrongPassword) - 1);
+
+        Preferences preferences;
+        bool corrupted = false;
+        if (preferences.begin(TestNamespace, false))
+        {
+            const uint8_t bad[49]{};
+            corrupted = preferences.putBytes("adminAlternate", bad, sizeof(bad)) == sizeof(bad);
+            preferences.end();
+        }
+        const bool rejected = corrupted && !verifies(reopened) && !defaults(reopened);
+        const bool cleared = storage.clearAdministratorCredentials() == Result::Success;
+        return absent && initialized && persisted && rejected && cleared && !verifies(reopened) && defaults(reopened);
     }
 
     // ------------------------------------------------------------
@@ -1249,6 +1289,9 @@ Diagnostics::Result CredentialStorageTest::run()
 
         if (initialCleanupSucceeded)
         {
+            check(statistics, testAdministratorCredentials(storage),
+                  "Administrator verifier persists, rejects malformed records and can be erased");
+
             testMissingCredentials(
                 storage,
                 statistics

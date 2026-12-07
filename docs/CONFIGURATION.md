@@ -488,3 +488,9 @@ Measurements and events remain in Celsius. Production, Wokwi and both compiled
 factory profiles use the same unit and temperature acquisition defaults.
 The existing clock preference
 remains at `display.views.time.use24HourFormat`, edited through **Format ? Time Format**.
+
+The administrator verifier is stored in dedicated NVS slots and is never part of
+schema 16 or its JSON projection. Factory reset erases and verifies absence
+of Wi-Fi credentials and custom administrator records before clearing the reset marker.
+With no custom record, the default administrator password is `admin`.
+Recovery repeats these erasures safely. See [REST authentication](REST_API.md#step-3341-authentication).

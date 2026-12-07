@@ -428,3 +428,14 @@ The development listener and persistence logs use the same internal
 byte-addressable heap scope as REST diagnostics. The weather service uses
 Arduino's broader internal heap scope. See the
 [heap sampling notes](DEVELOPMENT.md#heap-diagnostic-semantics).
+
+### Step 33.4.1 administrator authentication
+
+The HTTP task authenticates native GET and route-error callbacks through one
+dispatch gate before invoking a read. The request checks the NVS selector under a short lock. An absent custom
+record uses the default password without running the KDF. A selected custom
+record is copied under the lock and verified after releasing it. The owner
+stages the inactive slot before writing the selector. The Arduino owner is the only NVS writer for this
+record and withdraws HTTP permission before factory reset. The handler checks
+permission again after verification. There is no retained administrator state
+in the server. The credential is outside the configuration owner exchange.

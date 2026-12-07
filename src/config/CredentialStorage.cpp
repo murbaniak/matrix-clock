@@ -1,13 +1,60 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <nvs.h>
+#include <esp_random.h>
+#include <mbedtls/pkcs5.h>
+#include <mbedtls/platform_util.h>
 #include <string.h>
+#include <mutex>
 
 #include "CredentialStorage.h"
 #include "WiFiCredentials.h"
 
+// The installed mbed TLS header declares this C symbol without a C++ guard.
+extern "C" {
+#include <mbedtls/constant_time.h>
+}
+
 namespace
 {
+    constexpr const char* AdministratorKeys[] = {"adminPrimary", "adminAlternate"};
+    constexpr char AdministratorSlotKey[] = "adminSlot";
+    constexpr uint8_t DefaultAdministratorSlot = 2;
+    std::mutex administratorMutex;
+
+    bool readAdministratorSlot(nvs_handle_t handle, uint8_t& slot)
+    {
+        slot = 0;
+        const auto result = nvs_get_u8(handle, AdministratorSlotKey, &slot);
+        if (result == ESP_ERR_NVS_NOT_FOUND)
+        {
+            nvs_type_t type;
+            slot = DefaultAdministratorSlot;
+            return nvs_find_key(handle, AdministratorSlotKey, &type) == ESP_ERR_NVS_NOT_FOUND &&
+                nvs_find_key(handle, AdministratorKeys[0], &type) == ESP_ERR_NVS_NOT_FOUND &&
+                nvs_find_key(handle, AdministratorKeys[1], &type) == ESP_ERR_NVS_NOT_FOUND;
+        }
+        return result == ESP_OK && slot <= DefaultAdministratorSlot;
+    }
+
+    constexpr uint8_t AdministratorVersion = 1;
+    constexpr unsigned AdministratorIterations = 100000;
+    struct AdministratorRecord
+    {
+        uint8_t version;
+        uint8_t salt[16];
+        uint8_t verifier[32];
+    };
+    static_assert(sizeof(AdministratorRecord) == 49);
+
+    bool deriveAdministratorVerifier(const uint8_t* password, size_t length,
+                                     const AdministratorRecord& record, uint8_t* verifier)
+    {
+        return mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, password, length,
+            record.salt, sizeof(record.salt), AdministratorIterations,
+            sizeof(record.verifier), verifier) == 0;
+    }
+
     bool isValidCredentials(
         const WiFiCredentials& credentials)
     {
@@ -214,6 +261,24 @@ CredentialStorage::saveWiFiCredentials(
 CredentialStorageResult
 CredentialStorage::clearWiFiCredentials()
 {
+    return clearCredential(WiFiCredentialsKey);
+}
+
+CredentialStorageResult CredentialStorage::clearAdministratorCredentials()
+{
+    const std::lock_guard<std::mutex> lock(administratorMutex);
+    for (const auto* key : AdministratorKeys)
+    {
+        const auto result = clearCredential(key);
+        if (result != CredentialStorageResult::Success)
+            return result;
+    }
+    const auto obsolete = clearCredential("administrator"); // Pre-acceptance Wokwi seed.
+    return obsolete == CredentialStorageResult::Success ? clearCredential(AdministratorSlotKey) : obsolete;
+}
+
+CredentialStorageResult CredentialStorage::clearCredential(const char* key)
+{
     if (!_available)
     {
         return CredentialStorageResult::StorageUnavailable;
@@ -223,14 +288,102 @@ CredentialStorage::clearWiFiCredentials()
     if (nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
         return CredentialStorageResult::RemoveFailed;
 
-    const auto result = nvs_erase_key(handle, WiFiCredentialsKey);
+    const auto result = nvs_erase_key(handle, key);
     const bool erased = result == ESP_ERR_NVS_NOT_FOUND ||
                         (result == ESP_OK && nvs_commit(handle) == ESP_OK);
-    size_t size = 0;
-    const bool absent = erased &&
-        nvs_get_blob(handle, WiFiCredentialsKey, nullptr, &size) == ESP_ERR_NVS_NOT_FOUND;
+    nvs_type_t type;
+    const bool absent = erased && nvs_find_key(handle, key, &type) == ESP_ERR_NVS_NOT_FOUND;
     nvs_close(handle);
     return absent ? CredentialStorageResult::Success : CredentialStorageResult::RemoveFailed;
+}
+
+bool CredentialStorage::verifyAdministratorPassword(const uint8_t* password, size_t length,
+                                                    bool* usedDefault) const
+{
+    if (usedDefault)
+        *usedDefault = false;
+    if (!_available || !password || !length || length > MaxAdministratorPassword)
+        return false;
+
+    AdministratorRecord record{};
+    {
+        const std::lock_guard<std::mutex> lock(administratorMutex);
+        nvs_handle_t handle;
+        if (nvs_open(_namespace, NVS_READONLY, &handle) != ESP_OK)
+            return false;
+
+        uint8_t slot = 0;
+        const bool selected = readAdministratorSlot(handle, slot);
+        if (selected && slot == DefaultAdministratorSlot)
+        {
+            nvs_close(handle);
+            if (usedDefault)
+                *usedDefault = true;
+            return length == sizeof("admin") - 1 && mbedtls_ct_memcmp(password, "admin", length) == 0;
+        }
+        size_t size = sizeof(record);
+        const auto result = selected ? nvs_get_blob(handle, AdministratorKeys[slot], &record, &size)
+                                     : ESP_ERR_NVS_INVALID_STATE;
+        nvs_close(handle);
+        if (result != ESP_OK || size != sizeof(record) || record.version != AdministratorVersion)
+            return false;
+    }
+
+    uint8_t verifier[sizeof(record.verifier)]{};
+    const bool valid = deriveAdministratorVerifier(password, length, record, verifier) &&
+        mbedtls_ct_memcmp(verifier, record.verifier, sizeof(verifier)) == 0;
+    mbedtls_platform_zeroize(verifier, sizeof(verifier));
+    return valid;
+}
+
+bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t length)
+{
+    // Configuration owner only. The runtime caller must have an active RNG
+    // entropy source, such as the Wi-Fi radio used by the management interface.
+    if (!_available || !password || !length || length > MaxAdministratorPassword)
+        return false;
+    for (size_t i = 0; i < length; ++i)
+        if (password[i] < 32 || password[i] == 127)
+            return false;
+
+    AdministratorRecord record{};
+    record.version = AdministratorVersion;
+    esp_fill_random(record.salt, sizeof(record.salt));
+    if (!deriveAdministratorVerifier(password, length, record, record.verifier))
+        return false;
+
+    const std::lock_guard<std::mutex> lock(administratorMutex);
+    nvs_handle_t handle;
+    if (resetMarker() != ResetMarker::Clear || nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
+        return false;
+
+    uint8_t current = 0;
+    bool saved = false;
+    if (readAdministratorSlot(handle, current) &&
+        (current != DefaultAdministratorSlot ||
+         (nvs_set_u8(handle, AdministratorSlotKey, current) == ESP_OK && nvs_commit(handle) == ESP_OK)))
+    {
+        const uint8_t next = current == 1 ? 0 : 1;
+        AdministratorRecord verified{};
+        size_t size = sizeof(verified);
+        // Commit and verify the inactive slot before selecting it.
+        const bool staged = nvs_set_blob(handle, AdministratorKeys[next], &record, sizeof(record)) == ESP_OK &&
+            nvs_commit(handle) == ESP_OK &&
+            nvs_get_blob(handle, AdministratorKeys[next], &verified, &size) == ESP_OK &&
+            size == sizeof(verified) && mbedtls_ct_memcmp(&record, &verified, sizeof(record)) == 0;
+        if (staged)
+        {
+            saved = nvs_set_u8(handle, AdministratorSlotKey, next) == ESP_OK && nvs_commit(handle) == ESP_OK;
+            if (!saved)
+            {
+                // NVS may have written the new value before reporting an error.
+                if (nvs_set_u8(handle, AdministratorSlotKey, current) == ESP_OK)
+                    nvs_commit(handle);
+            }
+        }
+    }
+    nvs_close(handle);
+    return saved;
 }
 
 ResetMarker CredentialStorage::resetMarker() const

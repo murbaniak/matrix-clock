@@ -7,10 +7,12 @@
 #include <atomic>
 #include <esp_http_server.h>
 
+class CredentialStorage;
+
 class RestDevelopmentServer
 {
 public:
-    void initialize(const ApplicationConfig& config);
+    void initialize(const ApplicationConfig& config, const CredentialStorage& credentials);
     void permit(bool permitted) { _permitted.store(permitted); }
     void updateNetwork(uint32_t address, uint64_t now);
     bool needsRuntime() const { return _serving.load(); }
@@ -21,8 +23,13 @@ public:
 private:
     static esp_err_t handle(httpd_req_t* request);
     static esp_err_t routeError(httpd_req_t* request, httpd_err_code_t error);
+    esp_err_t dispatch(httpd_req_t* request, bool registeredGet);
     esp_err_t respond(httpd_req_t* request, RestReadModel::Route route);
     esp_err_t respondConfig(httpd_req_t* request);
+
+    const CredentialStorage* _credentials = nullptr; // Published before listener startup.
+    unsigned _consecutiveFailures = 0; // HTTP task only.
+    uint64_t _retryAuthenticationAt = 0;
 
     std::atomic<bool> _permitted{false}, _serving{false};
     std::atomic<uint32_t> _address{0}, _displayStack{0}, _weatherStack{0};

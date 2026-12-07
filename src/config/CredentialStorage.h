@@ -3,6 +3,7 @@
 #include "DiagnosticsConfig.h"
 
 #include <stdint.h>
+#include <stddef.h>
 
 struct WiFiCredentials;
 
@@ -52,6 +53,12 @@ public:
     );
 
     CredentialStorageResult clearWiFiCredentials();
+    CredentialStorageResult clearAdministratorCredentials();
+    bool verifyAdministratorPassword(const uint8_t* password, size_t length,
+                                     bool* usedDefault = nullptr) const;
+    bool setAdministratorPassword(const uint8_t* password, size_t length);
+    static constexpr size_t MaxAdministratorPassword = 64;
+
     ResetMarker resetMarker() const;
     bool setResetMarker(bool pending);
 
@@ -72,6 +79,8 @@ private:
     static constexpr const char* _namespace = Namespace;
 
 #endif
+
+    CredentialStorageResult clearCredential(const char* key);
 
     bool _available = false;
 };

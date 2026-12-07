@@ -2,6 +2,7 @@
 #if MATRIX_CLOCK_READ_ONLY_HTTP
 
 #include <Arduino.h>
+#include "RestBasicAuth.h"
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <algorithm>
@@ -85,8 +86,9 @@ namespace
     };
 }
 
-void RestDevelopmentServer::initialize(const ApplicationConfig& config)
+void RestDevelopmentServer::initialize(const ApplicationConfig& config, const CredentialStorage& credentials)
 {
+    _credentials = &credentials;
     std::strcpy(_deviceName, config.device.name);
     _weatherEnabled = config.services.weather.enabled;
 }
@@ -151,7 +153,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
         {
             _serving.store(true);
             logHeap("after listener start");
-            Serial.println("[REST-DEV] Unauthenticated Wokwi read-only server started on port 80");
+            Serial.println("[REST-DEV] Authenticated Wokwi read-only server started on port 80");
             return;
         }
         Serial.printf("[REST-DEV] Registration failed: %s\r\n", esp_err_to_name(result));
@@ -190,23 +192,86 @@ void RestDevelopmentServer::publishStack(uint32_t display, uint32_t weather)
 
 esp_err_t RestDevelopmentServer::routeError(httpd_req_t* request, httpd_err_code_t)
 {
-    if (RestReadModel::route(request->uri) == Route::Unknown)
-        return error(request, "404 Not Found", "not_found", "Unknown API endpoint");
-    httpd_resp_set_hdr(request, "Allow", "GET");
-    return error(request, "405 Method Not Allowed", "method_not_allowed", "Only GET is available");
+    return restDevelopmentServer.dispatch(request, false);
 }
 
 esp_err_t RestDevelopmentServer::handle(httpd_req_t* request)
 {
-    auto& server = *static_cast<RestDevelopmentServer*>(request->user_ctx);
-    if (!server._serving.load() || !server._permitted.load())
+    return static_cast<RestDevelopmentServer*>(request->user_ctx)->dispatch(request, true);
+}
+
+esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredGet)
+{
+    if (!_serving.load() || !_permitted.load())
         return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
-    if (request->content_len)
+
+    const int64_t started = esp_timer_get_time();
+    if (nowMs() < _retryAuthenticationAt)
     {
-        error(request, "400 Bad Request", "invalid_request", "GET requires an empty body");
-        return ESP_FAIL; // Close the connection without reading an arbitrary body.
+        httpd_resp_set_hdr(request, "Retry-After", "1");
+        error(request, "429 Too Many Requests", "rate_limited", "Try again in one second");
+        return ESP_FAIL;
     }
-    return server.respond(request, RestReadModel::route(request->uri));
+
+    char authorization[RestBasicAuth::MaxHeader + 1]{};
+    const size_t length = httpd_req_get_hdr_value_len(request, "Authorization");
+    int64_t verificationUs = 0;
+    bool usedDefault = false;
+    const bool authenticated = length <= RestBasicAuth::MaxHeader &&
+        httpd_req_get_hdr_value_str(request, "Authorization", authorization, sizeof(authorization)) == ESP_OK &&
+        RestBasicAuth::verify(authorization, length, [&](const uint8_t* password, size_t size)
+        {
+            const int64_t before = esp_timer_get_time();
+            const bool valid = _credentials && _credentials->verifyAdministratorPassword(password, size, &usedDefault);
+            verificationUs = esp_timer_get_time() - before;
+            return valid;
+        });
+    mbedtls_platform_zeroize(authorization, sizeof(authorization));
+
+    // The configuration owner withdraws permission before marking a reset.
+    // An overlapping verification must still pass the live permission gate.
+    if (!_permitted.load() || !_serving.load())
+        return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
+
+    esp_err_t result;
+    if (!authenticated)
+    {
+        if (++_consecutiveFailures == 3)
+        {
+            _consecutiveFailures = 0;
+            _retryAuthenticationAt = nowMs() + 1000;
+        }
+        httpd_resp_set_hdr(request, "WWW-Authenticate", "Basic realm=\"Matrix Clock\"");
+        error(request, "401 Unauthorized", "unauthorized", "Valid administrator credentials required");
+        result = ESP_FAIL;
+    }
+    else
+    {
+        _consecutiveFailures = 0;
+        const auto route = RestReadModel::route(request->uri);
+        if (route == Route::Unknown)
+            result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
+        else if (!registeredGet)
+        {
+            httpd_resp_set_hdr(request, "Allow", "GET");
+            result = error(request, "405 Method Not Allowed", "method_not_allowed", "Only GET is available");
+        }
+        else if (request->content_len)
+        {
+            error(request, "400 Bad Request", "invalid_request", "GET requires an empty body");
+            result = ESP_FAIL;
+        }
+        else
+            result = respond(request, route);
+    }
+
+    Serial.printf("[REST-DEV] Auth %s verify=%lld us request=%lld us stack=%u B\r\n",
+                  usedDefault ? "default" : "record or rejected",
+                  static_cast<long long>(verificationUs),
+                  static_cast<long long>(esp_timer_get_time() - started),
+                  static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+    // Error handlers must close any connection with an unread body.
+    return request->content_len ? ESP_FAIL : result;
 }
 
 esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
@@ -260,7 +325,7 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
     switch (route)
     {
         case Route::System:
-            RestReadModel::system(root, _deviceName, "step-33.3-" __DATE__ " " __TIME__, nowMs(), _address.load());
+            RestReadModel::system(root, _deviceName, "step-33.4.1-" __DATE__ " " __TIME__, nowMs(), _address.load());
             break;
         case Route::Display:
         case Route::Sensors:
@@ -289,7 +354,7 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
             break;
         }
         default:
-            return routeError(request, HTTPD_404_NOT_FOUND);
+            return error(request, "404 Not Found", "not_found", "Unknown API endpoint");
     }
     Body body(2048);
     if (document.overflowed() || serializeJson(document, body) != measureJson(document))

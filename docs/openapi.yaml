@@ -2,10 +2,11 @@ openapi: "3.1.0"
 info:
   title: "Matrix Clock REST API"
   version: "1.0.0"
-  description: "Approved production contract. Step 33.3 implements five GET operations in the unauthenticated opt-in Wokwi development profile. Authentication and all PATCH and POST operations are planned. See REST_API.md for limits and deployment prerequisites."
+  description: "Approved production contract. Step 33.3 implements five GET operations in the opt-in Wokwi development profile. Step 33.4.1 requires HTTP Basic authentication there. All PATCH and POST operations and production activation are planned. See REST_API.md for limits and deployment prerequisites."
 x-step-33-3-development:
   profile: "Wokwi Basic with MATRIX_CLOCK_WOKWI_HTTP_DEV=1"
-  security: []
+  security: [{"administrator":[]}]
+  authenticationPrecedesRouteErrors: true
   implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics"]
   unsupportedMethodStatus: 405
   unsupportedMethodAllow: "GET"
@@ -342,7 +343,7 @@ components:
     administrator:
       type: "http"
       scheme: "basic"
-      description: "Fixed username admin. Basic authentication over HTTP is for trusted intranets only. Production access is unavailable until credentials are configured. Wokwi may explicitly configure disposable development credentials. HTTPS is optional future work."
+      description: "Fixed username admin. Basic authentication over HTTP is for trusted intranets only. Both profiles use the publicly known admin password only when no custom record exists. Change it through the planned Step 34 web interface. Production remains disabled during REST development. Unencrypted HTTP permits interception and replay. HTTPS is optional future work."
   schemas:
     System:
       type: "object"

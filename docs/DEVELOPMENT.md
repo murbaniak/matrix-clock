@@ -587,18 +587,19 @@ gateway and port availability before treating it as an endpoint failure.
    to = "target:80"
    ```
 
-3. Run **Wokwi: Start Simulator** and keep its tab visible. Wait for
-   `[REST-DEV]` to report port 80, then run these commands on the Windows host.
+3. Run **Wokwi: Start Simulator** and keep its tab visible.
+   Wait for `[REST-DEV]` to report port 80, then run the commands below.
 
    ```powershell
    $matrixApi = 'http://localhost:8180/api/v1'
-   curl.exe --max-time 5 -i "$matrixApi/system"
-   curl.exe --max-time 5 -i "$matrixApi/config"
-   curl.exe --max-time 5 -i "$matrixApi/display"
-   curl.exe --max-time 5 -i "$matrixApi/sensors"
-   curl.exe --max-time 5 -i "$matrixApi/diagnostics"
-   curl.exe --max-time 5 -i "$matrixApi/missing"
-   curl.exe --max-time 5 -i -X PATCH "$matrixApi/config"
+   $matrixUser = 'admin:admin'
+   curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/system"
+   curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/config"
+   curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/display"
+   curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/sensors"
+   curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/diagnostics"
+   curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/missing"
+   curl.exe --max-time 10 -i --user $matrixUser -X PATCH "$matrixApi/config"
    ```
 
    Expect JSON and 200 on the five reads once startup completes, 404 for the
@@ -611,7 +612,7 @@ gateway and port availability before treating it as an endpoint failure.
 
 4. Stop Wokwi, close its tab, remove the temporary forward and rebuild ordinary
    Wokwi Basic with `pio run -e esp32dev_wokwi` with the override clear.
-   The temporary development listener is unauthenticated. Keep it on localhost
+   Keep the authenticated development listener on localhost
    and off untrusted networks. Production builds have no development listener.
 
 ### Wokwi HTTP persistence and heap checks
@@ -670,3 +671,77 @@ selection or local monitoring. The supplied captures do not establish
 whether those two readings came from the same uninterrupted boot.
 Use serial and REST samples from a single uninterrupted boot for a direct
 comparison. The review found no diagnostic code defect to correct.
+
+### Manual Wokwi authentication checks
+
+The default-credential checklist passed in Step 33.4.1. Custom-password
+manual acceptance carries forward to Step 33.4.2.
+[Results and outstanding diagnostics](PROJECT_STATUS.md#step-3341-manual-acceptance-and-diagnostics)
+
+Close any running simulator and build the opt-in image.
+
+```powershell
+$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1'
+pio run -e esp32dev_wokwi
+Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
+```
+
+Enable the localhost forwarding rule in the read-only procedure and start
+Wokwi normally. Wait for the port 80 startup line. No credentials are written
+on startup. On a clean profile, the first request should return 401 and the
+second should return 200.
+
+```powershell
+$matrixApi = 'http://localhost:8180/api/v1'
+$matrixUser = 'admin:admin'
+curl.exe -i "$matrixApi/config"
+curl.exe -i --user $matrixUser "$matrixApi/config"
+curl.exe -i -H 'Authorization: Bearer disposable' "$matrixApi/config"
+curl.exe -i -H 'Authorization: Basic !bad' "$matrixApi/config"
+curl.exe -i "$matrixApi/missing"
+curl.exe -i "$matrixApi/config" # Cooldown probe, expect 429
+Start-Sleep -Seconds 2
+curl.exe -i --user 'guest:admin' "$matrixApi/config"
+curl.exe -i --user 'admin:wrong' "$matrixApi/config"
+curl.exe -i -H 'Authorization: Basic YWRtaW4=' "$matrixApi/config"
+Start-Sleep -Seconds 2
+curl.exe -i -H ('Authorization: Basic ' + ('A' * 100)) "$matrixApi/config"
+foreach ($route in 'system','config','display','sensors','diagnostics') {
+    curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/$route"
+}
+curl.exe -i --user $matrixUser "$matrixApi/missing"
+curl.exe -i --user $matrixUser -X PATCH "$matrixApi/config"
+1..5 | ForEach-Object {
+    curl.exe -sS -o NUL -w "%{http_code} %{time_total}s`n" --user $matrixUser "$matrixApi/config"
+    curl.exe -sS -o NUL -w "%{http_code} %{time_total}s`n" --user 'admin:wrong' "$matrixApi/config"
+}
+curl.exe -sS --user $matrixUser "$matrixApi/diagnostics"
+```
+
+Verify 401 with a Basic challenge, 429 with `Retry-After` during cooldown,
+and authenticated 404/405 for the last two route probes. Confirm a setting
+and probe configuration before and after the deferred save, after the device's
+**Restart** action, and after **Factory Reset**.
+
+```powershell
+curl.exe --max-time 10 -i --user $matrixUser "$matrixApi/config"
+```
+
+Expect pending to become saved at the same ETag. After Restart the same
+credentials and saved setting should survive with a new boot-scoped ETag.
+After Factory Reset, `admin:admin` must return 200. When the password-change API is available, first verify the custom password succeeds and the default
+fails. After reset, confirm the custom password fails and the default succeeds.
+The current HTTP API has no password change endpoint.
+
+Capture default verification time separately from custom verification time
+where a diagnostic fixture can set a custom record. Record serial handler
+time, stack headroom,
+curl wall time, and diagnostics free heap, per-region minimum and largest
+block before and after repeated requests. Check that configuration, diagnostics
+and serial output contain no Authorization value, password, salt, or verifier.
+Check for watchdog resets and
+capture timing during weather retrieval and persistence. Treat the 100,000
+iteration work factor as provisional until these measurements and physical
+ESP32 calibration are complete. The native SDK parser may reject over-limit
+wire headers before a structured API response. Stop Wokwi, remove forwarding
+and restore Wokwi Basic with the override clear.

@@ -5,7 +5,8 @@ delivery is pending. Step 32 remains open with its full validation scope and
 original numbering. Step 33.1 is complete. The [REST design](REST_API.md) and
 [OpenAPI 3.1 contract](openapi.yaml) were approved against `main` at
 `f587411`. Steps 33.2 and 33.3 are complete. Step 33.3 passed manual Wokwi acceptance
-for the read-only API and configuration persistence.
+for the read-only API and configuration persistence. Step 33.4.1 is complete.
+All 12 default-authentication groups passed in Wokwi.
 
 Steps 27.3 and 27.3.1 are complete. All 42 manual Wokwi checks passed
 (23 for Step 27.3 and 19 for Step 27.3.1). Final review used `main` at
@@ -1149,3 +1150,128 @@ setup offered no suitable test mechanism. Concurrent HTTP clients, peak overlap
 with weather HTTPS and persistence, long-duration stability, physical LittleFS
 and NVS, and headroom with authentication and mutations remain open.
 [Physical acceptance checklist](HARDWARE.md#step-32-network-storage-and-memory-acceptance)
+
+
+## Step 33.4.1 HTTP Basic authentication
+
+Verification baseline is `main` at `1bc25c899f320c77c5bf88248da492c258200a42`
+with Step 33.4.1 applied in the working tree. The five existing GET routes
+and route errors share the same authentication gate. Both profiles use
+`admin:admin` when no custom password is selected. The listener remains
+an explicit Wokwi opt-in during this increment. Production HTTP remains
+disabled and configuration retains schema 16.
+
+The reported stall followed the display brightness initialization messages.
+The previous SET+AUX branch ran immediately after that point and before
+Wi-Fi and the later service starts. When both inputs were low it performed
+NVS work and up to two synchronous PBKDF2 derivations before emitting a
+result. The independent AUX long-press restart handler can explain the
+preceding reboot. The log does not identify the exact blocking operation.
+Ordinary startup now only binds the listener's references and does no
+administrator credential I/O or password derivation. Existing button
+gestures are unchanged. Ordinary Wokwi startup passed manual acceptance.
+
+Custom passwords use fresh salt, a versioned verifier and 100,000
+PBKDF2-HMAC-SHA256 iterations. The configuration owner writes the inactive
+NVS slot and checks its contents before switching the active selector.
+Factory reset and its recovery verify removal of credentials and selector.
+A failed selector update attempts to restore the previous selection.
+Physical flash faults that also prevent rollback remain hardware validation.
+
+Focused Windows host checks used a synchronized application path with
+an in-memory NVS double and Windows Base64/BCrypt adapters. They covered
+default and custom authentication, custom record reopen, rotation,
+failed staging and selector updates, malformed and unreadable records,
+idempotent reset, and preservation of unrelated records. On the Windows host, default verification averaged 5.3 ?s with the NVS
+double. BCrypt custom derivations took approximately 94?592 ms under
+build load. These timings are not target benchmarks. The HTTP
+development diagnostics record per-request verification time, handler
+time, heap and stack headroom. Wokwi and physical latency, heap,
+largest block, and watchdog margin for custom verification remain pending.
+Default-credential Wokwi results follow below.
+
+| Firmware | Static RAM | App flash |
+| --- | ---: | ---: |
+| Production Basic | 69,652 B | 1,256,066 B |
+| Wokwi Basic | 68,348 B | 1,237,594 B |
+| Wokwi Extended, compile only | 55,840 B | 953,006 B |
+| Wokwi HTTP development | 68,828 B | 1,285,170 B |
+
+Basic targets used `pio run -e esp32dev -e esp32dev_wokwi -j 10` and
+single-target builds for restoration. Extended and HTTP used
+`pio run -e esp32dev_wokwi -j 10` in isolated directories with
+`PLATFORMIO_BUILD_SRC_FLAGS` set to `-D DIAGNOSTICS_LEVEL=1` and
+`-D MATRIX_CLOCK_WOKWI_HTTP_DEV=1`, respectively. Extended compiled the
+native fixture without executing it. Full was neither built nor executed.
+The host parser and interrupted factory-reset fixtures passed.
+Source review and `git diff --check` passed.
+
+[Authentication contract](REST_API.md#step-3341-authentication)
+[Manual acceptance](DEVELOPMENT.md#manual-wokwi-authentication-checks)
+
+
+### Step 33.4.1 manual acceptance and diagnostics
+
+All 12 Wokwi functional test groups passed.
+
+- Normal startup, default `admin:admin` authentication, rejection of requests
+  without credentials, authenticated configuration retrieval, and ten consecutive
+  successful authenticated configuration requests.
+- Incorrect usernames and passwords, authenticated 404 and 405 responses, all five
+  authenticated GET endpoints, and malformed credentials and unauthenticated route errors.
+- Cooldown after three 401 responses, subsequent 429 responses, and successful
+  authentication after cooldown.
+- Menu change, revision increment, saved status and persistence across Restart.
+- Factory Reset restored default configuration, accepted `admin:admin`, and
+  still rejected unauthenticated requests.
+
+The user observed the full POST sequence after both Restart and Factory Reset.
+Saved status and stable revision were confirmed. The pending state was not
+captured in this run. Step 33.3 validated the pending-to-saved transition.
+
+Ten consecutive configuration requests succeeded (100%). End-to-end latency
+averaged about 1.159 s, with a 1.062 s minimum and a 1.436 s maximum. Individual
+requests measured 105 ms for system, 1,258 ms for configuration, 127 ms for
+display, 136 ms for sensors, and 140 ms for diagnostics. These are Wokwi
+end-to-end measurements with the default password, which bypasses PBKDF2.
+
+| Measurement | After ten configuration requests | After factory reset |
+| --- | ---: | ---: |
+| Free heap | 105,928 B | 47,328 B |
+| Minimum free heap | 16,788 B | 16,216 B |
+| Largest free block | 94,196 B | 18,420 B |
+| Display stack headroom | 1,224 B | 1,220 B |
+| Weather stack headroom | 2,856 B | 3,460 B |
+| HTTP stack headroom | 760 B | 988 B |
+| LittleFS used | 24,576 B | Unrecorded |
+
+The samples represent different runtime phases and cannot establish sustained
+heap loss. Reassess the 760 B HTTP stack headroom during custom verification
+and mutation operations. Stack allocations were left unchanged.
+
+The system response reported 769,155 ms after Restart and 934,614 ms after
+Factory Reset. The firmware forwards `esp_timer_get_time() / 1000` directly.
+ESP-IDF initializes that timer before `app_main`. The firmware does not use
+a simulator clock directly. The captures do not establish the timer origin
+across Wokwi software resets or the timing of each sample relative to POST.
+No firmware defect was identified. Compare serial health uptime and REST
+uptime immediately after the same restart in a follow-up.
+[ESP-IDF timer semantics](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32/api-reference/system/esp_timer.html#obtaining-current-time)
+
+Two initial authenticated configuration requests and one cooldown probe
+experienced TCP resets. Ten subsequent configuration reads succeeded.
+Similar failures predate authentication. Cause remains unconfirmed.
+Carry this into Step 33.5 and physical validation.
+
+Step 33.4.2 carries custom-password update and reopen, default rejection
+after a custom password is set, reset back to default, PBKDF2 calibration and
+HTTP headroom with cryptography and mutations. Subsequent integration and
+physical checks also retain peak overlapping memory, concurrent clients,
+Wi-Fi reconnection and listener lifecycle, long-running stability, and
+native LittleFS and NVS validation.
+
+Finalisation rebuilt only the isolated HTTP opt-in after correcting its
+build identifier to `step-33.4.1`; the static RAM and flash totals above
+still apply. The ordinary Wokwi Basic firmware and LittleFS image were
+restored and temporary forwarding and build overrides were removed.
+Completed regression tests were not repeated.

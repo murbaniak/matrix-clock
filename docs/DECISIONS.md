@@ -271,3 +271,21 @@ keeps only the expected compact byte buffer and compares each byte as the
 reloaded configuration is serialized, using the same codec. The 16 KiB
 file limit applies to measured output and input. Staging, promotion, backup
 recovery and factory-reset ordering retain the existing storage paths.
+
+### Step 33.4.1 administrator verifier
+
+Use the installed mbed TLS PBKDF2-HMAC-SHA256 implementation with a 16-byte
+random salt, a 32-byte verifier and constant-time comparison. Record version
+1 fixes the iteration count at 100,000. The 49-byte blob is separate from the
+Wi-Fi record. Unknown versions, wrong sizes and NVS errors fail closed. A
+single server-wide cooldown follows three failed requests to bound repeated
+derivations without an additional task or a session cache. The initial work
+factor requires target measurements before acceptance. It is a compromise
+between offline guessing cost and per-request CPU cost on the ESP32.
+
+The administrator default is `admin` in both profiles and has no stored
+verifier or startup cost. Custom updates use two private NVS blob slots and
+a selector. This keeps the previous record active while the new record is
+written and read back. Failed selector writes attempt to restore the previous
+selection. Physical flash failures that also prevent recovery are outside the
+host failure-injection guarantees.

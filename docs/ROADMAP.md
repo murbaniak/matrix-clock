@@ -103,11 +103,13 @@ Future client work includes a mobile application and home automation integration
 | 33.2 | Configuration ownership, concurrency and shared application operations. Complete. All 15 manual Wokwi acceptance tests passed. |
 | 33.3 | HTTP server and read-only endpoints. Complete for opt-in Wokwi development. Ten manual groups passed, one deferred. |
 | 33.4 | Configuration updates, runtime commands and authentication |
-| 33.5 | Integration testing, security review and milestone closure |
+| 33.4.1 | HTTP Basic authentication for Wokwi opt-in reads. Complete. All 12 default-authentication Wokwi groups passed. Custom-password acceptance and KDF calibration carry forward. |
+| 33.4.2 | Planned password-change API and manual custom-password acceptance. |
+| 33.5 | Integration testing, security review and milestone closure. Investigate intermittent TCP resets and reassess overlap, concurrency, stack and long-running stability. |
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited
-to trusted intranets. Step 35 owns initial administrator password setup.
+to trusted intranets. Step 34 owns the administrator password change interface. Step 35 remains focused on Wi-Fi provisioning.
 
 The physical menu and REST API will share application services and configuration
 transactions. Factory reset remains a confirmed operation. See the

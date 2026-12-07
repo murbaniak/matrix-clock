@@ -61,6 +61,7 @@ void Diagnostics::reportBasic(
 #include "ContentPresentationTest.h"
 #include "ConfigurationOwnershipTest.h"
 #include "RestReadModelTest.h"
+#include "RestBasicAuthTest.h"
 #include "WeatherTest.h"
 #include "ButtonTest.h"
 #include "AmbientLightTest.h"
@@ -108,6 +109,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Content presentation", assertionResult(ContentPresentationTest::run()));
     reportResult(totals, "Display sequence", assertionResult(DisplaySequenceTest::run()));
     reportResult(totals, "Configuration validation and transactions", ConfigurationTest::run(registry));
+    reportResult(totals, "REST Basic header validation", assertionResult(RestBasicAuthTest::run()));
     reportResult(totals, "REST read-only response model", assertionResult(RestReadModelTest::run()));
     reportResult(totals, "Configuration owner handoff", assertionResult(ConfigurationOwnershipTest::mailbox()));
     reportResult(totals, "Configuration owner transactions", assertionResult(ConfigurationOwnershipTest::transactions(registry)));

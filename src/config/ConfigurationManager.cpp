@@ -764,7 +764,8 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
         return Result::ResetPending;
     }
 
-    if (_credentialStorage->clearWiFiCredentials() != CredentialStorageResult::Success)
+    if (_credentialStorage->clearWiFiCredentials() != CredentialStorageResult::Success ||
+        _credentialStorage->clearAdministratorCredentials() != CredentialStorageResult::Success)
     {
         Serial.println("[RESET] Credential removal failed");
         return Result::ResetPending;

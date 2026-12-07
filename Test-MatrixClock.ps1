@@ -4,7 +4,7 @@
 Matrix Clock acceptance for Wokwi Basic with the development REST listener.
 .DESCRIPTION
 Use disposable settings. All runs A through F, including a manual factory reset.
-Run G, H and I separately. I requires confirmation before a REST factory reset.
+Run G through J separately. I and J require confirmation before a REST factory reset.
 Stop on the first failure. Reconcile uncertain
 mutations through GET or authentication before rerunning. Use the checked-in localhost forward.
 .EXAMPLE
@@ -15,7 +15,7 @@ $new = [pscredential]::new('admin', (Read-Host 'Disposable password' -AsSecureSt
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('A','B','C','D','E','F','G','H','I','All')][string]$Group,
+    [Parameter(Mandatory)][ValidateSet('A','B','C','D','E','F','G','H','I','J','All')][string]$Group,
     [uri]$Api = 'http://localhost:8180/api/v1',
     [pscredential]$Credential,
     [pscredential]$NewCredential,
@@ -56,11 +56,12 @@ function Call {
         [string]$Route,[int]$Status,[string]$Method='GET',
         [string]$Body,[string]$Tag,[string]$Type,
         [string]$Code,[string]$Auth=$script:password,
-        [switch]$NoAuth,[switch]$SecretBody,[switch]$EmptyLength
+        [switch]$NoAuth,[switch]$SecretBody,[switch]$EmptyLength,
+        [switch]$BootProbe,[int]$RequestTimeoutSeconds=$TimeoutSeconds
     )
     # No credentials in command arguments, environment, files or displayed output.
     $options = @('silent','show-error','ipv4','http1.1','include','noproxy = "*"',
-        "max-time = $TimeoutSeconds",
+        "max-time = $RequestTimeoutSeconds",
         "request = $(Quote-Curl $Method)",
         "url = $(Quote-Curl ($apiBase + '/' + $Route))")
     if (!$NoAuth) { $options += 'basic', "user = $(Quote-Curl ('admin:' + $Auth))" }
@@ -87,6 +88,7 @@ function Call {
     $process.StartInfo.RedirectStandardError = $true
     $process.StartInfo.EnvironmentVariables.Remove('SSLKEYLOGFILE')
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    if ($Group -eq 'J') { Write-Host ("  {0:o} {1} /{2}" -f [DateTime]::UtcNow,$Method,$Route) }
     try {
         [void]$process.Start()
         $stdout = $process.StandardOutput.BaseStream.CopyToAsync($buffer)
@@ -128,12 +130,17 @@ function Call {
     } while ($actual -ge 100 -and $actual -lt 200 -and $offset -lt $bytes.Length)
     $size = if ($end -lt 0) { 0 } else { $bytes.Length-$offset }
     $ms = $timer.Elapsed.TotalMilliseconds
+    if ($BootProbe -and $bytes.Length -eq 0 -and $exitCode -in @(7,52,56)) {
+        Write-Host "  Reboot listener unavailable (curl $exitCode)"
+        return
+    }
     Write-Host ('  {0} /{1} HTTP {2} curl {3} {4:N0} ms {5} body bytes' -f $Method,$Route,$actual,$exitCode,$ms,$size)
     Check ($exitCode -eq 0) "curl transport failure ($exitCode). A mutation may have taken effect."
-    Check ($end -ge 0 -and $actual -eq $Status) "Expected HTTP $Status and complete response headers"
+    $stopping = $BootProbe -and $actual -eq 503
+    Check ($end -ge 0 -and ($actual -eq $Status -or $stopping)) "Expected HTTP $Status and complete response headers"
     if ($headers.ContainsKey('Content-Length')) {
         Check ($headers['Content-Length'] -match '^\d+$' -and [long]$headers['Content-Length'] -eq $size) 'Incomplete response body'
-    } elseif ($Code) { throw 'Missing error response Content-Length' }
+    } elseif ($Code -or $stopping) { throw 'Missing error response Content-Length' }
     $raw = $utf8.GetString($bytes,$offset,$size)
     $json = $null
     if ($actual -eq 204) {
@@ -142,6 +149,10 @@ function Call {
         Check ($headers['Content-Type'] -match '^application/json(?:;|$)') 'Expected application/json'
         try { $json = ConvertFrom-Json -InputObject $raw }
         catch { throw 'Invalid or incomplete JSON response' }
+        if ($stopping) {
+            Check ($json.error.code -ceq 'unavailable' -and $json.error.message -ceq 'Server is stopping') 'Unexpected HTTP 503 during reboot'
+            return
+        }
         if ($Code) {
             Check ($json.error.code -ceq $Code -and ![string]::IsNullOrWhiteSpace($json.error.message)) "Expected structured REST error $Code"
         }
@@ -207,13 +218,13 @@ function Rebooted($Before,[string]$Instruction) {
     Check ($after.Boot -cne $Before.Boot -and $after.Raw -ceq $Before.Raw -and $after.Save -ceq 'saved' -and $after.Restart -ceq 'false') 'Expected a new boot with the exact saved configuration and no pending restart'
     $after
 }
-function Resources {
+function Resources([switch]$AllowZero) {
     $d = (Call diagnostics 200).Json
     foreach ($key in 'freeHeapBytes','minimumFreeHeapBytes','largestFreeBlockBytes') {
-        Check ($d.$key -is [ValueType] -and $d.$key -gt 0) "Missing or invalid $key"
+        Check ($d.$key -is [ValueType] -and ($d.$key -gt 0 -or ($AllowZero -and $d.$key -eq 0))) "Missing or invalid $key"
     }
     $stacks = $d.taskStackHeadroomBytes
-    Check ($stacks.http -is [ValueType] -and $stacks.http -gt 0) 'Missing or exhausted HTTP stack headroom'
+    Check ($stacks.http -is [ValueType] -and ($stacks.http -gt 0 -or ($AllowZero -and $stacks.http -eq 0))) 'Missing or exhausted HTTP stack headroom'
     Write-Host "  Heap bytes free=$($d.freeHeapBytes) minimum=$($d.minimumFreeHeapBytes) largest=$($d.largestFreeBlockBytes)"
     Write-Host "  Stack headroom bytes HTTP=$($stacks.http) display=$($stacks.display) weather=$($stacks.weather), LittleFS used=$($d.littleFs.usedBytes)"
 }
@@ -525,6 +536,122 @@ function Run-I {
         $reset.Json.display.temperatureUnit -ceq 'celsius' -and $reset.Json.display.views.time.blinkColon -eq $true) 'Expected saved Wokwi factory defaults and a new boot'
     Mark 'HTTP 202 received and reset restored Wokwi defaults and default authentication'
 }
+function Wait-JBoot($Before) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        $remaining = [int][Math]::Ceiling($TimeoutSeconds - $timer.Elapsed.TotalSeconds)
+        if ($remaining -lt 1) { break }
+        $response = Call config 200 -BootProbe -RequestTimeoutSeconds $remaining
+        if ($response) {
+            $snapshot = Snapshot $response
+            if ($snapshot.Boot -cne $Before.Boot) { return $snapshot }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    Check $false 'Timed out waiting for a new boot and REST listener after factory reset'
+}
+function Check-JConfig($Before,$After,[switch]$SettingChanged) {
+    Check ($After.Boot -ceq $Before.Boot -and $After.Restart -ceq $Before.Restart) 'Unexpected reboot or restart requirement in Group J'
+    Check ($After.Save -cne 'failed') 'Device reported a configuration save failure'
+    $expected = $Before.Raw | ConvertFrom-Json
+    $location = $After.Json.device.location
+    $delta = 0
+    if ($SettingChanged) {
+        $expected.display.views.time.blinkColon = !$expected.display.views.time.blinkColon
+        $delta = 1
+    } elseif ($null -eq $expected.device.location.latitude -and $null -eq $expected.device.location.longitude -and
+        $null -ne $location.latitude -and $null -ne $location.longitude) {
+        foreach ($field in 'name','latitude','longitude') { $expected.device.location.$field = $location.$field }
+        $delta = 1
+    }
+    Check ($After.Rev -eq ($Before.Rev + $delta)) 'Unexpected configuration revision during Group J'
+    if ($delta -eq 0) { Same $Before $After }
+    else {
+        Check ($Before.Tag -cne $After.Tag -and (ConvertTo-Json $expected -Depth 20 -Compress) -ceq
+            (ConvertTo-Json $After.Json -Depth 20 -Compress)) 'Unexpected configuration change during Group J'
+    }
+}
+function Wait-JSaved($Expected) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($Expected.Save -cne 'saved') {
+        Check ($Expected.Save -ceq 'pending') 'Device reported a configuration save failure'
+        Check ($timer.Elapsed.TotalSeconds -lt $SaveTimeoutSeconds) 'Timed out waiting for Group J deferred save'
+        Start-Sleep -Milliseconds 500
+        $remaining = [int][Math]::Ceiling($SaveTimeoutSeconds - $timer.Elapsed.TotalSeconds)
+        Check ($remaining -gt 0) 'Timed out waiting for Group J deferred save'
+        $after = Snapshot (Call config 200 -RequestTimeoutSeconds ([Math]::Min($remaining,$TimeoutSeconds)))
+        Check-JConfig $Expected $after
+        $Expected = $after
+    }
+    $Expected
+}
+function Run-J {
+    $script:case = 'J-startup'
+    $before = Config
+    Write-Host 'Group J erases settings and stored Wi-Fi and administrator credentials. Use a disposable Wokwi instance only.'
+    Check ((Read-Host 'Type YES to send factory reset or press Enter to stop') -ceq 'YES') 'Factory reset not confirmed'
+    Accepted (Call system/factory-reset 202 -Method POST -Type application/json -Body '{"confirm":"factory-reset"}')
+    $script:password = 'admin'
+    $startup = Wait-JBoot $before
+    Resources -AllowZero
+    Check ($startup.Save -ceq 'saved' -and $startup.Restart -ceq 'false' -and
+        $startup.Json.display.temperatureUnit -ceq 'celsius' -and $startup.Json.display.views.time.blinkColon -eq $true -and
+        $startup.Json.services.weather.enabled -eq $true) 'Expected saved Wokwi factory defaults with weather enabled'
+    Write-Host "  First configuration location resolved: $($null -ne $startup.Json.device.location.latitude)"
+    Mark 'New boot and startup resource sample captured without waiting for weather'
+
+    $script:case = 'J-save'
+    $base = Config
+    Check-JConfig $startup $base
+    $changed = Patch '{"display":{"views":{"time":{"blinkColon":false}}}}' $base
+    Check-JConfig $base $changed -SettingChanged
+    Check ($changed.Save -ceq 'pending') 'Expected a deferred save after the Group J mutation'
+    Resources -AllowZero
+    $saved = Wait-JSaved $changed
+    Mark 'Configuration mutation persisted'
+
+    $script:case = 'J-restore'
+    $current = Config
+    Check-JConfig $saved $current
+    $restored = Patch '{"display":{"views":{"time":{"blinkColon":true}}}}' $current
+    Check-JConfig $current $restored -SettingChanged
+    $latest = Wait-JSaved $restored
+    Mark 'Original setting restored and persisted'
+
+    $script:case = 'J-stable'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $ready = $false
+    while ($timer.Elapsed.TotalSeconds -lt $SaveTimeoutSeconds) {
+        $remaining = [int][Math]::Ceiling($SaveTimeoutSeconds - $timer.Elapsed.TotalSeconds)
+        if ($remaining -lt 1) { break }
+        $after = Snapshot (Call config 200 -RequestTimeoutSeconds ([Math]::Min($remaining,$TimeoutSeconds)))
+        Check-JConfig $latest $after
+        $latest = $after
+        $remaining = [int][Math]::Ceiling($SaveTimeoutSeconds - $timer.Elapsed.TotalSeconds)
+        if ($remaining -lt 1) { break }
+        $weather = (Call sensors 200 -RequestTimeoutSeconds ([Math]::Min($remaining,$TimeoutSeconds))).Json.weather
+        if ($latest.Save -ceq 'saved' -and $null -ne $latest.Json.device.location.latitude -and
+            $null -ne $latest.Json.device.location.longitude -and $weather.status -ceq 'valid') {
+            $ready = $true
+            break
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    Check $ready 'Timed out waiting for persisted location and a valid weather observation'
+    Resources -AllowZero
+    Mark 'Settled resource sample captured with saved location, saved setting and valid weather'
+
+    $script:case = 'J-overlap'
+    if ($SerialLogPath) {
+        $pattern = '\[LOCATION\].*(?:Resolved location persisted|Persistence heap:|Save failed|Lookup stopped).*|\[SETTINGS\] Save failed.*|\[WEATHER\].*(?:state: (?:resolving|retrieving|ready)|First observation:|Request failed).*|\[REST-DEV\].*(?:server started|Owner patch=|Auth ).*'
+        Write-Host '  Recent serial markers from the supplied capture. Match the reboot and UTC request times before using these as overlap evidence.'
+        Get-Content -LiteralPath $SerialLogPath -Tail 400 |
+            Select-String -Pattern $pattern |
+            Select-Object -Last 30 |
+            ForEach-Object { Write-Host "  $($_.Line)" }
+    }
+    Mark 'Overlap requires matching serial and HTTP evidence from this boot' 'NOT MEASURED'
+}
 $exitStatus = 0
 $tempBody = $null
 try {
@@ -568,6 +695,7 @@ try {
             G { Run-G }
             H { Run-H }
             I { Run-I }
+            J { Run-J }
         }
     }
 } catch {

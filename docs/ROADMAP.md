@@ -106,7 +106,10 @@ Future client work includes a mobile application and home automation integration
 | 33.4.1 | HTTP Basic authentication for Wokwi opt-in reads. Complete. All 12 default-authentication Wokwi groups passed. Custom-password acceptance carries forward. |
 | 33.4.2 | Configuration PATCH and password-change API functionally complete for opt-in Wokwi. Manual acceptance recorded 38 passes, zero failures and one deferred measurement (E2). |
 | 33.4.3 | Display navigation, restart and factory reset complete. All seven planned manual groups passed. Wokwi Basic enables REST and localhost forwarding by default. |
-| 33.5 | Integration testing, security review and milestone closure. Investigate intermittent TCP resets and measure peak concurrent memory use before adding the embedded web interface. Reassess stack and long-running stability. |
+| 33.5 | Integration, security review and validation complete. Step 33 REST phase closed. Group J demonstrated overlap and settled recovery. Physical validation continues in Step 32. |
+
+Step 34 is ready to begin under the
+[web interface resource constraints](DECISIONS.md#step-34-web-interface-resource-constraints).
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited

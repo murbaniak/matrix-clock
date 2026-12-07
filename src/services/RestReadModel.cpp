@@ -2,6 +2,7 @@
 #if MATRIX_CLOCK_READ_ONLY_HTTP || DIAGNOSTICS_LEVEL >= 1
 
 #include "RestReadModel.h"
+#include "RestRequestPath.h"
 #include "LocalAddress.h"
 #include "../app/AppEvents.h"
 #include <cmath>
@@ -11,9 +12,8 @@ namespace RestReadModel
 {
     Route route(const char* uri)
     {
-        const size_t length = std::strcspn(uri, "?");
         for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
-            if (length == std::strlen(paths[i]) && std::strncmp(paths[i], uri, length) == 0)
+            if (RestRequestPath::matches(uri, paths[i]))
                 return static_cast<Route>(i + 1);
         return Route::Unknown;
     }

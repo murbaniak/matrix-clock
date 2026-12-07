@@ -302,3 +302,15 @@ allowlist. Release the patch, candidate document and decoder scratch
 before the existing typed edit allocates its validation state. Route
 password writes through the same owner mailbox and reset barrier while
 preserving the independent NVS operation and empty success response.
+
+### Step 34 web interface resource constraints
+
+Reuse the existing HTTP server and REST routes. Stream static assets
+from LittleFS through bounded buffers. Keep complete web assets out of
+ESP32 heap. Render the UI and edit configuration in the browser.
+
+Keep browser polling requests from overlapping. Use lightweight status
+endpoints for periodic polling and fetch full configuration when needed
+for editing or reconciliation. Measure the interface's incremental heap,
+largest free block, task stack headroom and LittleFS use during Step 34.
+The Step 33.5 measurements establish a baseline for those checks.

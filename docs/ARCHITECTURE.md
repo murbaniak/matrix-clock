@@ -414,11 +414,11 @@ startup skips application networking. Production excludes it at compile
 time. The Wi-Fi service owns listener start and stop based on connectivity
 and application permission. It can stop the listener without blocking the
 Arduino configuration owner. Stop signals the handler to abandon or cancel
-its bounded snapshot wait. The listener is withdrawn for restart or reset.
+its bounded mutation wait. The listener is withdrawn for restart or reset.
 The existing dual OTA partition layout is unchanged.
 
-The configuration handler obtains the typed exchange through the owner mailbox
-and serializes its coherent result directly with the existing codec. The
+Configuration GET copies a coherent snapshot under the publication lock and
+serializes it with the existing codec. Mutations use the owner mailbox. The
 display task publishes a coherent copy of its runtime state and four retained
 measurement events after the freshness pass. The handler rechecks expiry at
 response time using the same freshness logic. The Arduino loop samples
@@ -433,22 +433,22 @@ Arduino's broader internal heap scope. See the
 
 ### Step 33.4.1 administrator authentication
 
-The HTTP task authenticates native GET and route-error callbacks through one
-dispatch gate before invoking a read. The request checks the NVS selector under a short lock. An absent custom
+The HTTP task authenticates registered endpoints and route-error callbacks
+through one dispatch gate. The request checks the NVS selector under a short lock. An absent custom
 record uses the default password. A selected version 2 record is copied under
 the lock and verified with salted SHA-256 after releasing it. The owner
 stages the inactive slot before writing the selector. The Arduino owner is the only NVS writer for this
 record and withdraws HTTP permission before factory reset. The handler checks
-permission again after verification. There is no retained administrator state
-in the server. The credential is outside the configuration owner exchange.
+permission again after verification. The server retains no authenticated
+session. The credential record stays outside configuration snapshots.
 
 ### Step 33.4.2 mutation handoff
 
 The HTTP task receives and parses the bounded request, then transfers its
 single payload through the configuration mailbox. The Arduino owner checks
 the patch revision and merges against the canonical JSON of its current
-configuration. It releases temporary documents and candidate storage before
-applying the typed transaction and returning a coherent snapshot. Password
+configuration. It releases the parsed patch before candidate validation and
+the canonical JSON document before applying the typed candidate. Password
 operations share the reset barrier and wipe their password exchange on
 completion, cancellation or abandonment. The response for a password
 change contains no configuration snapshot.

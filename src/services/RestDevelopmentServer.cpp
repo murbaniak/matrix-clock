@@ -489,7 +489,7 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
     {
         _consecutiveFailures = 0;
         const auto route = RestReadModel::route(request->uri);
-        const bool postPath = std::strcmp(request->uri, PasswordPath) == 0 ||
+        const bool postPath = RestRequestPath::matches(request->uri, PasswordPath) ||
             RestRuntimeCommand::route(request->uri) != RestRuntimeCommand::Route::None;
         if (route == Route::Unknown && !postPath)
             result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
@@ -532,7 +532,7 @@ esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
 esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
 {
     const bool patch = request->method == HTTP_PATCH;
-    const bool password = !patch && std::strcmp(request->uri, PasswordPath) == 0;
+    const bool password = !patch && RestRequestPath::matches(request->uri, PasswordPath);
     const auto runtime = RestRuntimeCommand::route(request->uri);
     if (!sameOrigin(request))
         return rejectMutation(request, "403 Forbidden", "forbidden", "Cross-origin mutation rejected");
@@ -585,7 +585,7 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
         if (password)
         {
             const auto value = document["newPassword"].as<JsonString>();
-            bool valid = document.size() == 1 && value.size() > 0 &&
+            bool valid = members == 1 && document.size() == 1 && value.size() > 0 &&
                 value.size() <= CredentialStorage::MaxAdministratorPassword;
             for (size_t i = 0; i < value.size(); ++i)
                 valid &= static_cast<uint8_t>(value.c_str()[i]) >= 32 && static_cast<uint8_t>(value.c_str()[i]) <= 126;

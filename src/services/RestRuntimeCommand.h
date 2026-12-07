@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ArduinoJson.h>
+#include "RestRequestPath.h"
 #include "../config/SettingsTransaction.h"
 #include <cstring>
 
@@ -14,7 +15,7 @@ namespace RestRuntimeCommand
     inline Route route(const char* uri)
     {
         for (unsigned i = 0; i < sizeof(Paths) / sizeof(*Paths); ++i)
-            if (std::strcmp(uri, Paths[i]) == 0)
+            if (RestRequestPath::matches(uri, Paths[i]))
                 return static_cast<Route>(i + 1);
         return Route::None;
     }

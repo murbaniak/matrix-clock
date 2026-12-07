@@ -81,14 +81,19 @@ The Wi-Fi reconnect lifecycle is deferred to Step 32.
 | Restart, factory reset and CredentialStorage | Reuse the existing restart flush and reset journal. Extend reset to clear administrator credentials within the same recoverable operation. Keep secrets in NVS and separate from configuration JSON. |
 | WiFiService and diagnostics | Reuse the atomic IPv4 snapshot and existing health metrics. Acquire additional network or task metrics from their owner or documented safe APIs. LittleFS usage comes from the storage owner. |
 
-Only one REST owner request is outstanding. Propose a 2 s owner-response wait
-and `503 busy` if the slot cannot be obtained. If timed out before the owner
+Only one REST owner request is outstanding. The owner-response wait is
+2 seconds for PATCH and runtime commands and 5 seconds for password changes.
+An occupied slot returns `503 busy`. Suspended write admission returns
+`409 operation_conflict` while the listener is still serving. If timed out before the owner
 claims it, cancel atomically and return `503 request_canceled`. After claim,
 return `503 outcome_unknown` with the operation ID. Let the operation finish
 and reclaim the slot only when both sides release it. Clients re-read the
 resource or reconnect after a system command. Never blindly retry navigation
 or system operations. No additional application worker, command bus or
 operation-status endpoint is required.
+
+The query string does not select an operation. Dispatch uses the exact path
+before the query delimiter for both GET and mutations.
 
 ## Approved production endpoints
 
@@ -213,9 +218,10 @@ persistence. If the unit was already Fahrenheit, the ETag is unchanged.
 
 ## Error and authentication policy
 
-Errors use `{"error":{"code":"validation_failed","message":"Patch rejected","fields":[{"path":"display.temperatureUnit","code":"invalid_value"}]}}`.
-Field details are bounded and contain paths and codes rather than submitted
-values. A claimed timeout can add `error.operationId`. Use 400 for malformed
+Errors use `{"error":{"code":"validation_failed","message":"Configuration patch rejected"}}`.
+The approved schema reserves optional field details for paths and codes.
+The current Wokwi implementation does not emit them. A claimed timeout
+can add `error.operationId`. Use 400 for malformed
 requests, 401 with a Basic challenge for invalid or missing credentials,
 403 for cross-origin mutation, 404/405 for unknown routes or methods,
 409 for state conflicts, 412 for revision mismatch, 413 for an oversized
@@ -254,6 +260,19 @@ For browser mutations, require a matching Origin when supplied and reject
 cross-site requests. Use the specified JSON media types and explicit destructive
 confirmation. The account model uses no sessions, authentication tokens,
 roles, certificate management or custom cryptography.
+
+Serve Step 34 assets and use relative `/api/v1/` URLs on the same HTTP origin.
+Keep CORS disabled and leave GET side-effect free. The mutation handler
+compares a supplied HTTP Origin with Host and rejects mismatches and opaque
+origins. Native clients may omit Origin. Send browser mutations as a
+serialized JSON body with the exact media type and no parameters. The
+browser supplies Content-Length. Browser forms cannot submit the
+required JSON media types, and cross-origin scripted JSON requests require
+a preflight the API does not authorize. These checks address cross-origin
+browser requests. They do not protect against scripts executing on the
+device's own origin or provide general host validation. Keep the listener
+restricted to a trusted LAN and avoid storing Basic credentials in web
+storage, URLs or logs.
 
 ## Implementation sequence and open decisions
 
@@ -321,7 +340,7 @@ reuse runtime handoff and five-second trailing deferred persistence.
 Header values describe the returned snapshot. Runtime handoff does not
 confirm that consumers have applied the update.
 
-Password POST accepts an object with only `newPassword`, a 1?64 byte
+Password POST accepts an object with exactly one `newPassword` member, a 1?64 byte
 printable ASCII string (space through tilde), under a 256-byte request
 limit with Content-Type `application/json`. Spaces and punctuation are
 preserved. The owner persists a freshly salted SHA-256 verifier
@@ -333,7 +352,8 @@ default.
 Mailbox contention and timeouts return 503. A deadline before claiming
 cancels the request, while a claimed timeout returns `outcome_unknown`
 with an operation ID. Owner wait budgets are two seconds for PATCH and
-five seconds for password change. Clients can reconcile PATCH via GET.
+runtime commands and five seconds for password change. Clients can
+reconcile PATCH via GET.
 For password changes with unknown outcome, allow the operation to finish
 and then check authentication before attempting another update.
 

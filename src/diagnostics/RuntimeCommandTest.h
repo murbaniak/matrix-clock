@@ -17,7 +17,12 @@ namespace RuntimeCommandTest
             return !deserializeJson(document, body) &&
                 RestRuntimeCommand::valid(route, document.as<JsonObjectConst>());
         };
-        if (!valid(Command::Navigation, R"({"action":"next"})") ||
+        if (RestRuntimeCommand::route("/api/v1/display/navigation?source=ui") != Command::Navigation ||
+            RestRuntimeCommand::route("/api/v1/system/restart?source=ui") != Command::Restart ||
+            RestRuntimeCommand::route("/api/v1/system/factory-reset?source=ui") != Command::FactoryReset ||
+            RestRuntimeCommand::route("/api/v1/system/restart-other?source=ui") != Command::None ||
+            !RestRequestPath::matches("/api/v1/system/password?source=ui", "/api/v1/system/password") ||
+            !valid(Command::Navigation, R"({"action":"next"})") ||
             valid(Command::Navigation, R"({"action":"previous"})") ||
             valid(Command::Navigation, R"({"action":"next","extra":true})") ||
             !valid(Command::Restart, R"({"confirm":"restart"})") ||

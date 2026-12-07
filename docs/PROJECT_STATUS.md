@@ -1770,3 +1770,221 @@ The restored Wokwi Basic image has the matching 131,072 B LittleFS image
 with unchanged schema 16 defaults. The localhost forward remains
 checked in and temporary build overrides are clear. Manual acceptance
 was not repeated. `git diff --check` passed.
+
+## Step 33.5 integration review
+
+Review baseline was clean `main` at `050aa9b5bbb2f6d9186eb15e7fe466cd3f4799da`,
+verified against GitHub `main`. Step 33.5 and the Step 33 REST phase
+are complete. Step 34 is ready to begin and has not started.
+
+| Classification | Finding and disposition |
+| --- | --- |
+| Defect, corrected | GET already ignored query strings in its application-level route matching, while password and runtime POST classification compared the entire URI. All routes now share exact path matching up to the query delimiter. |
+| Defect, corrected | Password rotation checked the parsed object size, which can collapse duplicate names. It now also checks the existing raw member count and rejects ambiguous requests before submission. |
+| Defect, corrected | The REST guide advertised field-level errors that the implementation does not emit and omitted the runtime-command timeout budget. OpenAPI advertised an Origin rejection for GET and omitted the suspended-write conflict for password POST. Both documents now describe the implemented behavior. |
+| Non-blocking concern | The 8,652 B reported application/REST heap watermark is low enough to require a measured overlap check before setting the web asset-serving memory budget. It does not establish a leak or prove that a specific allocation failed. |
+| Non-blocking concern | Connection errors, listener restart after Wi-Fi loss, and missing system-command responses still require targeted observation. The mailbox and reset journal define recovery, but successful transport send does not prove browser receipt. |
+| Informational | No API contract blocker was found for developing the same-origin Wokwi UI. Static asset delivery is Step 34 work. Production REST is still disabled. |
+
+### Contract and ownership
+
+Reviewed the five authenticated GET representations against their field
+schemas and the five write operations against their request media types,
+confirmation requirements, status codes and response schemas.
+[REST API and error contract](REST_API.md) · [OpenAPI](openapi.yaml)
+
+- Configuration GET copies the accepted configuration, boot ID, revision,
+  persistence status and restart metadata under the publication lock.
+  HTTP JSON serialization runs after the lock is released. LittleFS work
+  stays on the owner and does not hold the snapshot lock.
+- PATCH checks the boot-scoped If-Match on the Arduino owner, merges only
+  writable fields, replaces writable arrays, and validates a full candidate
+  before publication. No-ops and rejected updates preserve revision and
+  accepted values. Pending or failed persistence describes durability at
+  the accepted revision. Restart metadata compares configured values with
+  startup-active values. [Configuration manager](../src/config/ConfigurationManager.cpp)
+- The single mailbox assigns navigation to the display task and other
+  mutations to the Arduino owner. Timeouts cancel unclaimed work. Claimed
+  work remains owner-owned until completion. System operations reserve the
+  physical settings gate and suspend write admission. Restart flushes
+  confirmed settings and brightness. Factory reset records its recovery
+  marker before 202. The owner waits for the HTTP send result without
+  holding a mailbox lock and starts the destructive phase or reboot only
+  after send success. An already durable reset marker can be recovered on
+  a later boot even if the response was lost. [Mailbox](../src/config/ConfigurationMailbox.h)
+  · [Application owner](../src/main.cpp) · [Response handling](../src/services/RestDevelopmentServer.cpp)
+- Runtime snapshots are copied on the display task. Navigation shares
+  physical view selection without generating button activity or altering
+  configuration. Wi-Fi service serializes listener start and stop around
+  one handle. It marks the listener as stopping before the SDK stop waits
+  for handlers, so mailbox polling can terminate. Registration and stop
+  failures retain a bounded retry path. No duplicate listener or leak
+  was established by source review. [Display task](../src/display/DisplayEngine.cpp)
+  · [Wi-Fi task](../src/services/WiFiService.cpp)
+
+### Security and browser integration
+
+The dispatch gate checks Basic credentials before route processing and
+limits repeated failures using a shared one-second cooldown. NVS stores a
+versioned salted SHA-256 verifier and selector, separate from schema 16.
+Verification copies the selected record under the credential mutex and
+hashes outside it. Rotation stages, commits and reads back the inactive
+slot before selecting it. Unreadable or obsolete records fail closed and
+the reset journal clears credentials along with configuration. Requests
+and responses keep raw administrator passwords out of persistent storage
+and diagnostics. The separate, existing Wi-Fi NVS record stores a recoverable
+passphrase for reconnection. Neither credential is exposed by schema 16 or
+REST diagnostics. Under the trusted-LAN model, HTTP permits credential
+replay, copied administrator verifiers permit fast offline guessing, and a shared
+cooldown can temporarily affect legitimate LAN clients.
+[Credential storage](../src/config/CredentialStorage.cpp) · [Browser policy](REST_API.md#error-and-authentication-policy)
+
+### Resource overlap and Step 34 readiness
+
+PATCH parsing is bounded to 4,096 bytes and other mutations to 256 bytes.
+The listener has two socket slots and one HTTP task. The mailbox holds one
+outstanding owner request.
+Parsing releases the raw body before owner wait. PATCH retains its parsed
+document until merge, then releases it before candidate validation. The
+candidate and LittleFS verification allocations still overlap during
+persistence. GET can run concurrently with that owner work. GET copies a
+configuration snapshot, builds its JSON document and allocates its exact
+encoded buffer, then releases the document and exchange before socket
+send. Location writes share the same owner and cannot run simultaneously
+with PATCH or a settings save on that owner, but they can overlap the
+HTTP task and weather TLS allocations. Password and command writes share
+the owner slot and do not traverse configuration JSON for their replies.
+[HTTP lifetimes](../src/services/RestDevelopmentServer.cpp)
+· [LittleFS staging and verification](../src/config/ConfigurationStorage.cpp)
+
+The final Step 33.4.3 A–C log reported free heap of roughly 95–99 KB in
+normal mutations, largest free block of 90–94 KB later, an 8,652 B low
+watermark and roughly 12,965 B listener cost. Stack headroom was at least
+2,712 B for HTTP, 2,956 B for the PATCH owner and 1,244 B for display,
+with 2,844 B reported for weather after retrieval. These are sampled task
+and heap observations under different loads, not a simultaneous peak or
+controlled comparison. No stack increase or speculative allocation change
+was made. LittleFS had 24,576 B used of 131,072 B, leaving 106,496 B nominally
+unused in that run. The asset budget must also allow for filesystem overhead,
+temporary and backup configuration files, and reset staging.
+
+The UI can read current state, submit allowlisted edits, retain a draft
+across a 412 conflict, and observe save and restart status without an
+additional endpoint. Use the returned ETag after success. After a failed
+save, poll GET for the durability transition. After 202 or
+`outcome_unknown`, reconnect and reconcile using boot-scoped ETag and
+authentication before retrying any system action. Reset can also clear
+Wi-Fi credentials, so reconnectability is not guaranteed. Use display,
+sensor and diagnostics GETs for status, and keep config polling and
+future asset transfers modest while measuring headroom.
+
+Before setting the Step 34 asset and polling budget, run one focused
+Wokwi overlap check with existing diagnostics. During location persistence
+and weather HTTPS, interleave configuration GETs with a valid PATCH and
+poll through the deferred save. Capture both free heap and largest block,
+per-task headroom, HTTP completion and persistence status from the same
+run. Standalone Group J supplied the manual evidence recorded below.
+The current Wokwi-GUEST setup has no documented operator control for
+same-boot Wi-Fi loss and recovery, so Group K remains deferred to Step 32.
+Full acceptance need not be repeated. Physical ESP32 peak overlap, timing, Wi-Fi reconnect, interrupted
+persistence and reset recovery, and long-term stability and fragmentation
+remain deferred to Step 32.
+
+### Step 33.5 validation record
+
+Focused Windows host checks passed the shared route matcher, runtime
+request validation and mailbox cases, and the production password
+member-count logic on duplicate and escaped duplicate names. A separate
+host check ran the existing GET read model and ETag assertions with host
+platform substitutes. A structural check compared all ten OpenAPI
+operations with the reviewed contract. These checks did not exercise
+native socket delivery.
+
+| Profile | Static RAM | Application flash | REST listener linked |
+| --- | ---: | ---: | --- |
+| Production Basic | 70,188 B | 1,258,982 B | No |
+| Wokwi Extended, compile only | 56,848 B | 1,016,326 B | Yes |
+| Wokwi Basic | 69,364 B | 1,302,366 B | Yes |
+
+Production Basic was built with `pio run -e esp32dev -j 10`. Both Wokwi
+builds used `pio run -e esp32dev_wokwi -j 10` with the diagnostic override
+cleared for Basic, built last. The restored 131,072 B LittleFS image matches
+the schema 16 Wokwi defaults byte for byte. The permanent flag and localhost
+forward remain, and temporary overrides are clear. Full's gate was checked
+without building it. No firmware diagnostic suite, simulator session or
+manual acceptance was repeated. `git diff --check` passed.
+
+#### Focused manual follow-up
+
+Group J requires explicit reset
+confirmation, samples the new boot without waiting for weather, verifies a
+deferred save and restoration, then samples settled resources. The script
+records UTC request times for comparison with serial activity and leaves
+overlap unmeasured until the operator correlates evidence. Group K was
+not added. No documented runtime AP toggle was found for the checked-in
+Wokwi-GUEST setup. A host gateway interruption cannot verify Wi-Fi
+reassociation. The physical reconnect check remains in Step 32.
+[Execution instructions](DEVELOPMENT.md#step-335-focused-integration-checks)
+
+PowerShell syntax and focused Group J mocks passed for confirmation,
+reboot polling, location-only revisions, deferred save and restoration,
+zero-valued diagnostic samples and fail-fast save errors. A local curl
+fixture verified that the reboot probe tolerates an empty connection and
+the explicit stopping response, while failing on unrelated HTTP 503,
+authentication failure and incomplete HTTP. No simulator session or
+firmware build ran for this follow-up.
+
+### Step 33.5 final acceptance
+
+Manual Group J demonstrated overlap between REST requests, location
+resolution, configuration persistence and weather retrieval in the
+post-factory-reset boot. J-startup, J-save and J-restore passed.
+**J-stable timed out in the automated run.** The first weather request
+reported result 1 and HTTP status -1. Its cause was not established.
+The existing weather retry recovered, and manual verification confirmed
+the settled state. The automated timeout remains in the validation record.
+No REST or firmware defect was confirmed from that weather failure.
+
+| Metric | Startup | Settled |
+| --- | ---: | ---: |
+| Free heap | 103,380 B | 102,624 B |
+| Minimum free heap | 87,208 B | 6,684 B |
+| Largest free block | 98,292 B | 47,092 B |
+| HTTP stack headroom | 3,020 B | 2,732 B |
+| Display stack headroom | 1,324 B | 1,324 B |
+| Weather stack headroom | 7,180 B | 2,844 B |
+| LittleFS used | 16,384 B | 24,576 B |
+
+The same boot reported a 12,972 B net listener cost. During the restoration
+PATCH the owner reported 43,312 B free heap, a 10,484 B minimum, a 32,756 B
+largest block and 3,132 B of stack headroom. Location persistence reported
+42,696 B free heap, a 6,684 B minimum and a 21,492 B largest block. Both
+configuration mutations and subsequent location persistence succeeded.
+Display rendering remained at 29.6–30.0 FPS, with no reported allocation
+or persistence failures, watchdog events or unexpected restarts.
+
+Settled free heap recovered to within 756 B of startup. The smaller
+settled largest block indicates a changed allocation layout and possible
+fragmentation. The samples do not establish a leak or progressive
+fragmentation. The exact simultaneous allocation peak was not isolated.
+
+Manual diagnostics confirmed the settled figures in the table and a
+131,072 B LittleFS total. All sensor statuses were valid. Indoor temperature
+was 25 °C, ambient light was 500.6105 lux, presence was stationary and
+weather was −0.8 °C. Configuration GET returned HTTP 200 with a 4,561-byte
+body, ETag `"e77e328d90b1311f5aa3c7588b8cad84-4"`, persistence `saved` and
+restart required `false`. The boot ID and revision matched the final
+Group J configuration sample.
+
+Step 34 can proceed with the [asset and polling constraints](DECISIONS.md#step-34-web-interface-resource-constraints).
+Group K remains deferred to Step 32. Physical ESP32 validation still
+covers peak concurrent resource consumption, timing, fragmentation, Wi-Fi
+recovery, interrupted persistence, factory reset recovery and long-term
+stability.
+
+Closure verified the existing REST-enabled Wokwi Basic firmware and its
+matching schema 16 LittleFS image byte for byte against repository defaults.
+The permanent localhost forwarding and Wokwi REST build flags were
+unchanged, temporary overrides were clear, and the production REST gate
+remained excluded. The focused final diff review and `git diff --check`
+passed. No firmware was rebuilt and no completed tests were repeated.

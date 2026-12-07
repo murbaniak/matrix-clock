@@ -946,3 +946,64 @@ prove the client received it. Keep physical ESP32 transport and storage
 fault validation under Step 32. Restore
 [Wokwi Basic with REST enabled](#manual-extended-diagnostics) after
 diagnostic builds.
+
+### Step 33.5 focused integration checks
+
+The final manual run demonstrated overlap and verified settled recovery.
+The original automated J-stable timeout remains recorded. See the
+[acceptance results and measurements](PROJECT_STATUS.md#step-335-final-acceptance).
+
+**Group J — Startup, REST and persistence**
+
+Start the already-built Wokwi Basic firmware on a disposable instance
+and keep the simulator tab visible. Wait for the current REST listener
+to start and begin capturing serial output. Run Group J at the repository
+root using the checked-in localhost forward.
+
+```powershell
+.\Test-MatrixClock.ps1 -Group J -TimeoutSeconds 30 -SaveTimeoutSeconds 60
+```
+
+If the disposable instance has a custom password, pass its active
+credential with `-Credential (Get-Credential -UserName admin -Message 'Active disposable password')`.
+If you already have a live serial capture file, optionally add
+`-SerialLogPath C:\path\to\wokwi-serial.log`. Otherwise retain the Wokwi
+serial output from the reset through the settled sample and correlate it
+with the script's UTC-stamped requests. For a timestamped local
+PowerShell record, start a transcript before running Group J and stop it
+afterwards.
+
+Type `YES` only when ready to erase settings and stored Wi-Fi and
+administrator credentials on the disposable target. The script sends the
+factory reset once, switches to default credentials and polls for a new
+boot. Only response-free connection errors and a complete
+`503 unavailable` with `Server is stopping` are tolerated during that
+reboot probe. It does not wait for weather before starting authenticated
+configuration and diagnostics reads. It toggles clock-colon blinking,
+polls configuration through deferred persistence, restores the original
+setting and verifies the second save. The later sample requires saved
+location coordinates and a valid weather observation. A location-only
+revision during polling is expected. HTTP errors, incomplete responses,
+stale PATCH preconditions and reported save failures stop the test.
+Check current device state before repeating a failed mutation or reset.
+
+Compare the startup, pending-save and settled samples for free heap,
+minimum heap, largest block and available task stack headroom in the same
+run. Match HTTP activity to the serial markers for location resolution and
+persistence, weather retrieval and the first observation. The startup
+sample can arrive after some background work ends. Report overlap only for
+activities that can be correlated in the same boot. The script leaves
+overlap as `NOT MEASURED` pending that review and applies no resource
+acceptance threshold.
+
+**Group K — Wi-Fi reconnect deferred**
+
+The existing VS Code simulation uses the built-in Wokwi-GUEST access point
+and a localhost gateway forward. The documented controls do not expose a
+runtime switch for that access point. Stopping the simulation reboots the
+ESP32, and losing the host forward would alone establish only a gateway or
+transport interruption. No standalone Group K was added. Verify same-boot
+Wi-Fi loss, one listener stop and restart, authenticated reads, ETag
+continuity and resource recovery on physical hardware in Step 32.
+[Wokwi VS Code gateway](https://docs.wokwi.com/vscode/project-config#iot-gateway-esp32-wifi)
+· [Custom access-point reference](https://docs.wokwi.com/parts/wokwi-wifi-ap)

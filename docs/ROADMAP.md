@@ -89,7 +89,7 @@ Step numbers are unchanged.
 | --- | --- |
 | 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
 | 33 | Next in execution order. Application services and comprehensive versioned REST API. |
-| 34 | Lightweight embedded web interface |
+| 34 | Lightweight embedded web interface. [Design and coverage review](WEB_INTERFACE.md). |
 | 35 | Wi-Fi provisioning and recovery |
 | 36 | Final integration and release readiness |
 
@@ -110,6 +110,18 @@ Future client work includes a mobile application and home automation integration
 
 Step 34 is ready to begin under the
 [web interface resource constraints](DECISIONS.md#step-34-web-interface-resource-constraints).
+
+### Step 34 delivery order
+
+| Step | Scope |
+| --- | --- |
+| 34.1 | Web interface design and architecture. Approved and complete. |
+| 34.2 | Static asset serving, authentication and responsive application shell |
+| 34.3 | Dashboard and live status polling |
+| 34.4.1 | Extend and independently validate the approved REST configuration PATCH coverage |
+| 34.4.2 | Web configuration editor after Step 34.4.1 validation |
+| 34.5 | System administration and device operations |
+| 34.6 | Integration, resource validation and closure |
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited

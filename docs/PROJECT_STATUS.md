@@ -1988,3 +1988,19 @@ The permanent localhost forwarding and Wokwi REST build flags were
 unchanged, temporary overrides were clear, and the production REST gate
 remained excluded. The focused final diff review and `git diff --check`
 passed. No firmware was rebuilt and no completed tests were repeated.
+
+## Step 34.1 embedded web interface design
+
+Step 34.1 is complete and the [design](WEB_INTERFACE.md) is approved. The baseline was clean
+`main` at `552703a33997113ab63e5ca2bb2b274794ef3a07`, synchronized with
+GitHub `main`. The existing REST contract supports the shell, dashboard,
+supported settings and system operations. The approved explicit PATCH
+extension is an implementation prerequisite for full Display and location
+editing. Step 34.4.1 will implement and validate that coverage before the
+browser editor in Step 34.4.2. Network settings stay read-only during Step
+34. The existing schema, owner, revision and persistence model remain
+the basis for the approved extension.
+
+Only documentation changed. No firmware, assets or schema changes were
+made, and no build or Wokwi session ran. The documentation diff review
+and `git diff --check` passed. Step 34.2 is ready and has not started.

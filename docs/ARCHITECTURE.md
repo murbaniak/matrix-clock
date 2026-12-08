@@ -488,3 +488,13 @@ The mailbox retains ownership until the HTTP task reports whether the
 only after a successful send. A failed send leaves a persisted reset
 intent recoverable on a subsequent boot. The mailbox and physical
 settings gate share admission without a new task, queue or lock.
+
+## Step 34 embedded web interface design
+
+The proposed Wokwi interface adds bounded LittleFS asset streaming to the
+existing authenticated HTTP task. The browser renders the application,
+owns page drafts and serializes its requests. REST mutations keep the
+existing owner and ETag boundaries. The design identifies schema 16 fields
+that the current PATCH allowlist cannot edit. Step 34.4.1 will extend and
+validate approved coverage before the browser editor. See the
+[approved web interface design](WEB_INTERFACE.md).

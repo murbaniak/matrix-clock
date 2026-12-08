@@ -314,3 +314,26 @@ endpoints for periodic polling and fetch full configuration when needed
 for editing or reconciliation. Measure the interface's incremental heap,
 largest free block, task stack headroom and LittleFS use during Step 34.
 The Step 33.5 measurements establish a baseline for those checks.
+
+Use a responsive, same-origin SPA with vanilla HTML, CSS and JavaScript.
+Keep the first release dark with semantic theme properties. Page drafts
+stay in browser memory and use explicit Apply and Discard with the existing
+If-Match workflow. Reuse native Basic authentication. Production REST and
+web delivery remain disabled during development. See the
+[approved Step 34.1 design](WEB_INTERFACE.md) for the static routes and
+configuration coverage.
+
+### Step 34.4 configuration write coverage
+
+Extend the explicit owner-side PATCH allowlist for the agreed
+user-configurable fields. Include display sequence and brightness curve,
+foreground and background color and brightness, supported view and
+overlay settings, user-entered location inputs, and other supported
+editable fields in the design inventory. Preserve read-only, derived and
+internal fields. Keep network configuration read-only in Step 34 and
+defer Wi-Fi provisioning to Step 35.
+
+Use the existing endpoint, schema 16 and configuration owner. Retain
+validation, revisions, runtime handoff, restart-required tracking and
+persistence. Step 34.4.1 implements and independently validates this
+coverage before Step 34.4.2 builds the editor.

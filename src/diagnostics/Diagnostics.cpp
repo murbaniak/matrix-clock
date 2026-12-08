@@ -61,6 +61,7 @@ void Diagnostics::reportBasic(
 #include "ContentPresentationTest.h"
 #include "ConfigurationOwnershipTest.h"
 #include "RuntimeCommandTest.h"
+#include "WebAssetsTest.h"
 #include "RestReadModelTest.h"
 #include "RestBasicAuthTest.h"
 #include "WeatherTest.h"
@@ -114,6 +115,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "REST read-only response model", assertionResult(RestReadModelTest::run()));
     reportResult(totals, "Configuration owner handoff", assertionResult(ConfigurationOwnershipTest::mailbox()));
     reportResult(totals, "REST runtime validation and handoff", assertionResult(RuntimeCommandTest::run()));
+    reportResult(totals, "Web asset routes and bounded streaming", assertionResult(WebAssetsTest::run()));
     reportResult(totals, "Configuration owner transactions", assertionResult(ConfigurationOwnershipTest::transactions(registry)));
     reportResult(totals, "Configuration merge patch", assertionResult(ConfigurationOwnershipTest::mergePatch(registry)));
     reportResult(totals, "Nested Wokwi merge patches", assertionResult(ConfigurationOwnershipTest::nestedWokwiPatches(registry)));

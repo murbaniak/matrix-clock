@@ -498,3 +498,10 @@ existing owner and ETag boundaries. The design identifies schema 16 fields
 that the current PATCH allowlist cannot edit. Step 34.4.1 will extend and
 validate approved coverage before the browser editor. See the
 [approved web interface design](WEB_INTERFACE.md).
+
+Step 34.2 registers three exact GET routes on the existing Wokwi listener.
+The shared authentication gate runs before the file is opened. The HTTP
+task streams the selected LittleFS file through a request-local 1,024-byte
+heap buffer with chunked HTTP sends. File handles and the buffer are
+scope-bound. No application lock is held across socket writes. The
+configuration owner still writes only its own persistence paths.

@@ -116,8 +116,8 @@ Step 34 is ready to begin under the
 | Step | Scope |
 | --- | --- |
 | 34.1 | Web interface design and architecture. Approved and complete. |
-| 34.2 | Static asset serving, authentication and responsive application shell |
-| 34.3 | Dashboard and live status polling |
+| 34.2 | Static asset serving, authentication and responsive application shell complete. Software restart accepted on retest with a deferred early-startup finding. |
+| 34.3 | Dashboard and live status polling. Ready to start. |
 | 34.4.1 | Extend and independently validate the approved REST configuration PATCH coverage |
 | 34.4.2 | Web configuration editor after Step 34.4.1 validation |
 | 34.5 | System administration and device operations |

@@ -85,6 +85,10 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 
 ## Step 32 network, storage and memory acceptance
 
+- Repeat software restart with and without browser traffic. Confirm that each
+  boot proceeds from the startup banner through POST and service startup.
+  Keep serial output if the Step 34.2 pre-POST stall recurs and reopen the
+  investigation.
 - Disconnect and reconnect Wi-Fi and verify the HTTP listener stops and restarts
   exactly once in a REST-capable build. Verify normal NTP and weather recovery.
 - Exercise concurrent HTTP clients and measure peak overlap of requests, weather

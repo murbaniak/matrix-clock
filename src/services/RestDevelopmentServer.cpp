@@ -2,8 +2,10 @@
 #if MATRIX_CLOCK_READ_ONLY_HTTP
 
 #include <Arduino.h>
+#include <LittleFS.h>
 #include "RestBasicAuth.h"
 #include "RestRuntimeCommand.h"
+#include "WebAssets.h"
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <algorithm>
@@ -58,6 +60,34 @@ namespace
     }
 
     constexpr char PasswordPath[] = "/api/v1/system/password";
+
+    esp_err_t sendAsset(httpd_req_t* request, const WebAssets::Asset& asset)
+    {
+        if (!LittleFS.exists(asset.file))
+            return error(request, "404 Not Found", "not_found", "Web asset unavailable");
+
+        auto file = LittleFS.open(asset.file, FILE_READ);
+        if (!file || file.isDirectory() || !file.size())
+            return error(request, "500 Internal Server Error", "unavailable", "Web asset unreadable");
+
+        struct Chunk { unsigned char bytes[WebAssets::ChunkBytes]; };
+        auto buffer = std::unique_ptr<Chunk>(new (std::nothrow) Chunk);
+        if (!buffer)
+            return error(request, "503 Service Unavailable", "unavailable", "Web response buffer unavailable");
+
+        httpd_resp_set_type(request, asset.type);
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+        httpd_resp_set_hdr(request, "Connection", "close");
+        const bool sent = WebAssets::stream(file, file.size(), buffer->bytes,
+            [request](const unsigned char* bytes, size_t size)
+            {
+                return httpd_resp_send_chunk(request, reinterpret_cast<const char*>(bytes), size) == ESP_OK;
+            });
+        if (!sent)
+            return ESP_FAIL;
+        return httpd_resp_send_chunk(request, nullptr, 0);
+    }
 
     bool parseEtag(const char* tag, ConfigurationRevision& revision)
     {
@@ -349,7 +379,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     config.keep_alive_count = 2;
     config.recv_wait_timeout = 2;
     config.send_wait_timeout = 2;
-    config.max_uri_handlers = 10;
+    config.max_uri_handlers = 10 + sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
     logHeap("before listener start");
     if (httpd_start(&_server, &config) == ESP_OK)
     {
@@ -362,6 +392,17 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
                 break;
             httpd_uri_t uri{};
             uri.uri = path;
+            uri.method = HTTP_GET;
+            uri.handler = handle;
+            uri.user_ctx = this;
+            result = httpd_register_uri_handler(_server, &uri);
+        }
+        for (const auto& asset : WebAssets::Files)
+        {
+            if (result != ESP_OK)
+                break;
+            httpd_uri_t uri{};
+            uri.uri = asset.route;
             uri.method = HTTP_GET;
             uri.handler = handle;
             uri.user_ctx = this;
@@ -489,9 +530,10 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
     {
         _consecutiveFailures = 0;
         const auto route = RestReadModel::route(request->uri);
+        const auto* asset = WebAssets::find(request->uri);
         const bool postPath = RestRequestPath::matches(request->uri, PasswordPath) ||
             RestRuntimeCommand::route(request->uri) != RestRuntimeCommand::Route::None;
-        if (route == Route::Unknown && !postPath)
+        if (route == Route::Unknown && !postPath && !asset)
             result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
         else if (!registeredRoute)
         {
@@ -505,6 +547,8 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
             error(request, "400 Bad Request", "invalid_request", "GET requires an empty body");
             result = ESP_FAIL;
         }
+        else if (asset)
+            result = sendAsset(request, *asset);
         else
             result = respond(request, route);
     }

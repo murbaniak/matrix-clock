@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Dashboard | Matrix Clock</title>
+  <link rel="stylesheet" href="/web/styles.css">
+  <script src="/web/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="#dashboard">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
+        <path d="M3 3h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 10h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 17h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4z"/>
+      </svg>
+      Matrix Clock
+    </a>
+    <p class="status" role="status">Live connection status unavailable</p>
+  </header>
+  <div class="shell">
+    <nav class="navigation" aria-label="Clock settings">
+      <a href="#dashboard" aria-current="page">Dashboard</a>
+      <a href="#display">Display</a>
+      <a href="#sensors">Sensors</a>
+      <a href="#clock-weather">Clock &amp; Weather</a>
+      <a href="#network">Network</a>
+      <a href="#system">System</a>
+    </nav>
+    <main id="main" tabindex="-1">
+      <noscript><p class="notice">Enable JavaScript to use the navigation.</p></noscript>
+      <p id="navigation-error" class="notice" role="alert" hidden>Page unavailable. Select a page from the navigation.</p>
+      <section id="dashboard" aria-labelledby="dashboard-title">
+        <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
+        <div class="panel"><h2>Live status</h2><p>Display and sensor readings will appear here once live status is available.</p></div>
+      </section>
+      <section id="display" aria-labelledby="display-title" hidden>
+        <h1 id="display-title" tabindex="-1">Display</h1>
+        <div class="panel"><h2>Display settings</h2><p>Brightness, views and sequence editing are unavailable in this build.</p></div>
+      </section>
+      <section id="sensors" aria-labelledby="sensors-title" hidden>
+        <h1 id="sensors-title" tabindex="-1">Sensors</h1>
+        <div class="panel"><h2>Sensor status</h2><p>Live readings and sensor settings are unavailable in this build.</p></div>
+      </section>
+      <section id="clock-weather" aria-labelledby="clock-weather-title" hidden>
+        <h1 id="clock-weather-title" tabindex="-1">Clock &amp; Weather</h1>
+        <div class="panel"><h2>Time and weather</h2><p>Time, location and weather settings are unavailable in this build.</p></div>
+      </section>
+      <section id="network" aria-labelledby="network-title" hidden>
+        <h1 id="network-title" tabindex="-1">Network</h1>
+        <div class="panel"><h2>Connection information</h2><p>Live network information is unavailable in this build.</p></div>
+      </section>
+      <section id="system" aria-labelledby="system-title" hidden>
+        <h1 id="system-title" tabindex="-1">System</h1>
+        <div class="panel"><h2>Device administration</h2><p>Diagnostics and device operations are unavailable in this build.</p></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

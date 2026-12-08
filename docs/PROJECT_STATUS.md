@@ -2003,4 +2003,134 @@ the basis for the approved extension.
 
 Only documentation changed. No firmware, assets or schema changes were
 made, and no build or Wokwi session ran. The documentation diff review
-and `git diff --check` passed. Step 34.2 is ready and has not started.
+and `git diff --check` passed.
+
+## Step 34.2 authenticated static assets and application shell
+
+Implementation baseline was clean `main` at
+`3412a2acc61442ee021172d87cefed939cef6d6c`, synchronized with GitHub.
+Wokwi serves only `/`, `/web/styles.css` and `/web/app.js` from
+`data_wokwi/web` using the existing listener and Basic authentication.
+The fixed route table excludes configuration and other internal paths.
+Unknown routes and absent mapped assets return 404 after authentication.
+Unreadable or empty opened assets return 500. A short read or failed
+chunk send aborts the connection. The file and heap buffer are released
+on all exits. No additional task, socket allowance, timeout or stack
+reservation was introduced.
+
+The responsive dark shell has six hash navigation pages, keyboard focus,
+a skip link and connection-status placeholders. It issues no application
+REST requests in this step. The native HTTP task serializes asset
+handlers even when browser requests arrive together. Successful asset
+requests clear the existing authentication failure counter.
+
+Configuration and web assets coexist unchanged in the same LittleFS
+partition. The packing target reads the existing Wokwi data directory.
+The reset and recovery code replaces only configuration and staging
+paths. A broken asset is isolated from normal startup and REST.
+The configured payload is 13,901 B including assets and `config.json`.
+The fresh 131,072 B image contains eight non-erased 4 KiB blocks
+(32,768 B), leaving 98,304 B erased. This is an image-level observation,
+with expected room for configuration staging. Runtime LittleFS usage
+and recovery headroom still need measurement. Keep the 6,684 B
+historical heap minimum in view.
+
+Focused host checks passed fixed routing, media types, protected paths,
+1,024 B chunks and short-read/transport failure. The handler was also
+exercised with a filesystem and transport double for absent, unreadable
+or empty files and scope cleanup. The native shared authentication gate
+and unchanged REST path were checked in source. A JavaScript DOM
+substitute verified six pages, fallback, focus target and hash refresh.
+The existing reset host fixture passed with unrelated storage preserved
+in its storage double. No real browser, ESP32 or simulator was exercised.
+
+See the [manual Wokwi procedure](DEVELOPMENT.md#step-342-manual-web-shell-acceptance)
+for auth, responsive layout, resource and reset checks.
+
+| Build | Static RAM | Application flash | Flash change from Step 33.5 |
+| --- | ---: | ---: | ---: |
+| Production Basic | 70,188 B | 1,258,982 B | 0 B |
+| Wokwi Extended, compile only | 56,848 B | 1,018,390 B | +2,064 B |
+| Wokwi Basic | 69,364 B | 1,303,902 B | +1,536 B |
+
+Builds used `pio run -e esp32dev -j 10` and
+`pio run -e esp32dev_wokwi -j 10`. Extended used an isolated build
+directory and the documented level 1 override. It was not executed.
+Production compiled with the unchanged listener gate, verified separately.
+The nested production filesystem build cleared the binary before direct
+inspection. Both Wokwi binaries contain the web and REST routes. Default
+Wokwi Basic was built last with both overrides clear. Explicit
+`pio run -e esp32dev_wokwi -t buildfs` packaged the assets. The extracted
+schema 16 configuration and all three assets match their source bytes.
+
+Asset payload is 6,683 B uncompressed: HTML 3,120 B, CSS 2,552 B and JS
+1,011 B. Static RAM is unchanged. The handler table grows from 10 to 13
+entries with the corresponding SDK route records. The streaming buffer
+adds 1,024 B transient heap per active asset handler. The SDK and filesystem
+also allocate bookkeeping and I/O buffers. No application buffer remains
+between requests. Incremental runtime heap and stack use are unmeasured.
+No Full build, diagnostic execution or simulator run was performed.
+Source review and `git diff --check` passed. Step 34.3 has not started.
+
+### Step 34.2 final acceptance
+
+Step 34.2 is complete and Step 34.3 is ready. Groups A and B passed:
+native Basic authentication, application and asset loading, all six pages,
+refresh, desktop and mobile layouts, keyboard navigation and focus, and
+browser console and external request checks. The visual review approved
+the shell without changes.
+
+Group C passed. Authenticated GET returned 200 for HTML (3,120 B),
+CSS (2,552 B) and JavaScript (1,011 B), totaling 6,683 B with the expected
+media types. Each unauthenticated route returned 401. The next three
+protected-path probes returned 429 during cooldown and 404 on retest.
+Missing, internal, traversal, encoded traversal and backup paths were
+rejected. All 15 repeated authenticated asset reads returned unchanged
+sizes in approximately 356–831 ms. The configuration ETag was unchanged,
+with persistence saved and restart-required false.
+
+Group D passed. Free heap and largest free block briefly dropped to
+42,892 B and 38,900 B after repeated requests. Three later samples 15
+seconds apart were identical. All sensor readings were valid. The cause
+of the temporary drop was not established, and no progressive resource
+loss was observed.
+
+| Metric | Group D initial | Group D repeated settled samples | Final settled after reset |
+| --- | ---: | ---: | ---: |
+| Free heap | 102,180 B | 100,880 B | 102,424 B |
+| Minimum free heap | 17,076 B | 17,076 B | 22,704 B |
+| Largest free block | 94,196 B | 94,196 B | 94,196 B |
+| LittleFS used, of 131,072 B | 45,056 B | 45,056 B | 45,056 B |
+| Display stack headroom | 1,392 B | 1,392 B | 1,292 B |
+| Weather stack headroom | 2,848 B | 2,848 B | 2,844 B |
+| HTTP stack headroom | 5,160 B | 2,988 B | 2,680 B |
+
+**E1 was accepted on retest with an unresolved intermittent failure.**
+The first physical-menu software restart reached the application after
+`SW_CPU_RESET` but stopped after the Matrix Clock banner and before the
+first POST diagnostic. No watchdog recovery occurred. Restarting the
+simulation restored operation. Later software restarts both without and
+with renewed browser activity succeeded. The failure was not reproduced
+and its cause is unknown. It cannot be assigned to Wokwi, LittleFS or the
+web implementation from this evidence. Step 32 includes targeted physical
+software-restart and early-startup checks. Reopen sooner if it recurs.
+
+E2 passed. Serial showed listener stop, factory defaults restoration,
+planned restart, successful POST and LittleFS/NVS startup, and schema 16
+load. The default sequence returned from 22,000 to 29,000 ms and restored
+scrolling text. Wi-Fi, NTP and weather recovered, and resolved location
+persisted. All three assets still returned 200 with unchanged sizes and
+default authentication worked. Config GET returned 200 with a new boot
+ID, revision 2, saved persistence and restart-required false. Its body
+was consistent with restored defaults and subsequent location resolution.
+No byte-for-byte runtime config comparison or custom-password reset test
+was performed.
+
+During post-reset weather retrieval, free heap was 43,288 B with a
+17,396 B largest block. Final settled free heap was 200 B below the
+Step 33.5 settled reference. Four successful listener starts used
+13,168–13,208 B of heap. Successful POST durations were 3,489–3,491 ms
+and rendering stayed at approximately 29.6–30 FPS. The supplied log
+showed no allocation or filesystem errors or additional unexpected
+resets. Samples span different workloads and boots and do not provide
+a controlled comparison.

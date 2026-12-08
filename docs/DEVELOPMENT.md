@@ -1007,3 +1007,67 @@ Wi-Fi loss, one listener stop and restart, authenticated reads, ETag
 continuity and resource recovery on physical hardware in Step 32.
 [Wokwi VS Code gateway](https://docs.wokwi.com/vscode/project-config#iot-gateway-esp32-wifi)
 · [Custom access-point reference](https://docs.wokwi.com/parts/wokwi-wifi-ap)
+
+### Step 34.2 manual web shell acceptance
+
+Manual acceptance is complete. Software restart was accepted on retest
+with an intermittent pre-POST stall still open. See the
+[acceptance record](PROJECT_STATUS.md#step-342-final-acceptance).
+
+Use a disposable instance and the restored Wokwi Basic firmware. The
+checked-in forward serves `http://localhost:8180/`. If an asset changes
+later, rebuild the filesystem image with
+`pio run -e esp32dev_wokwi -t buildfs` while the simulator is stopped.
+The ordinary firmware build may reuse an image when only web assets changed.
+
+1. Start Wokwi and wait for the REST listener. Open the root URL in a fresh
+   browser profile or private window. Confirm the native Basic prompt.
+   Use the active administrator credential, which defaults to
+   `admin:admin` on a fresh instance.
+2. Visit all six pages. Confirm the active page indicator, heading focus,
+   keyboard navigation and skip link. Check desktop, tablet and narrow
+   mobile layouts for readable navigation and no horizontal overflow.
+   Refresh on a non-default page and verify that it remains selected.
+   The shell shows placeholders and no live readings.
+3. In browser Network tools confirm root, CSS and JS return 200 with
+   `text/html`, `text/css` and `text/javascript` respectively. Refresh
+   several times and confirm all requests complete without a 429.
+4. Use a fresh curl process without credentials and expect 401 with a
+   Basic challenge for each of the three routes. With credentials, expect
+   404 for `/config.json`, `/config.backup.json`, `/config.tmp.json`,
+   `/web/index.html`, `/web/missing.js` and an
+   unnormalized traversal path. Native parsing may reject malformed paths
+   before the handler. No internal file should be returned.
+
+   ```powershell
+   $root = 'http://localhost:8180'
+   curl.exe --max-time 10 -si "$root/"
+   curl.exe --max-time 10 -si "$root/web/styles.css"
+   curl.exe --max-time 10 -si "$root/web/app.js"
+   Start-Sleep -Milliseconds 1250
+   curl.exe --max-time 10 -si --user admin "$root/config.json"
+   curl.exe --max-time 10 -si --user admin "$root/config.backup.json"
+   curl.exe --max-time 10 -si --user admin "$root/config.tmp.json"
+   curl.exe --max-time 10 -si --user admin "$root/web/index.html"
+   curl.exe --max-time 10 -si --user admin "$root/web/missing.js"
+   curl.exe --max-time 10 -si --path-as-is --user admin "$root/web/../config.json"
+   ```
+
+   Curl prompts for the password when given only the username. After the
+   three unauthorized probes, allow the existing one-second cooldown to
+   expire before sending authenticated requests.
+5. Use authenticated `GET /api/v1/config` and `GET /api/v1/diagnostics`
+   before and after the refreshes. Verify schema 16, the unchanged ETag
+   in the absence of background configuration changes, and complete JSON.
+   Record free and minimum heap, largest block, HTTP stack headroom and
+   LittleFS use, with serial output from the same boot. Record any
+   allocation failures or truncated asset responses.
+6. Use the physical menu to restart, then verify that the same credentials
+   and all three assets still work. On the disposable instance only, use
+   **System → Factory Reset** and explicitly confirm. After restart,
+   verify all three assets with default credentials and check that REST
+   reports saved schema 16 defaults. Use a fresh browser profile if it
+   retains the old Basic credentials.
+
+Native socket behavior and factory reset with installed web assets need
+this manual run. Host checks substitute filesystem reads and HTTP sends.

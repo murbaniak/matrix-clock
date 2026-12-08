@@ -15,9 +15,12 @@
       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
         <path d="M3 3h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 10h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 17h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4z"/>
       </svg>
-      Matrix Clock
+      <span data-value="device-name">Matrix Clock</span>
     </a>
-    <p class="status" role="status">Live connection status unavailable</p>
+    <div class="header-status">
+      <p id="connection" class="status" role="status">Connecting</p>
+      <button id="refresh" type="button">Refresh status</button>
+    </div>
   </header>
   <div class="shell">
     <nav class="navigation" aria-label="Clock settings">
@@ -31,9 +34,49 @@
     <main id="main" tabindex="-1">
       <noscript><p class="notice">Enable JavaScript to use the navigation.</p></noscript>
       <p id="navigation-error" class="notice" role="alert" hidden>Page unavailable. Select a page from the navigation.</p>
+      <p id="request-error" class="notice" role="status" hidden></p>
       <section id="dashboard" aria-labelledby="dashboard-title">
         <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
-        <div class="panel"><h2>Live status</h2><p>Display and sensor readings will appear here once live status is available.</p></div>
+        <div class="dashboard">
+          <div class="panel">
+            <h2>Display</h2>
+            <dl class="metrics">
+              <div><dt>Current view</dt><dd data-value="view">—</dd></div>
+              <div><dt>Operating state</dt><dd data-value="mode">—</dd></div>
+              <div><dt>Brightness mode</dt><dd data-value="brightness-mode">—</dd></div>
+              <div><dt id="brightness-label">Effective brightness</dt><dd data-value="brightness">—</dd></div>
+            </dl>
+            <meter id="brightness-meter" min="0" max="255" value="0" aria-labelledby="brightness-label" hidden></meter>
+            <p class="sample" data-value="display-time"></p>
+          </div>
+          <div class="panel">
+            <h2>Sensors</h2>
+            <dl class="metrics">
+              <div><dt>Indoor temperature</dt><dd data-value="indoor">—</dd></div>
+              <div><dt>Outdoor temperature</dt><dd data-value="outdoor">—</dd></div>
+              <div><dt>Ambient light</dt><dd data-value="light">—</dd></div>
+              <div><dt>Presence</dt><dd data-value="presence">—</dd></div>
+            </dl>
+            <p class="sample" data-value="sensors-time"></p>
+          </div>
+          <div class="panel">
+            <h2>Network</h2>
+            <dl class="metrics">
+              <div><dt>Wi-Fi</dt><dd data-value="wifi">—</dd></div>
+              <div><dt>Configured SSID</dt><dd data-value="ssid">—</dd></div>
+              <div><dt>IP address</dt><dd data-value="ip">—</dd></div>
+            </dl>
+            <p class="sample" data-value="system-time"></p>
+          </div>
+          <div class="panel">
+            <h2>Configuration</h2>
+            <dl class="metrics">
+              <div><dt>Persistence</dt><dd data-value="persistence">—</dd></div>
+              <div><dt>Restart required</dt><dd data-value="restart">—</dd></div>
+            </dl>
+            <p class="sample" data-value="config-time"></p>
+          </div>
+        </div>
       </section>
       <section id="display" aria-labelledby="display-title" hidden>
         <h1 id="display-title" tabindex="-1">Display</h1>
@@ -41,7 +84,16 @@
       </section>
       <section id="sensors" aria-labelledby="sensors-title" hidden>
         <h1 id="sensors-title" tabindex="-1">Sensors</h1>
-        <div class="panel"><h2>Sensor status</h2><p>Live readings and sensor settings are unavailable in this build.</p></div>
+        <div class="panel">
+          <h2>Live readings</h2>
+          <dl class="metrics">
+            <div><dt>Indoor temperature</dt><dd data-value="indoor">—</dd></div>
+            <div><dt>Outdoor temperature</dt><dd data-value="outdoor">—</dd></div>
+            <div><dt>Ambient light</dt><dd data-value="light">—</dd></div>
+            <div><dt>Presence</dt><dd data-value="presence">—</dd></div>
+          </dl>
+          <p class="sample" data-value="sensors-time"></p>
+        </div>
       </section>
       <section id="clock-weather" aria-labelledby="clock-weather-title" hidden>
         <h1 id="clock-weather-title" tabindex="-1">Clock &amp; Weather</h1>
@@ -49,11 +101,32 @@
       </section>
       <section id="network" aria-labelledby="network-title" hidden>
         <h1 id="network-title" tabindex="-1">Network</h1>
-        <div class="panel"><h2>Connection information</h2><p>Live network information is unavailable in this build.</p></div>
+        <div class="panel">
+          <h2>Connection information</h2>
+          <dl class="metrics">
+            <div><dt>Wi-Fi</dt><dd data-value="wifi">—</dd></div>
+            <div><dt>Configured SSID</dt><dd data-value="ssid">—</dd></div>
+            <div><dt>IP address</dt><dd data-value="ip">—</dd></div>
+          </dl>
+          <p class="sample" data-value="system-time"></p>
+          <p class="sample" data-value="config-time"></p>
+        </div>
       </section>
       <section id="system" aria-labelledby="system-title" hidden>
         <h1 id="system-title" tabindex="-1">System</h1>
-        <div class="panel"><h2>Device administration</h2><p>Diagnostics and device operations are unavailable in this build.</p></div>
+        <div class="panel">
+          <h2>Diagnostics</h2>
+          <dl class="metrics">
+            <div><dt>Free heap</dt><dd data-value="free">—</dd></div>
+            <div><dt>Minimum free heap</dt><dd data-value="minimum">—</dd></div>
+            <div><dt>Largest free block</dt><dd data-value="largest">—</dd></div>
+            <div><dt>LittleFS used</dt><dd data-value="filesystem">—</dd></div>
+            <div><dt>HTTP stack headroom</dt><dd data-value="http-stack">—</dd></div>
+            <div><dt>Display stack headroom</dt><dd data-value="display-stack">—</dd></div>
+            <div><dt>Weather stack headroom</dt><dd data-value="weather-stack">—</dd></div>
+          </dl>
+          <p class="sample" data-value="diagnostics-time"></p>
+        </div>
       </section>
     </main>
   </div>

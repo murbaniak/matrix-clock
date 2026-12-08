@@ -206,7 +206,15 @@ via the config ETag. Use no WebSockets or Server-Sent Events.
 | Display | Every 2 s on Dashboard |
 | Sensors | Every 5 s on Dashboard or Sensors |
 | Diagnostics | Every 10 s on System |
-| Configuration persistence | Every 2 s while pending or monitoring an existing retry |
+| Configuration persistence | Every 2 s while the displayed Dashboard snapshot is pending |
+
+Step 34.3 uses one timer and one in-flight GET, coalesces requested refreshes
+and discards a late page-specific reply once its endpoint is out of scope.
+The header has an explicit Refresh status action. A config snapshot shows
+when it was checked. Saved and failed states do not trigger continuing config
+polls. Sensor numbers retain their REST validity semantics. The displayed
+temperature uses the unit from the last config read. The Network page
+reuses System and Config samples. Next view, live SSID and RSSI are omitted.
 
 Protect shell, assets and API with the existing Basic scheme and throttle.
 Let top-level navigation receive the native 401 challenge. Use relative
@@ -242,6 +250,11 @@ flash/filesystem use, heap, largest block and task high-water marks with
 REST, asset streaming, persistence and weather overlap in Step 34.6.
 Defer compression, minification and partition changes unless measurements
 justify them. [Step 33.5 evidence](PROJECT_STATUS.md#step-335-final-acceptance)
+
+Step 34.3 assets use 23,744 B, leaving 17,216 B of the original 40 KiB
+budget. Final LittleFS use was 61,440 B of 131,072 B, leaving 69,632 B.
+The filesystem figure includes allocation and other files. See the
+[final resource samples and evidence limits](PROJECT_STATUS.md#step-343-final-acceptance).
 
 | Step | Scope |
 | --- | --- |

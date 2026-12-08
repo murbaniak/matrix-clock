@@ -2134,3 +2134,161 @@ and rendering stayed at approximately 29.6–30 FPS. The supplied log
 showed no allocation or filesystem errors or additional unexpected
 resets. Samples span different workloads and boots and do not provide
 a controlled comparison.
+
+### Step 34.3 — Dashboard and live status polling
+
+The read-only dashboard and shared polling passed manual Wokwi Basic acceptance.
+System provides the device name and Wi-Fi state and
+IPv4. Display provides the active view, operating mode and effective brightness
+as a percentage of its 0–255 output range. Sensors provides indoor temperature,
+ambient light, presence and outdoor temperature. Configuration provides the
+brightness mode, temperature units, configured SSID, persistence and
+restart-required state. The API does not expose the next view, connected SSID or
+signal strength. Configuration freshness is shown as the time of the last
+successful check. Saved and failed snapshots can lag external changes until a
+refresh or recovery.
+
+The browser serializes and coalesces GETs, polls only visible page data, and
+suspends scheduling in hidden tabs. Pending configuration is rechecked on the
+Dashboard. Recovery honors authentication and throttle responses, backs off
+transient failures and checks the configuration ETag for a new boot. Focused
+host checks with simulated DOM, fetch and clocks passed for value mapping,
+serialization, visibility, navigation, pending persistence, error handling and
+boot changes. The [manual checklist](DEVELOPMENT.md#step-343-manual-dashboard-acceptance)
+covers live timing, recovery and resource use. The intermittent Step 34.2
+pre-POST restart stall recurred in Group D and remains unresolved.
+
+Build verification used `main` at `e0feb31c97b673b25c744b073cc520944f5235f8`.
+Production Basic (70,188 B static RAM, 1,258,982 B application flash), Wokwi
+Extended compile-only (56,848 B, 1,018,390 B), and Wokwi Basic (69,364 B,
+1,303,902 B) passed. The binary checks found the web and REST routes in both
+Wokwi profiles and confirmed their exclusion from Production. Wokwi Basic
+was built last. Its 131,072 B LittleFS image was extracted and verified against
+the unchanged schema 16 defaults and all three web assets. The assets total
+23,744 B, up 17,061 B from Step 34.2. Build sizes do not measure runtime heap
+or stack usage. Final runtime samples are recorded below.
+
+#### Step 34.3 initial manual acceptance and restart investigation
+
+Groups A, B and C passed 11/11, 15/15 and 10/10, respectively. Group D
+initially recorded six passes, one failure and three skips. Group E was
+suspended at that point.
+The Step 34.2 pre-POST stall recurred after a physical-menu software restart
+with the Dashboard polling. Serial reached the startup banner after
+`SW_CPU_RESET`. The matrix appeared frozen or partially updated, simulated
+time advanced unusually slowly, and no watchdog message appeared. The
+Dashboard reported unavailability. Closing it did not recover the device.
+A simulation stop/start booted successfully. Three subsequent physical-menu
+restarts with the browser closed passed. Both known stalls followed software
+restart. No cold-start failure has been observed. The cause remains open.
+
+The startup and restart paths were compared with Step 34.2
+(`e0feb31c97b673b25c744b073cc520944f5235f8`). The only changes in those paths
+are temporary Wokwi Basic serial checkpoints. The separate menu fix makes
+either direction button toggle the shared Restart and Factory Reset binary
+selection. Previously each direction assigned a fixed value. Repeat events
+remain ignored during selection, NO remains the default, and the existing
+cancel and short/long SET rules still control submission.
+
+A focused host fixture evaluated the confirmation branches with simulated
+input, scroller and mailbox. Both bindings passed default selection, both
+toggle directions, ignored repeats, cancellation and SET duration checks.
+The final Basic manual retest confirmed the same behavior on both screens.
+
+All three builds passed using `pio run -e esp32dev -j 10`, then
+`pio run -e esp32dev_wokwi -j 10` with `DIAGNOSTICS_LEVEL=1`, then
+`pio run -e esp32dev_wokwi -t buildfs` and
+`pio run -e esp32dev_wokwi -j 10` with the normal Basic environment.
+Extended was compile-only and Full was outside validation. Static RAM was
+unchanged in all builds. Production used 70,188 B RAM and 1,258,974 B flash
+(−8 B). Wokwi Extended used 56,848 B RAM and 1,018,382 B flash (−8 B).
+Wokwi Basic used 69,364 B RAM and 1,304,274 B flash (+372 B). Production
+REST/web compiled out and both Wokwi binaries retained those routes. The
+original Wokwi build settings and forwarding are unchanged. The restored
+Basic LittleFS image matched the three web assets and schema 16 defaults
+byte for byte. No build overrides remained. Source review and
+`git diff --check` passed.
+
+See the [startup trace and manual follow-up](DEVELOPMENT.md#step-343-restart-investigation-and-confirmation-regression).
+
+#### Step 34.3 final acceptance
+
+Step 34.3 is complete on the reviewed `main` baseline
+`e0feb31c97b673b25c744b073cc520944f5235f8`. The original Group D record
+above is preserved. Group D was accepted after targeted restart and recovery
+retesting. The targeted regression passed 16/16 checks. Restart and Factory
+Reset both defaulted to NO and toggled in both directions with either button.
+Cancellation and execution safeguards passed without performing a factory
+reset. Restarts succeeded with the browser closed and with active Dashboard
+polling. The Dashboard detected unavailability, automatically reconnected,
+detected the new boot, refreshed snapshots and resumed polling.
+
+Group E passed 9/9 checks as reported by the operator, including five minutes
+of active polling and the requested diagnostic captures. The two supplied
+diagnostics responses cannot be independently assigned to the active-polling
+and settled phases. The serial log does not establish uninterrupted polling
+throughout that interval. These samples support incremental acceptance.
+Controlled benchmarking and long-duration stability remain outside this run.
+
+| Metric | Step 34.2 final | Step 34.3 final |
+| --- | ---: | ---: |
+| Free heap | 102,424 B | 102,428 B |
+| Minimum free heap | 22,704 B | 33,284 B |
+| Largest free block | 94,196 B | 94,196 B |
+| Display stack headroom | 1,292 B | 1,356 B |
+| Weather stack headroom | 2,844 B | 2,844 B |
+| HTTP stack headroom | 2,680 B | 4,952 B |
+| LittleFS total | 131,072 B | 131,072 B |
+| LittleFS used | 45,056 B | 61,440 B |
+| Web assets | 6,683 B | 23,744 B |
+| Display FPS | 29.6–30.0 | 29.6–30.0 |
+
+| Same-boot metric | First sample | Final sample |
+| --- | ---: | ---: |
+| Free heap | 102,392 B | 102,428 B |
+| Minimum free heap | 33,284 B | 33,284 B |
+| Largest free block | 94,196 B | 94,196 B |
+| Display stack headroom | 1,356 B | 1,356 B |
+| Weather stack headroom | 2,844 B | 2,844 B |
+| HTTP stack headroom | 5,096 B | 4,952 B |
+| LittleFS used | 61,440 B | 61,440 B |
+
+The supplied same-boot samples show no progressive heap loss or increased
+fragmentation. Final free heap and largest free block were essentially
+unchanged from Step 34.2, and HTTP stack headroom was adequate. Minimum
+heap and stack watermarks across different boots and workloads are
+observations only. LittleFS use increased by 16,384 B, leaving 69,632 B
+(68 KiB). Assets occupy 23,744 B (23.19 KiB), leaving 17,216 B (16.81 KiB)
+of the original 40 KiB budget. No resource optimization is required.
+
+Serial covered about 9 min 35 s after final application initialization.
+Rendering settled at 30.0 FPS. Final display, weather and HTTP stack headroom
+was 1,356 B, 2,844 B and 4,952 B. Ambient light was 500.61 lux with 1,150
+successful samples and zero failures or retries on the final boot. Indoor
+temperature was 25.00 °C, outdoor weather was valid at −0.3 °C, and presence
+was valid, available and stationary. Automatic brightness held at 179/255
+with no observed power limiting. Wi-Fi connected, NTP synchronized, and
+LittleFS and credential storage initialized successfully. Ordinary REST
+processing was typically about 12–17 ms. Listener startup used 13,168 B
+and 13,184 B of heap across the two boots. No unexpected resets, watchdog
+messages, allocation failures or filesystem errors appeared. Weather-service
+heap readings were not combined with the REST diagnostics.
+
+The Step 34.2 and initial Step 34.3 pre-POST failures remain open. Both
+followed software restart, with no observed cold-start failure. Closing
+the browser during the Step 34.3 stall did not restore operation. The
+successful instrumented reference printed the full sequence below and
+reported POST at 3,491 ms.
+
+```text
+[STARTUP] Radar GPIO setup begin
+[STARTUP] Radar GPIO setup complete; LED initialization begin
+[STARTUP] LED initialization complete; initial LED transmission begin
+[STARTUP] Initial LED transmission returned
+[STARTUP] POST begin
+[STARTUP] POST complete
+```
+
+The temporary Wokwi Basic checkpoints remain in place. Carry the finding
+into Step 32 physical validation and reopen immediately if it recurs in
+Wokwi. The successful retest leaves the cause undetermined.

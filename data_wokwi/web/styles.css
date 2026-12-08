@@ -47,6 +47,16 @@ a { color: var(--accent); }
 
 .brand svg { color: var(--accent); flex: none; }
 .status { color: var(--muted); margin: 0; font-size: .9rem; }
+.header-status { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .9rem; }
+.header-status button {
+  min-height: 2.75rem;
+  padding: .35rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: var(--canvas);
+  cursor: pointer;
+}
+.header-status button:hover { border-color: var(--accent); color: var(--accent); }
 
 .shell {
   display: grid;
@@ -89,6 +99,23 @@ h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
 }
 .panel p { margin: 0; color: var(--muted); }
 .notice { color: var(--error); }
+.dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+}
+.metrics { margin: .4rem 0 0; }
+.metrics div {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: .4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.metrics dt { color: var(--muted); }
+.metrics dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.panel .sample { margin-top: .65rem; font-size: .85rem; }
+meter { width: 100%; margin-top: .65rem; }
 
 .skip-link {
   position: absolute;

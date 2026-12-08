@@ -326,7 +326,7 @@ MenuResult SettingsView::interact(MenuCommand command, uint64_t nowMs, bool repe
     {
         if (command == MenuCommand::Next || command == MenuCommand::Previous)
         {
-            if (!repeated && _confirmation.select(command == MenuCommand::Previous))
+            if (!repeated && _confirmation.select(!_confirmation.selectedYes()))
                 _scroller.activate(nowMs);
         }
         else if (command == MenuCommand::Enter || command == MenuCommand::HoldEnter)

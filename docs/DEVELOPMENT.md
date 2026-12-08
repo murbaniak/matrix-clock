@@ -1071,3 +1071,81 @@ The ordinary firmware build may reuse an image when only web assets changed.
 
 Native socket behavior and factory reset with installed web assets need
 this manual run. Host checks substitute filesystem reads and HTTP sends.
+
+### Step 34.3 manual dashboard acceptance
+
+Use one disposable Wokwi Basic session with the matching LittleFS image.
+Keep the simulator running and capture serial output. Open
+`http://localhost:8180/` and use the native Basic prompt. In browser
+Developer Tools, filter Network to `/api/v1/` to exclude static assets.
+
+| Group | Procedure and expected result |
+| --- | --- |
+| A — Startup and dashboard | Verify native auth and initial System, Config, Display and Sensors requests. Compare fields with response bodies and config headers. Confirm view changes appear. Check desktop and narrow layouts, Console errors and external requests. |
+| B — Dynamic data | Change ambient light, presence and indoor temperature. Exercise both brightness modes and physical view selection. Toggle available sensor faults and restore them. Verify valid zero handling, status labels, Celsius/Fahrenheit conversion after a config refresh and effective brightness scaling. |
+| C — Polling | On Dashboard expect Display at 2 s and Sensors at 5 s. On Sensors expect only Sensors and on System only Diagnostics at 10 s. Display and Clock & Weather do not poll. Outside boot, recovery or Refresh status, Config polls only while pending on Dashboard. Navigate during a slow request and check that late results for the old page are ignored. Hide and show the browser document and verify no backlog or concurrent requests. |
+| D — Recovery | Interrupt browser transport to the Wokwi forward, then restore it. Check backoff, last-known labels and System/Config refresh. Where practical, check that 401 pauses polling and 429 honors Retry-After. Use the physical menu to restart with the page open. Verify a changed config boot ID clears previous-boot samples. If the pre-POST stall recurs, retain serial evidence and report before closure. |
+| E — Resources | Capture settled diagnostics, observe about five minutes of Dashboard polling and capture a final settled sample. Include weather retrieval if observable in the same boot. Check free heap, largest block, HTTP/display/weather headroom, LittleFS use and display FPS. Record allocation or filesystem errors, unexpected resets and any progressive resource losses. |
+
+Next view and Wi-Fi signal strength are unavailable through REST. The SSID
+is the configured setting. Config status is a timestamped snapshot. Use
+**Refresh status** after external edits or when reauthentication is needed.
+Transport loss and recovery here do not exercise physical Wi-Fi reconnect.
+
+### Step 34.3 restart investigation and confirmation regression
+
+After the banner, [setup](../src/main.cpp#L538) configures the radar GPIO
+as input, then [initializes the LED driver](../src/display/LedMatrixDriver.cpp#L20).
+The driver object is constructed before setup. Its explicit strip and RMT
+initialization occurs after the banner.
+NeoPixelBus 2.8.4 `Begin()` calls its ESP32 RMT method to configure the TX
+channel, install the driver and register the translator; it then zeros the
+pixel buffer (`NeoPixelBus.h:104`, `NeoEsp32RmtMethod.h:602` in the installed
+dependency). RMT configuration and driver installation are the first calls
+that could wait on synchronization inside the LED backend. The following
+[driver clear](../src/display/LedMatrixDriver.cpp#L168)
+sets black and calls `Show()`. The library's RMT `Update()` waits up to
+10 seconds for previous transmission (`NeoEsp32RmtMethod.h:625`) before submitting samples asynchronously
+and copying/swapping buffers. A returned initial transmission checkpoint
+means the call returned. It provides no confirmation that the LEDs received the
+frame. The driver then assigns default brightness, and
+[POST](../src/diagnostics/PowerOnSelfTest.cpp#L109) sets test brightness and
+prints its header before showing colors, corners and a column sweep with
+configured delays. POST clears the display and restores brightness. The
+application initializes the event queue, storage and services after POST.
+Both cold and software-reset boots follow the same application initialization
+path. RMT configuration and the previous-TX wait depend on the peripheral
+and driver state at entry. The source alone cannot establish whether the
+simulator restores that state incorrectly after software reset.
+
+The [physical restart handler](../src/main.cpp#L785) suspends configuration
+submissions, revokes REST permission and freezes pending brightness. The
+owner [flushes pending persistence](../src/config/ConfigurationManager.cpp#L957)
+or commits pending brightness before logging, flushing serial and calling
+`ESP.restart()` on success. The Wi-Fi task [stops the listener](../src/services/RestDevelopmentServer.cpp#L344)
+when it observes permission revoked. New requests are gated and waiting
+mutation handlers observe permit loss. An in-progress response may still be
+sending when restart occurs. The physical path does not wait for HTTP
+shutdown or the display/RMT transfer to finish. That ordering is unchanged
+from Step 34.2 and its role in the stall is unknown.
+
+1. Cold-start one Wokwi Basic session and retain serial output. Verify the
+   temporary `[STARTUP]` messages bracket radar GPIO, LED/RMT initialization,
+   the initial LED transmission and POST in that order. Each flushes UART
+   output to make the last reached checkpoint observable.
+2. In physical Settings > System, open Restart. Confirm NO by default, then
+   press PLUS twice and MINUS twice, checking NO → YES → NO for each. Cancel
+   with SELECT or short SET while on NO and verify no reboot. Repeat on
+   Factory Reset. While on YES, short SET must not execute the reset. Cancel
+   with SELECT and verify configuration and credentials are intact. Do not
+   execute a factory reset for this check.
+3. With the browser closed, execute one restart through the physical menu.
+   Repeat once with the Dashboard actively polling. If a stall recurs, stop
+   acceptance and preserve serial output, the last checkpoint reached,
+   simulation speed, watchdog output and browser state before restarting
+   Wokwi.
+4. If restart succeeds, complete Group D by observing the Dashboard report
+   unavailability, reconnect by itself, detect a new boot ID, refresh its
+   snapshots and resume polling. Check serial and browser console for errors.
+   Review the restart evidence before resuming Group E. Groups A–C already
+   passed.

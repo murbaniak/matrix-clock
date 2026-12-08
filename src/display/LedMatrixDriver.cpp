@@ -2,6 +2,7 @@
 #include "LedMatrixDriver.h"
 
 #include <algorithm>
+#include "DiagnosticsConfig.h"
 
 LedMatrixDriver::LedMatrixDriver()
     : _strip(
@@ -20,7 +21,16 @@ void LedMatrixDriver::begin()
 {
     _strip.Begin();
 
+#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+    // Temporary checkpoints for the intermittent pre-POST software restart stall.
+    Serial.println("[STARTUP] LED initialization complete; initial LED transmission begin");
+    Serial.flush();
+#endif
     clear();
+#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+    Serial.println("[STARTUP] Initial LED transmission returned");
+    Serial.flush();
+#endif
 }
 
 // --------------------------------------------------

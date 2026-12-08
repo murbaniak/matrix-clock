@@ -158,8 +158,17 @@ void initializeHardware()
 {
     using namespace BoardConfig;
 
+#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+    // Temporary checkpoints for the intermittent pre-POST software restart stall.
+    Serial.println("[STARTUP] Radar GPIO setup begin");
+    Serial.flush();
+#endif
     pinMode(RADAR_OUT, INPUT);
 
+#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+    Serial.println("[STARTUP] Radar GPIO setup complete; LED initialization begin");
+    Serial.flush();
+#endif
     display.begin();
 
     display.setBrightness(
@@ -550,7 +559,15 @@ void setup()
     // POST runs synchronously before the display
     // task takes ownership of the graphics subsystem.
 
+#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+    Serial.println("[STARTUP] POST begin");
+    Serial.flush();
+#endif
     post.run();
+#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+    Serial.println("[STARTUP] POST complete");
+    Serial.flush();
+#endif
 
     // Initialize graphics.
 

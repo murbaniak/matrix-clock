@@ -2165,7 +2165,7 @@ Extended compile-only (56,848 B, 1,018,390 B), and Wokwi Basic (69,364 B,
 Wokwi profiles and confirmed their exclusion from Production. Wokwi Basic
 was built last. Its 131,072 B LittleFS image was extracted and verified against
 the unchanged schema 16 defaults and all three web assets. The assets total
-23,744 B, up 17,061 B from Step 34.2. Build sizes do not measure runtime heap
+23,744 B before the footer correction, up 17,061 B from Step 34.2. Build sizes do not measure runtime heap
 or stack usage. Final runtime samples are recorded below.
 
 #### Step 34.3 initial manual acceptance and restart investigation
@@ -2230,7 +2230,7 @@ and settled phases. The serial log does not establish uninterrupted polling
 throughout that interval. These samples support incremental acceptance.
 Controlled benchmarking and long-duration stability remain outside this run.
 
-| Metric | Step 34.2 final | Step 34.3 final |
+| Metric | Step 34.2 final | Step 34.3 resource acceptance run |
 | --- | ---: | ---: |
 | Free heap | 102,424 B | 102,428 B |
 | Minimum free heap | 22,704 B | 33,284 B |
@@ -2258,8 +2258,7 @@ fragmentation. Final free heap and largest free block were essentially
 unchanged from Step 34.2, and HTTP stack headroom was adequate. Minimum
 heap and stack watermarks across different boots and workloads are
 observations only. LittleFS use increased by 16,384 B, leaving 69,632 B
-(68 KiB). Assets occupy 23,744 B (23.19 KiB), leaving 17,216 B (16.81 KiB)
-of the original 40 KiB budget. No resource optimization is required.
+(68 KiB) in the runtime sample. No resource optimization is required.
 
 Serial covered about 9 min 35 s after final application initialization.
 Rendering settled at 30.0 FPS. Final display, weather and HTTP stack headroom
@@ -2292,3 +2291,16 @@ reported POST at 3,491 ms.
 The temporary Wokwi Basic checkpoints remain in place. Carry the finding
 into Step 32 physical validation and reopen immediately if it recurs in
 Wokwi. The successful retest leaves the cause undetermined.
+
+#### Dashboard footer correction
+
+User visual acceptance passed. Timestamp footers align bottom-left across
+Dashboard cards, with consistent spacing and bottom padding between cards in
+the same row. Other status cards use the same footer layout.
+
+Final assets are 6,555 B HTML, 3,538 B CSS and 13,778 B JavaScript, totaling
+23,871 B (23.31 KiB). The remaining 40 KiB asset budget is 17,089 B
+(16.69 KiB). The final Wokwi Basic LittleFS image was extracted and verified
+byte for byte against all three corrected assets and the unchanged schema 16
+defaults. Prior functional and resource acceptance remains valid. Firmware
+and acceptance tests were not rerun for closure.

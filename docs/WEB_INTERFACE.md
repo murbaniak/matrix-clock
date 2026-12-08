@@ -251,8 +251,10 @@ REST, asset streaming, persistence and weather overlap in Step 34.6.
 Defer compression, minification and partition changes unless measurements
 justify them. [Step 33.5 evidence](PROJECT_STATUS.md#step-335-final-acceptance)
 
-Step 34.3 assets use 23,744 B, leaving 17,216 B of the original 40 KiB
-budget. Final LittleFS use was 61,440 B of 131,072 B, leaving 69,632 B.
+Final Step 34.3 assets use 23,871 B, including 3,538 B of CSS after the
+visually accepted Dashboard footer correction. This leaves 17,089 B of the
+original 40 KiB budget. The resource acceptance run recorded LittleFS use of
+61,440 B out of 131,072 B, leaving 69,632 B in that sample.
 The filesystem figure includes allocation and other files. See the
 [final resource samples and evidence limits](PROJECT_STATUS.md#step-343-final-acceptance).
 

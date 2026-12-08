@@ -114,7 +114,12 @@ h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
 }
 .metrics dt { color: var(--muted); }
 .metrics dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
-.panel .sample { margin-top: .65rem; font-size: .85rem; }
+.panel:has(> .sample) {
+  display: flex;
+  flex-direction: column;
+}
+.panel > .sample { padding-top: .65rem; font-size: .85rem; }
+.panel > :not(.sample) + .sample { margin-top: auto; }
 meter { width: 100%; margin-top: .65rem; }
 
 .skip-link {

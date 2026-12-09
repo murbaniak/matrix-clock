@@ -422,14 +422,216 @@ components:
     ConfigurationPatch:
       type: "object"
       additionalProperties: false
+      description: "Schema 16 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
       properties:
+        device:
+          type: "object"
+          additionalProperties: false
+          properties:
+            location:
+              type: "object"
+              additionalProperties: false
+              description: "Changing either input clears derived name and coordinates and requests asynchronous resolution."
+              properties:
+                countryCode:
+                  type: "string"
+                  pattern: "^([A-Z]{2})?$"
+                postalCode:
+                  type: "string"
+                  maxLength: 16
         display:
           type: "object"
+          additionalProperties: false
+          properties:
+            temperatureUnit:
+              enum: ["celsius", "fahrenheit"]
+            manualViewTimeoutMs:
+              type: "integer"
+              minimum: 1
+              maximum: 4294967295
+            sequence:
+              type: "array"
+              minItems: 1
+              maxItems: 32
+              description: "Ordered replacement applied at restart. Repeat IDs to reuse a registered view. Every AUTO view requires a positive-duration row."
+              items:
+                type: "object"
+                additionalProperties: false
+                required: ["id", "durationMs"]
+                properties:
+                  id:
+                    enum: ["time", "date", "indoor", "outdoor", "scrolling"]
+                  durationMs:
+                    type: "integer"
+                    minimum: 0
+                    maximum: 4294967295
+            brightness:
+              type: "object"
+              additionalProperties: false
+              properties:
+                mode:
+                  enum: ["manual", "automatic"]
+                manualPercent:
+                  type: "integer"
+                  minimum: 5
+                  maximum: 100
+                curve:
+                  type: "array"
+                  minItems: 2
+                  maxItems: 16
+                  description: "Complete replacement applied live. Lux is finite and strictly increasing. Brightness percent is non-decreasing."
+                  items:
+                    type: "object"
+                    additionalProperties: false
+                    required: ["lux", "brightnessPercent"]
+                    properties:
+                      lux:
+                        type: "number"
+                        minimum: 0
+                      brightnessPercent:
+                        type: "integer"
+                        minimum: 0
+                        maximum: 100
+            views:
+              type: "object"
+              additionalProperties: false
+              properties:
+                time:
+                  allOf:
+                    - $ref: "#/components/schemas/NormalViewPatch"
+                    - properties:
+                        use24HourFormat: {type: "boolean"}
+                        blinkColon: {type: "boolean"}
+                  unevaluatedProperties: false
+                date:
+                  allOf:
+                    - $ref: "#/components/schemas/NormalViewPatch"
+                    - properties:
+                        format: {enum: ["dayMonth", "monthDay"]}
+                  unevaluatedProperties: false
+                indoor:
+                  $ref: "#/components/schemas/TemperatureViewPatch"
+                outdoor:
+                  $ref: "#/components/schemas/TemperatureViewPatch"
+                scrolling:
+                  allOf:
+                    - $ref: "#/components/schemas/NormalViewPatch"
+                    - properties:
+                        text: {type: "string", maxLength: 255}
+                  unevaluatedProperties: false
+            overlays:
+              type: "object"
+              additionalProperties: false
+              description: "Applies after restart."
+              properties:
+                brightness:
+                  type: "object"
+                  additionalProperties: false
+                  properties:
+                    durationMs: {type: "integer", minimum: 1, maximum: 4294967295}
+                    appearance:
+                      $ref: "#/components/schemas/AppearancePatch"
+                settings:
+                  type: "object"
+                  additionalProperties: false
+                  properties:
+                    inactivityTimeoutMs: {type: "integer", minimum: 1, maximum: 4294967295}
+                    editingForegroundColor:
+                      $ref: "#/components/schemas/ConfigurationColor"
+                    appearance:
+                      $ref: "#/components/schemas/AppearancePatch"
         sensors:
           type: "object"
+          additionalProperties: false
+          properties:
+            ambientLight:
+              $ref: "#/components/schemas/SensorEnablePatch"
+            temperature:
+              $ref: "#/components/schemas/SensorEnablePatch"
+            presence:
+              type: "object"
+              additionalProperties: false
+              properties:
+                enabled: {type: "boolean"}
+                inactivityTimeoutMs: {type: "integer", minimum: 30000, maximum: 1800000}
+                inactiveMode: {enum: ["dimmed", "off"]}
+                dimBrightnessPercent: {type: "integer", minimum: 5, maximum: 100}
         services:
           type: "object"
-      description: "See REST_API.md for the writable paths. Nested validators reject unsupported paths and deletion of required fields."
+          additionalProperties: false
+          properties:
+            dateTime:
+              type: "object"
+              additionalProperties: false
+              properties:
+                timezone:
+                  type: "string"
+                  minLength: 1
+                  maxLength: 127
+                syncIntervalMs:
+                  type: "integer"
+                  minimum: 15000
+                  maximum: 4294967295
+                ntpServers:
+                  type: "array"
+                  minItems: 1
+                  maxItems: 3
+                  items:
+                    type: "string"
+                    maxLength: 253
+                  description: "The first server must be nonempty. Omitted trailing slots are padded with empty strings."
+            weather:
+              type: "object"
+              additionalProperties: false
+              description: "Applies after restart. Retry must be no longer than update, and stale timeout must exceed update."
+              properties:
+                enabled: {type: "boolean"}
+                provider: {const: "openMeteo"}
+                updateIntervalMs: {type: "integer", minimum: 300000, maximum: 86400000}
+                retryIntervalMs: {type: "integer", minimum: 30000, maximum: 86400000}
+                requestTimeoutMs: {type: "integer", minimum: 1000, maximum: 30000}
+                staleTimeoutMs: {type: "integer", minimum: 300001, maximum: 172800000}
+    SensorEnablePatch:
+      type: "object"
+      additionalProperties: false
+      properties:
+        enabled: {type: "boolean"}
+    NormalViewPatch:
+      type: "object"
+      description: "Mode applies live. Duration and appearance apply at restart. Maximum duration must be at least the minimum."
+      properties:
+        mode: {enum: ["auto", "manual", "off"]}
+        durationPolicy: {enum: ["timed", "content", "extended"]}
+        minimumDurationMs: {type: "integer", minimum: 0, maximum: 4294967295}
+        maximumDurationMs: {type: "integer", minimum: 1, maximum: 4294967295}
+        appearance:
+          $ref: "#/components/schemas/AppearancePatch"
+    TemperatureViewPatch:
+      allOf:
+        - $ref: "#/components/schemas/NormalViewPatch"
+        - properties:
+            showIcon: {type: "boolean"}
+      unevaluatedProperties: false
+    AppearancePatch:
+      type: "object"
+      additionalProperties: false
+      properties:
+        foregroundColor:
+          $ref: "#/components/schemas/ConfigurationColor"
+        backgroundColor:
+          $ref: "#/components/schemas/ConfigurationColor"
+        foregroundBrightness: {type: "integer", minimum: 0, maximum: 255}
+        backgroundBrightness: {type: "integer", minimum: 0, maximum: 255}
+        alignment: {enum: ["left", "center", "right"]}
+        overflow: {enum: ["clip", "scroll"]}
+        scrollMode: {enum: ["once", "loop", "bounce"]}
+        scrollSpeed: {type: "integer", minimum: 1, maximum: 65535}
+        scrollStartDelayMs: {type: "integer", minimum: 0, maximum: 4294967295}
+        scrollEndDelayMs: {type: "integer", minimum: 0, maximum: 4294967295}
+        scrollGapPixels: {type: "integer", minimum: 0, maximum: 65535}
+    ConfigurationColor:
+      type: "string"
+      description: "A firmware palette name or an eight-digit #RRGGBBWW value."
     Display:
       type: "object"
       required: ["viewId","mode","brightnessMode","outputBrightness","presence","brightnessOverlay"]

@@ -337,3 +337,13 @@ Use the existing endpoint, schema 16 and configuration owner. Retain
 validation, revisions, runtime handoff, restart-required tracking and
 persistence. Step 34.4.1 implements and independently validates this
 coverage before Step 34.4.2 builds the editor.
+
+#### Step 34.4.1 application timing
+
+Arbitrary sequence replacements apply at restart. Keep live AUTO appends
+against the running sequence and check that an AUTO mode change is viable
+with both the running and saved-to-be-applied configuration. View appearance,
+duration policy and overlay changes apply through startup. The brightness
+curve updates through the existing display-owner policy handoff. Location
+inputs update through the existing weather owner and invalidate the previous
+resolution generation.

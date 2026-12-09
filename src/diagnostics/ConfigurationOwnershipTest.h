@@ -141,8 +141,9 @@ namespace ConfigurationOwnershipTest
             R"({"display":{"temperatureUnit":null}})",
             R"({"display":{"temperatureUnit":"fahrenheit","manualViewTimeoutMs":0}})",
             R"({"display":{"temperatureUnit":false}})",
-            R"({"display":{"views":{"time":{"appearance":{}}}}})",
-            R"({"device":{"location":{}}})",
+            R"({"display":{"views":{"time":{"appearance":{"scrollSpeed":0}}}}})",
+            R"({"device":{"location":{"latitude":0}}})",
+            R"({"services":{"wifi":{"enabled":false}}})",
             R"({"services":{"wifi":{"password":"redacted"}}})",
             R"({"services":{"dateTime":{"ntpServers":[]}}})"
         };
@@ -203,6 +204,100 @@ namespace ConfigurationOwnershipTest
             apply(R"({"services":{"dateTime":{"ntpServers":["pool.ntp.org","time.google.com"]}}})", 1) &&
             !snapshot->config.services.dateTime.ntpServers[2][0] &&
             apply(original, 1) && apply(original, 0) && !snapshot->restartRequired;
+    }
+
+    inline bool editorPatches(const ViewRegistry& registry)
+    {
+        using Result = ConfigurationUpdateResult;
+        auto manager = std::unique_ptr<ConfigurationManager>(new (std::nothrow) ConfigurationManager);
+        auto snapshot = std::unique_ptr<ConfigurationSnapshot>(new (std::nothrow) ConfigurationSnapshot);
+        auto errors = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult);
+        if (!manager || !snapshot || !errors)
+            return false;
+        manager->setBootId({4});
+        if (!manager->begin(ConfigurationProfile::Wokwi, registry, *errors) ||
+            !manager->copySnapshot(*snapshot))
+            return false;
+        const auto initial = snapshot->revision;
+        const auto location = manager->locationResolutionRequest();
+        uint8_t appended = 0;
+        const auto apply = [&](const char* json, ConfigurationRevision revision, uint64_t now)
+        {
+            JsonDocument patch;
+            if (deserializeJson(patch, json))
+                return Result::NotInitialized;
+            return manager->applyMergePatch(patch, revision, now, registry, appended);
+        };
+
+        const char* invalid[] = {
+            R"({"display":{"sequence":[]}})",
+            R"({"display":{"sequence":[{"id":"settings","durationMs":10}]}})",
+            R"({"display":{"sequence":[{"id":"time","durationMs":-1}]}})",
+            R"({"display":{"sequence":[{"id":"time","durationMs":4294967296}]}})",
+            R"({"display":{"sequence":[{"id":"time","durationMs":0},{"id":"date","durationMs":1},{"id":"indoor","durationMs":1},{"id":"outdoor","durationMs":1}]}})",
+            R"({"display":{"sequence":[{"id":"time","durationMs":10,"enabled":true}]}})",
+            R"({"display":{"brightness":{"curve":[{"lux":0,"brightnessPercent":1}]}}})",
+            R"({"display":{"brightness":{"curve":[{"lux":10,"brightnessPercent":1},{"lux":10,"brightnessPercent":5}]}}})",
+            R"({"display":{"brightness":{"curve":[{"lux":0,"brightnessPercent":50},{"lux":10,"brightnessPercent":5}]}}})",
+            R"({"display":{"brightness":{"curve":[{"lux":0,"brightnessPercent":1},{"lux":10,"brightnessPercent":101}]}}})",
+            R"({"display":{"temperatureUnit":"fahrenheit"},"device":{"location":{"name":"forged"}}})",
+            R"({"device":{"location":{"resolved":true}}})",
+            R"({"device":{"name":"other"}})",
+            R"({"device":{"location":{"countryCode":"XX"}}})",
+            R"({"schemaVersion":16})"
+        };
+        for (const auto* json : invalid)
+            if (apply(json, initial, 10) != Result::ValidationFailed || manager->getRevision() != initial.revision)
+                return false;
+
+        constexpr const char* curve = R"({"display":{"brightness":{"curve":[{"lux":0,"brightnessPercent":2},{"lux":500,"brightnessPercent":72}]}}})";
+        if (apply(curve, initial, 50) != Result::Success || !manager->copySnapshot(*snapshot) ||
+            snapshot->restartRequired || manager->brightnessConfig().curvePointCount != 2 ||
+            manager->brightnessConfig().curve[1].brightnessPercent != 72)
+            return false;
+
+        constexpr const char* edit = R"({
+            "display":{
+                "sequence":[{"id":"date","durationMs":1},{"id":"time","durationMs":4294967295},{"id":"outdoor","durationMs":2},{"id":"time","durationMs":0},{"id":"indoor","durationMs":3}],
+                "views":{"scrolling":{"mode":"manual"},"date":{"format":"monthDay","appearance":{"foregroundColor":"#12345678","backgroundColor":"#11223344","backgroundBrightness":9,"scrollSpeed":30,"scrollGapPixels":0}}},
+                "overlays":{"brightness":{"durationMs":4000,"appearance":{"scrollEndDelayMs":10}},"settings":{"editingForegroundColor":"#01020304","appearance":{"scrollStartDelayMs":0}}}
+            },
+            "device":{"location":{"postalCode":"8134"}},
+            "services":{"dateTime":{"timezone":"UTC0","ntpServers":["pool.ntp.org"]},"weather":{"requestTimeoutMs":12000}}
+        })";
+        const auto afterCurve = snapshot->revision;
+        if (apply(edit, afterCurve, 100) != Result::Success || appended || !manager->copySnapshot(*snapshot))
+            return false;
+
+        const auto& config = snapshot->config;
+        const auto& display = config.display;
+        const auto& sequence = display.sequence;
+        const auto& request = manager->locationResolutionRequest();
+        if (snapshot->revision.revision != initial.revision + 2 || !snapshot->restartRequired ||
+            sequence.entryCount != 5 || std::strcmp(sequence.entries[0].id, "date") ||
+            std::strcmp(sequence.entries[3].id, "time") || sequence.entries[1].durationMs != UINT32_MAX ||
+            sequence.entries[3].durationMs != 0 || display.views.date.format != DateFormat::MonthDay ||
+            display.views.date.appearance.foregroundColor != MatrixColor(0x12, 0x34, 0x56, 0x78) ||
+            display.views.date.appearance.backgroundColor != MatrixColor(0x11, 0x22, 0x33, 0x44) ||
+            display.views.date.appearance.backgroundBrightness != 9 ||
+            display.overlays.brightness.durationMs != 4000 ||
+            display.overlays.settings.editingForegroundColor != MatrixColor(1, 2, 3, 4) ||
+            display.temperatureUnit != TemperatureUnit::Celsius ||
+            std::strcmp(config.services.dateTime.timezone, "UTC0") || config.services.dateTime.ntpServers[1][0] ||
+            config.services.weather.requestTimeoutMs != 12000 ||
+            std::strcmp(request.location.postalCode, "8134") || request.location.resolved ||
+            request.generation != location.generation + 1 || request.timeoutMs != location.timeoutMs ||
+            manager->commitResolvedLocation(location.location, location.generation, registry) != Result::RevisionConflict)
+            return false;
+
+        const auto accepted = snapshot->revision;
+        return apply(edit, afterCurve, 200) == Result::RevisionConflict &&
+               apply(edit, accepted, 200) == Result::Success &&
+               manager->getRevision() == accepted.revision &&
+               !manager->settingsSaveReady(5099) && manager->settingsSaveReady(5100) &&
+               manager->persistSettings(5100, registry, {}) == Result::Success &&
+               manager->copySnapshot(*snapshot) && snapshot->revision.revision == accepted.revision &&
+               snapshot->persistence == ConfigurationPersistence::Saved && snapshot->restartRequired;
     }
 
 }

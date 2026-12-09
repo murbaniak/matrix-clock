@@ -122,7 +122,7 @@ public:
 private:
     ConfigurationUpdateResult acceptSettings(const EditableSettings& values, const ServicesConfig& services,
         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews,
-        std::unique_ptr<ApplicationConfig> patchCandidate = {});
+        std::unique_ptr<ApplicationConfig> patchCandidate = {}, bool replaceSequence = false);
     void loadCredentials();
     ConfigurationUpdateResult checkUpdate(uint32_t expectedRevision) const;
 
@@ -133,16 +133,12 @@ private:
     // the only writer, and never holds this lock across validation or I/O.
     mutable portMUX_TYPE _snapshotLock = portMUX_INITIALIZER_UNLOCKED;
     ApplicationConfig _config{};
-    struct ScrollingContent
-    {
-        char text[ConfigurationLimits::MaxScrollingTextLength + 1]{};
-        MatrixColor color{};
-        static ScrollingContent from(const ApplicationConfig& config);
-        bool matches(const ApplicationConfig& config) const;
-        void apply(ApplicationConfig& config) const;
-    };
-    ScrollingContent _savedScrolling, _startupScrolling;
-    uint8_t _savedManualPercent = 0;
+    DisplayConfig _savedDisplay;
+    ViewsConfig _startupViews;
+    DisplayOverlaysConfig _startupOverlays;
+    DisplaySequenceConfig _activeSequence;
+    LocationConfig _savedLocation;
+    bool _sequenceReplacementPending = false;
     EditableSettings _savedSettings;
     ServicesConfig _savedServices;
     ServicesConfig _startupServices;

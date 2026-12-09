@@ -179,22 +179,36 @@ on failure. Apply a changed candidate as one authoritative revision and send
 the accepted settings to existing task owners at their scheduling boundaries.
 A no-op preserves revision and pending save timing. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 16 reference](CONFIGURATION.md)
 
-Initial writable paths:
+### Configuration PATCH properties
 
-- **Live:** settings transaction fields through their existing schema paths,
-  including brightness mode and manual percentage, manual view timeout, clock format and colon,
-  view modes, global temperature unit, presence enablement and inactivity
-  settings, ambient light enablement and temperature enablement. Reuse the
-  existing missing-sequence-entry rule when changing a view to AUTO.
-- **After restart:** the settings under `services.wifi`, `services.dateTime`
-  and `services.weather`, which startup currently applies to their owners.
-  Credentials remain outside the API. Retain startup-active values of these
-  groups until a controlled restart loads the saved configuration.
-- **After restart:** scrolling view text and foreground color. These share
-  deferred persistence and restart metadata with startup-only services.
-- Other leaves are readable in v1. The full GET representation remains
-  schema 16. A patch combining live and restart-required fields is accepted
-  atomically, with application timing defined per group.
+Each row names the writable schema 16 leaves. Names in braces are alternatives.
+All other paths are read-only. See [schema 16 constraints](CONFIGURATION.md)
+for the full accepted values and relationships.
+
+| JSON path | Access and apply timing | Constraints and update semantics |
+| --- | --- | --- |
+| `display.brightness.{mode,manualPercent}` | Writable, live | `manual` or `automatic`. Manual brightness is an integer 5–100%. |
+| `display.brightness.curve` | Writable, live | Replace all 2–16 points. Each contains `lux` (finite, nonnegative, strictly increasing) and `brightnessPercent` (integer 0–100, non-decreasing). The display owner receives the new policy and retains the existing interpolation. |
+| `display.{manualViewTimeoutMs,temperatureUnit}` | Writable, live | Positive uint32 milliseconds. Unit is `celsius` or `fahrenheit`. |
+| `display.sequence` | Writable, restart | Replace all 1–32 rows. Each contains a registered normal-view `id` and uint32 `durationMs`. Repeated IDs share the same view. Zero-duration rows skip automatic sequencing. Every AUTO view needs a positive-duration row. Supply all required rows when replacing the array. |
+| `display.views.{time,date,indoor,outdoor,scrolling}.mode` | Writable, live | `off`, `manual`, or `auto`. At least one view must remain available. A mode-only change to AUTO can append a default row for an absent view. A change must also work with the running sequence before restart. |
+| `display.views.time.{use24HourFormat,blinkColon}` | Writable, live | Boolean. |
+| `display.views.{time,date,indoor,outdoor,scrolling}.{durationPolicy,minimumDurationMs,maximumDurationMs}` | Writable, restart | `timed`, `content`, or `extended`. Unsigned 32-bit bounds. Maximum is positive and at least the minimum. |
+| `display.views.date.format`, `display.views.{indoor,outdoor}.showIcon`, `display.views.scrolling.text` | Writable, restart | `dayMonth` or `monthDay`, boolean, and bounded supported display text respectively. |
+| `display.views.{time,date,indoor,outdoor,scrolling}.appearance`, `display.overlays.{brightness,settings}.appearance` | Only the leaves listed here are writable, restart | `foregroundColor` and `backgroundColor` take palette names or `#RRGGBBWW`. `foregroundBrightness` and `backgroundBrightness` are 0–255. `alignment`, `overflow`, and `scrollMode` use the [schema enums](CONFIGURATION.md#view-and-overlay-appearance). `scrollSpeed` is 1–65,535 px/s, `scrollGapPixels` is 0–65,535 px, and `scrollStartDelayMs` and `scrollEndDelayMs` are uint32 milliseconds. |
+| `display.overlays.brightness.durationMs`, `display.overlays.settings.{inactivityTimeoutMs,editingForegroundColor}` | Writable, restart | Positive uint32 milliseconds and palette or RGBW color. |
+| `sensors.{ambientLight,temperature,presence}.enabled`, `sensors.presence.{inactivityTimeoutMs,inactiveMode,dimBrightnessPercent}` | Writable, live | Boolean enable flags, 30,000–1,800,000 ms timeout, `dimmed` or `off`, and 5–100% dim brightness. |
+| `services.dateTime.{timezone,ntpServers,syncIntervalMs}` | Writable, restart | POSIX timezone, one to three server slots replaced together, and 15,000–4,294,967,295 ms. The first server is required. The response pads omitted trailing server slots with empty strings. |
+| `services.weather.{enabled,provider,updateIntervalMs,retryIntervalMs,requestTimeoutMs,staleTimeoutMs}` | Writable, restart | Boolean, `openMeteo`, update 5 min–24 h, retry 30 s through the update interval, request 1–30 s, stale greater than update and at most 48 h. |
+| `device.location.{countryCode,postalCode}` | Writable, live through the weather owner | Assigned uppercase ISO 3166-1 alpha-2 code and up to 16 ASCII letters, digits, spaces, hyphens or periods with at least one alphanumeric character for nonempty input. Empty inputs leave the location unresolved. An input change clears the resolved name and coordinates and supersedes the old resolution generation. Weather resolves usable inputs asynchronously and publishes its result separately. |
+| `device.name`, `device.location.{name,latitude,longitude}`, `schemaVersion`, `services.wifi.*` | Read-only | Wi-Fi writes are deferred to Step 35. Credentials, internal flags and runtime state are outside PATCH. |
+| Other brightness policy and sensor acquisition settings | Read-only | Includes automatic correction, brightness limits, fallback, filter, hysteresis and transition, and sensor sampling, retry, staleness and failure tuning. |
+
+Send complete sequence and curve arrays when those paths change. Under compact
+JSON, a request containing 32 rows with the longest registered view ID and
+maximum duration plus 16 points with nine significant lux digits in scientific
+notation was accepted by the host owner in a 2,164-byte PATCH body. Larger combined edits or verbose JSON can
+exceed the limit. The body size limit is unchanged.
 
 Use the existing five-second deferred save and retry. GET and PATCH return
 `ETag`, `X-Config-Persistence: saved | pending | failed`, and
@@ -330,8 +344,8 @@ PATCH accepts an object of up to 4,096 bytes with Content-Type
 Missing If-Match is 428, malformed preconditions are 400 and a nonmatching
 revision is 412. The Arduino owner checks the revision, recursively merges
 writable objects and replaces arrays wholesale, and decodes the resulting
-canonical document through the schema 16 codec. Writable properties in this
-increment are required. A replacement NTP array accepts one to three
+canonical document through the schema 16 codec. See the
+[writable-property mapping](#configuration-patch-properties). A replacement NTP array accepts one to three
 entries. Missing optional server slots are represented as empty strings
 in the canonical three-slot schema 16 response. Null deletion, unsupported or protected fields,
 and schema or application validation failures produce 422. No-op patches

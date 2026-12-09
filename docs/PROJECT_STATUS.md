@@ -2304,3 +2304,119 @@ Final assets are 6,555 B HTML, 3,538 B CSS and 13,778 B JavaScript, totaling
 byte for byte against all three corrected assets and the unchanged schema 16
 defaults. Prior functional and resource acceptance remains valid. Firmware
 and acceptance tests were not rerun for closure.
+
+### Step 32 open software restart finding
+
+A further intermittent software restart stalled before POST after Step 34.3
+closure. The device had been running at 30 FPS with 1,312 B of display stack
+headroom and valid sensor readings. The last startup lines were:
+
+```text
+Matrix Clock starting...
+[STARTUP] Radar GPIO setup begin
+[STARTUP] Radar GPIO setup complete; LED initialization begin
+```
+
+The LED initialization completion checkpoint and POST were absent. This
+localizes the failure to the LED initialization interval. The exact blocking
+operation and root cause remain unknown. Retain the existing checkpoints and
+prioritize LED initialization and repeated software restarts in Step 32
+physical hardware acceptance. The controlled REST restart during Step 34.4.1
+passed all checkpoints. The intermittent finding remains open.
+
+### Step 34.4.1 — REST PATCH coverage extension
+
+Implementation is on the clean `main` baseline
+`ac476ccc905129f36a288539465eb1f52bb0f0a7`, with all five manual Wokwi Basic acceptance stages passed.
+The [writable-property mapping](REST_API.md#configuration-patch-properties)
+covers whole sequence and curve replacement, view and overlay settings,
+existing clock and weather settings, and country/postal inputs. Network
+configuration and derived location fields are protected. Schema 16 and the
+4,096-byte PATCH limit are unchanged.
+
+The active sequence keeps running until restart, with existing live AUTO
+append behavior subject to eligibility and capacity. Curve and location
+changes use the existing display and weather handoffs. Location input changes
+invalidate resolution results, and the owner rejects stale generations.
+Appearance, view duration policy, overlay settings and date/time and weather
+service configuration apply at restart.
+
+The focused Windows host fixture used the actual owner, codec and validator
+with isolated storage. It passed atomic rejections, stale revision and no-op
+checks, snapshot coherence, deferred-save isolation and failure/retry checks.
+The [manual Wokwi procedure](DEVELOPMENT.md#step-3441-manual-patch-acceptance)
+was completed on Wokwi Basic.
+
+Final verification used `pio run -e esp32dev`, `pio run -e esp32dev_wokwi`
+with `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1` for Extended,
+then `pio run -e esp32dev_wokwi -t buildfs` and
+`pio run -e esp32dev_wokwi` with the override cleared for Basic.
+The final Production and Extended firmware were retained in separate build
+directories for linked-profile verification.
+
+| Build | Static RAM | Application flash | Delta from Step 34.3 (RAM / flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 73,404 B | 1,265,082 B | +3,216 B / +6,108 B |
+| Wokwi Extended | 60,064 B | 1,028,834 B | +3,216 B / +10,452 B |
+| Wokwi Basic | 72,580 B | 1,311,114 B | +3,216 B / +6,840 B |
+
+ELF checks confirmed REST/web exclusion in Production and inclusion in
+both Wokwi profiles. The Extended editor diagnostics compiled and were
+not executed on firmware. The focused host tests exercised both the
+existing immediate sequence replacement and live AUTO append while a
+separate REST replacement was staged. A 2,164-byte PATCH filled both
+arrays to their schema limits. `git diff --check` passed.
+
+The final Wokwi Basic manifest has all required images. The extracted
+131,072-byte LittleFS image matched the unchanged schema 16 configuration
+and all three Wokwi web assets byte for byte. The assets total 23,871 B.
+The checked-in REST flag and localhost forwarding are unchanged.
+
+#### Manual Wokwi Basic acceptance
+
+| Stage | Result and evidence |
+| --- | --- |
+| 0. Baseline | PASS. Free heap recovered from 40,228 B during startup/service activity to 99,232 B. All sensors were valid and automatic brightness was 179/255. |
+| 1. Live curve | PASS. PATCH returned 200, advanced revision 2 to 3, and went from pending to saved with restart-required false. GET returned exactly the two points, 0 lux at 2% and 500 lux at 40%. At about 500.61 lux, output changed from 179 to 102 without restarting. |
+| 2. Combined PATCH | PASS. HTTP 200 advanced revision 3 to 4 with persistence pending and restart-required true. The replacement specified Date 3,000 ms, Time 3,000 ms, Indoor 3,000 ms, Time 2,000 ms and Outdoor 3,000 ms, totaling 14,000 ms configured. GET confirmed RGBW `#12345678`, overlay scroll end delay 200 ms, postal code 8001 to 8134 with derived values cleared, timezone `UTC0` and weather request timeout 12,000 ms. The curve and unrelated properties were preserved. |
+| 3. Integrity | PASS. Asynchronous resolution advanced revision 4 to 5 and returned Adliswil (47.30997, 8.52462). The identical PATCH returned 200 at revision 5 and stale ETag returned 412. The mixed valid and protected Wi-Fi edit, invalid sequence and duplicate-lux curve each returned 422. Revision 5, Celsius, enabled Wi-Fi, the sequence and the curve were preserved. Persistence was saved and restart-required remained true. |
+| 4. Restart and application | PASS. The first verification GET still had the original boot identifier. The subsequent controlled REST restart returned HTTP 202, operation ID 8, status accepted. The software CPU reset passed all startup checkpoints and POST in 3,490 ms. LittleFS mounted and loaded persisted schema 16 data. The ETag changed from `"e0d453c0b26c522beb51ac86f9c2bc6c-5"` to `"c54033c325e6a7903579b32237138ee0-1"`. GET confirmed revision 1, saved persistence, restart-required false, and all modified values retained. |
+
+The invalid manual sequence also violated a cross-property constraint.
+Focused host sequence coverage remains recorded above. After restart, logs
+showed five enabled entries, both Time durations, and several complete
+cycles in the requested order. Automatic brightness stayed at 102/255,
+`UTC0` applied, NTP synchronized, and weather retrieval succeeded. The
+display ran at about 30 FPS without unexpected watchdog, allocation or
+sensor errors. Acceptance covered persisted appearance and timeout values
+and logged sequence behaviour. Full visual inspection, exact wall-clock
+sequence timing and weather timeout enforcement were outside the manual checks.
+
+#### Resource acceptance
+
+| Metric | Step 34.3 final | Step 34.4.1 baseline | Step 34.4.1 after restart |
+| --- | ---: | ---: | ---: |
+| Free heap | 102,428 B | 99,232 B | 99,296 B |
+| Minimum free heap | 33,284 B | 19,452 B | 24,884 B |
+| Largest free block | 94,196 B | 90,100 B | 90,100 B |
+| Display stack headroom | 1,356 B | 1,344 B | 1,356 B |
+| Weather stack headroom | 2,844 B | 2,848 B | 2,844 B |
+| HTTP stack headroom | 4,952 B | 2,676 B | 2,756 B |
+| LittleFS used | 61,440 B | 61,440 B | 61,440 B |
+
+Final LittleFS capacity was 131,072 B with 69,632 B free. The lowest
+observed minimum free heap was 18,124 B, HTTP stack headroom 2,616 B,
+and largest free block 23,540 B during initial service activity. Before
+restart, free heap settled at 97,960 B and the largest block at 47,092 B.
+The largest block returned to 90,100 B after restart.
+
+The settled free-heap decrease from Step 34.3 is consistent with the
+3,216 B increase in static RAM. These samples came from different boots
+and workloads, and high-water statistics reset on reboot. The session
+showed no progressive memory loss. It leaves fragmentation and leak
+behaviour over longer workloads uncharacterized. No further memory
+optimization is required for closure.
+
+Finalization reused the accepted firmware and build results. The Basic
+ELF profile and manifest were verified again and the extracted filesystem
+matched the repository defaults and web assets byte for byte.

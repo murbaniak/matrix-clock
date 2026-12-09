@@ -1149,3 +1149,59 @@ from Step 34.2 and its role in the stall is unknown.
    snapshots and resume polling. Check serial and browser console for errors.
    Review the restart evidence before resuming Group E. Groups A–C already
    passed.
+
+### Step 34.4.1 manual PATCH acceptance
+
+All five stages passed in Wokwi Basic. See the [acceptance record](PROJECT_STATUS.md#manual-wokwi-basic-acceptance).
+
+Start a fresh Wokwi Basic session with disposable flash and wait for POST
+and the REST listener. Use PowerShell 7 and the current administrator login.
+The checks below change the disposable clock configuration.
+
+```powershell
+$api = 'http://localhost:8180/api/v1/config'
+$auth = Get-Credential -UserName admin -Message 'Wokwi REST administrator'
+function Read-ClockConfig {
+    Invoke-WebRequest $api -Authentication Basic -Credential $auth -AllowUnencryptedAuthentication
+}
+function Update-ClockConfig($base, [string]$body) {
+    Invoke-WebRequest $api -Method Patch -Authentication Basic -Credential $auth -AllowUnencryptedAuthentication `
+        -Headers @{ 'If-Match' = [string]$base.Headers.ETag[0] } `
+        -ContentType 'application/merge-patch+json' -Body $body -SkipHttpErrorCheck
+}
+$before = Read-ClockConfig
+$live = Update-ClockConfig $before '{"display":{"brightness":{"curve":[{"lux":0,"brightnessPercent":2},{"lux":500,"brightnessPercent":40}]}}}'
+$body = '{"display":{"sequence":[{"id":"date","durationMs":3000},{"id":"time","durationMs":3000},{"id":"indoor","durationMs":3000},{"id":"time","durationMs":2000},{"id":"outdoor","durationMs":3000}],"views":{"scrolling":{"mode":"manual"},"time":{"appearance":{"foregroundColor":"#12345678"}}},"overlays":{"brightness":{"appearance":{"scrollEndDelayMs":200}}}},"device":{"location":{"postalCode":"8134"}},"services":{"dateTime":{"timezone":"UTC0"},"weather":{"requestTimeoutMs":12000}}}'
+$edited = Update-ClockConfig $live $body
+$live.StatusCode, $edited.StatusCode
+$edited.Headers
+$edited.Content | ConvertFrom-Json | ConvertTo-Json -Depth 15
+$noOp = Update-ClockConfig $edited $body
+$noOp.StatusCode, $noOp.Headers.ETag
+(Update-ClockConfig $before '{}').StatusCode
+$current = Read-ClockConfig
+(Update-ClockConfig $current '{"display":{"temperatureUnit":"fahrenheit"},"services":{"wifi":{"enabled":false}}}').StatusCode
+(Update-ClockConfig $current '{"display":{"sequence":[{"id":"time","durationMs":0}]}}').StatusCode
+(Update-ClockConfig $current '{"display":{"brightness":{"curve":[{"lux":10,"brightnessPercent":3},{"lux":10,"brightnessPercent":8}]}}}').StatusCode
+```
+
+- Expect 200 for both effective edits, an ETag change per accepted edit and
+  pending persistence. Curve-only editing leaves restart-required false on
+  a fresh boot. With automatic brightness and a steady valid lux reading,
+  compare the effective output after settling. After the combined edit,
+  restart-required is true and the returned array order, RGBW value and
+  overlay delay match the request.
+- An identical edit keeps the ETag. The old ETag returns 412 and the three
+  invalid requests return 422. After an asynchronous location revision,
+  refresh the base before repeating the checks. Verify the rejected mixed
+  request leaves the temperature unit unchanged.
+- Poll until persistence is saved. Verify resolution for the new postal
+  input if geocoding is available. Reboot using the existing controlled
+  restart flow. Require a changed boot identifier in the ETag before treating the GET as
+  post-restart evidence. Check restart-required false and the saved
+  sequence, view color, overlay delay and clock/weather settings. Observe
+  the running sequence after restart. Use fresh disposable flash to return
+  to defaults.
+- If POST is absent after restart, retain the serial trace through the last
+  LED initialization checkpoint. Record the run separately from PATCH
+  acceptance.

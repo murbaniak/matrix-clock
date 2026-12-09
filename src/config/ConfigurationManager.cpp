@@ -30,6 +30,91 @@ namespace
                u.retryIntervalMs == v.retryIntervalMs && u.requestTimeoutMs == v.requestTimeoutMs &&
                u.staleTimeoutMs == v.staleTimeoutMs;
     }
+    bool sameDuration(const ViewDurationConfig& a, const ViewDurationConfig& b)
+    {
+        return a.policy == b.policy && a.minimumDurationMs == b.minimumDurationMs &&
+               a.maximumDurationMs == b.maximumDurationMs;
+    }
+
+    bool sameStartupViews(const ViewsConfig& a, const ViewsConfig& b)
+    {
+        return a.time.appearance == b.time.appearance && sameDuration(a.time.duration, b.time.duration) &&
+               a.date.appearance == b.date.appearance && sameDuration(a.date.duration, b.date.duration) &&
+               a.date.format == b.date.format &&
+               a.indoor.appearance == b.indoor.appearance && sameDuration(a.indoor.duration, b.indoor.duration) &&
+               a.indoor.showIcon == b.indoor.showIcon &&
+               a.outdoor.appearance == b.outdoor.appearance && sameDuration(a.outdoor.duration, b.outdoor.duration) &&
+               a.outdoor.showIcon == b.outdoor.showIcon &&
+               a.scrolling.appearance == b.scrolling.appearance && sameDuration(a.scrolling.duration, b.scrolling.duration) &&
+               std::strcmp(a.scrolling.text, b.scrolling.text) == 0;
+    }
+
+    void restoreStartupViews(ViewsConfig& target, const ViewsConfig& saved)
+    {
+        const auto modes = target.modes();
+        const bool format = target.time.use24HourFormat;
+        const bool blink = target.time.blinkColon;
+        target = saved;
+        target.setModes(modes);
+        target.time.use24HourFormat = format;
+        target.time.blinkColon = blink;
+    }
+
+    bool sameOverlays(const DisplayOverlaysConfig& a, const DisplayOverlaysConfig& b)
+    {
+        return a.brightness.appearance == b.brightness.appearance &&
+               a.brightness.durationMs == b.brightness.durationMs &&
+               a.settings.appearance == b.settings.appearance &&
+               a.settings.inactivityTimeoutMs == b.settings.inactivityTimeoutMs &&
+               a.settings.editingForegroundColor == b.settings.editingForegroundColor;
+    }
+
+    bool sameSequence(const DisplaySequenceConfig& a, const DisplaySequenceConfig& b)
+    {
+        if (a.entryCount != b.entryCount)
+            return false;
+        for (size_t i = 0; i < a.entryCount; ++i)
+            if (std::strcmp(a.entries[i].id, b.entries[i].id) ||
+                a.entries[i].durationMs != b.entries[i].durationMs)
+                return false;
+        return true;
+    }
+
+    bool sameLocationInputs(const LocationConfig& a, const LocationConfig& b)
+    {
+        return std::strcmp(a.countryCode, b.countryCode) == 0 &&
+               std::strcmp(a.postalCode, b.postalCode) == 0;
+    }
+
+    bool sameLocation(const LocationConfig& a, const LocationConfig& b)
+    {
+        return sameLocationInputs(a, b) && std::strcmp(a.name, b.name) == 0 &&
+               a.resolved == b.resolved && a.latitude == b.latitude && a.longitude == b.longitude;
+    }
+
+    void invalidateLocation(LocationConfig& location)
+    {
+        location.name[0] = '\0';
+        location.latitude = location.longitude = 0;
+        location.resolved = false;
+    }
+
+    bool hasSequenceEntry(const DisplaySequenceConfig& sequence, size_t view, bool positiveOnly = false)
+    {
+        for (size_t i = 0; i < sequence.entryCount; ++i)
+            if (std::strcmp(sequence.entries[i].id, NormalViewIds[view]) == 0 &&
+                (!positiveOnly || sequence.entries[i].durationMs > 0))
+                return true;
+        return false;
+    }
+
+    void appendSequenceEntry(DisplaySequenceConfig& sequence, size_t view)
+    {
+        auto& entry = sequence.entries[sequence.entryCount++];
+        std::strcpy(entry.id, NormalViewIds[view]);
+        entry.durationMs = DisplaySequenceConfig::DefaultDurationsMs[view];
+    }
+
 }
 
 ConfigurationManager::ConfigurationManager(
@@ -200,8 +285,11 @@ bool ConfigurationManager::begin(
 
     _savedSettings = EditableSettings::from(_config);
     _savedServices = _startupServices = _config.services;
-    _savedScrolling = _startupScrolling = ScrollingContent::from(_config);
-    _savedManualPercent = _config.display.brightness.manualPercent;
+    _savedDisplay = _config.display;
+    _startupViews = _config.display.views;
+    _startupOverlays = _config.display.overlays;
+    _activeSequence = _config.display.sequence;
+    _savedLocation = _config.device.location;
     _locationTimeoutMs = _config.services.weather.requestTimeoutMs;
     _saveFailed = !_hasPersistedConfig;
     _revision = 1;
@@ -294,29 +382,6 @@ bool ConfigurationManager::getSnapshot(
     return true;
 }
 
-ConfigurationManager::ScrollingContent ConfigurationManager::ScrollingContent::from(
-    const ApplicationConfig& config)
-{
-    ScrollingContent result;
-    const auto& scrolling = config.display.views.scrolling;
-    std::strcpy(result.text, scrolling.text);
-    result.color = scrolling.appearance.foregroundColor;
-    return result;
-}
-
-bool ConfigurationManager::ScrollingContent::matches(const ApplicationConfig& config) const
-{
-    const auto& scrolling = config.display.views.scrolling;
-    return std::strcmp(text, scrolling.text) == 0 && color == scrolling.appearance.foregroundColor;
-}
-
-void ConfigurationManager::ScrollingContent::apply(ApplicationConfig& config) const
-{
-    auto& scrolling = config.display.views.scrolling;
-    std::strcpy(scrolling.text, text);
-    scrolling.appearance.foregroundColor = color;
-}
-
 bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
 {
     portENTER_CRITICAL(&_snapshotLock);
@@ -329,7 +394,9 @@ bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
             _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
         snapshot.runtime = _runtime;
         snapshot.restartRequired = !sameServices(_config.services, _startupServices) ||
-            !_startupScrolling.matches(_config);
+            !sameStartupViews(_config.display.views, _startupViews) ||
+            !sameOverlays(_config.display.overlays, _startupOverlays) ||
+            !sameSequence(_config.display.sequence, _activeSequence);
     }
     portEXIT_CRITICAL(&_snapshotLock);
     return ready;
@@ -375,16 +442,12 @@ ConfigurationManager::replaceConfiguration(
     const auto& location = requested.device.location;
     const auto& current = _config.device.location;
     std::unique_ptr<ApplicationConfig> adjusted;
-    if (std::strncmp(location.countryCode, current.countryCode, sizeof(location.countryCode)) != 0 ||
-        std::strncmp(location.postalCode, current.postalCode, sizeof(location.postalCode)) != 0)
+    if (!sameLocationInputs(location, current))
     {
         adjusted.reset(new (std::nothrow) ApplicationConfig(requested));
         if (!adjusted)
             return ConfigurationUpdateResult::PersistenceFailed;
-        auto& next = adjusted->device.location;
-        next.name[0] = '\0';
-        next.latitude = next.longitude = 0;
-        next.resolved = false;
+        invalidateLocation(adjusted->device.location);
     }
     const auto& candidate = adjusted ? *adjusted : requested;
 
@@ -409,11 +472,22 @@ ConfigurationManager::replaceConfiguration(
     uint8_t pendingAppends = 0;
     const bool deferServices = _settingsSave.pending() && sameServices(candidate.services, _config.services) &&
                                !sameServices(_savedServices, candidate.services);
-    const bool deferScrolling = _settingsSave.pending() &&
-        ScrollingContent::from(_config).matches(candidate) && !_savedScrolling.matches(candidate);
-    const bool deferManual = _settingsSave.pending() &&
-        candidate.display.brightness.manualPercent == _config.display.brightness.manualPercent &&
-        _savedManualPercent != candidate.display.brightness.manualPercent;
+    const auto& display = candidate.display;
+    const auto& activeDisplay = _config.display;
+    const bool pending = _settingsSave.pending();
+    const bool deferViews = pending && sameStartupViews(display.views, activeDisplay.views) &&
+                            !sameStartupViews(display.views, _savedDisplay.views);
+    const bool deferOverlays = pending && sameOverlays(display.overlays, activeDisplay.overlays) &&
+                               !sameOverlays(display.overlays, _savedDisplay.overlays);
+    const bool deferSequence = pending && _sequenceReplacementPending &&
+                               sameSequence(display.sequence, activeDisplay.sequence);
+    const bool deferCurve = pending && display.brightness.sameAutomaticPolicy(activeDisplay.brightness) &&
+                            !display.brightness.sameAutomaticPolicy(_savedDisplay.brightness);
+    const bool deferLocation = pending && sameLocation(candidate.device.location, current) &&
+                               !sameLocation(candidate.device.location, _savedLocation);
+    const bool deferManual = pending && display.brightness.manualPercent == activeDisplay.brightness.manualPercent &&
+                             _savedDisplay.brightness.manualPercent != display.brightness.manualPercent;
+    const bool deferExtended = deferViews || deferOverlays || deferSequence || deferCurve || deferLocation;
     if (_settingsSave.pending())
     {
         const auto active = editableSettings();
@@ -446,7 +520,7 @@ ConfigurationManager::replaceConfiguration(
             if (requested[i] == active.viewModes[i])
             {
                 persisted.viewModes[i] = _savedSettings.viewModes[i];
-                if (_pendingSequenceAppends & (1U << i))
+                if (!deferSequence && (_pendingSequenceAppends & (1U << i)))
                 {
                     // An independently modified slot belongs to this replacement.
                     const auto& sequence = candidate.display.sequence;
@@ -467,7 +541,7 @@ ConfigurationManager::replaceConfiguration(
                 }
             }
         }
-        if (deferServices || deferScrolling || deferManual || deferAppends || !(persisted == EditableSettings::from(candidate)))
+        if (deferServices || deferExtended || deferManual || deferAppends || !(persisted == EditableSettings::from(candidate)))
         {
             saveCandidate.reset(new (std::nothrow) ApplicationConfig(candidate));
             if (!saveCandidate)
@@ -475,10 +549,22 @@ ConfigurationManager::replaceConfiguration(
             persisted.apply(*saveCandidate);
             if (deferServices)
                 saveCandidate->services = _savedServices;
-            if (deferScrolling)
-                _savedScrolling.apply(*saveCandidate);
+            if (deferViews)
+                restoreStartupViews(saveCandidate->display.views, _savedDisplay.views);
+            if (deferOverlays)
+                saveCandidate->display.overlays = _savedDisplay.overlays;
+            if (deferCurve)
+            {
+                auto& brightness = saveCandidate->display.brightness;
+                brightness.curvePointCount = _savedDisplay.brightness.curvePointCount;
+                std::memcpy(brightness.curve, _savedDisplay.brightness.curve, sizeof(brightness.curve));
+            }
+            if (deferLocation)
+                saveCandidate->device.location = _savedLocation;
             if (deferManual)
-                saveCandidate->display.brightness.manualPercent = _savedManualPercent;
+                saveCandidate->display.brightness.manualPercent = _savedDisplay.brightness.manualPercent;
+            if (deferSequence)
+                saveCandidate->display.sequence = _savedDisplay.sequence;
             auto& sequence = saveCandidate->display.sequence;
             size_t write = 0;
             for (size_t read = 0; read < sequence.entryCount; ++read)
@@ -524,15 +610,21 @@ ConfigurationManager::replaceConfiguration(
         locationTimeoutChanged)
         ++_locationGeneration;
     portENTER_CRITICAL(&_snapshotLock);
+    // An explicit immediate sequence replacement establishes the baseline
+    // for subsequent settings transactions. Brightness and location writes
+    // leave the running sequence intact.
+    if (!sameSequence(_config.display.sequence, candidate.display.sequence))
+        _activeSequence = candidate.display.sequence;
     _config = candidate;
     _savedSettings = persisted;
     const auto& saved = saveCandidate ? *saveCandidate : candidate;
     _savedServices = saved.services;
-    _savedScrolling = ScrollingContent::from(saved);
-    _savedManualPercent = saved.display.brightness.manualPercent;
+    _savedDisplay = saved.display;
+    _savedLocation = saved.device.location;
+    _sequenceReplacementPending = deferSequence;
     _hasPersistedConfig = true;
     _pendingSequenceAppends = pendingAppends;
-    if (!_pendingSequenceAppends && _savedSettings == editableSettings() && !deferServices && !deferScrolling && !deferManual)
+    if (!_pendingSequenceAppends && _savedSettings == editableSettings() && !deferServices && !deferExtended && !deferManual)
     {
         _settingsSave.clear();
         _saveFailed = false;
@@ -567,7 +659,7 @@ ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
         std::strncmp(current.countryCode, location.countryCode, sizeof(current.countryCode)) ||
         std::strncmp(current.postalCode, location.postalCode, sizeof(current.postalCode)))
         return ConfigurationUpdateResult::RevisionConflict;
-    if (!_configurationStorage)
+    if (!_configurationStorage || (_settingsSave.pending() && !sameLocationInputs(current, _savedLocation)))
         return ConfigurationUpdateResult::PersistenceFailed;
 
     std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
@@ -633,18 +725,37 @@ namespace
 {
     // Authorization of writable paths only. Shape and values come from the
     // canonical serializer and the existing configuration decoder.
-    constexpr const char* LivePaths[] = {
-        "display.brightness.mode", "display.brightness.manualPercent",
-        "display.manualViewTimeoutMs", "display.temperatureUnit",
-        "display.views.scrolling.text", "display.views.scrolling.appearance.foregroundColor",
-        "display.views.time.use24HourFormat", "display.views.time.blinkColon",
-        "display.views.time.mode", "display.views.date.mode", "display.views.indoor.mode",
-        "display.views.outdoor.mode", "display.views.scrolling.mode",
+#define APPEARANCE_PATHS(root) \
+    root ".appearance.foregroundColor", root ".appearance.backgroundColor", \
+    root ".appearance.foregroundBrightness", root ".appearance.backgroundBrightness", \
+    root ".appearance.alignment", root ".appearance.overflow", root ".appearance.scrollMode", \
+    root ".appearance.scrollSpeed", root ".appearance.scrollStartDelayMs", \
+    root ".appearance.scrollEndDelayMs", root ".appearance.scrollGapPixels"
+#define VIEW_PATHS(root) \
+    APPEARANCE_PATHS(root), root ".mode", root ".durationPolicy", \
+    root ".minimumDurationMs", root ".maximumDurationMs"
+
+    constexpr const char* WritablePaths[] = {
+        "display.brightness.mode", "display.brightness.manualPercent", "display.brightness.curve",
+        "display.manualViewTimeoutMs", "display.temperatureUnit", "display.sequence",
+        VIEW_PATHS("display.views.time"), "display.views.time.use24HourFormat", "display.views.time.blinkColon",
+        VIEW_PATHS("display.views.date"), "display.views.date.format",
+        VIEW_PATHS("display.views.indoor"), "display.views.indoor.showIcon",
+        VIEW_PATHS("display.views.outdoor"), "display.views.outdoor.showIcon",
+        VIEW_PATHS("display.views.scrolling"), "display.views.scrolling.text",
+        APPEARANCE_PATHS("display.overlays.brightness"), "display.overlays.brightness.durationMs",
+        APPEARANCE_PATHS("display.overlays.settings"), "display.overlays.settings.inactivityTimeoutMs",
+        "display.overlays.settings.editingForegroundColor",
         "sensors.presence.enabled", "sensors.presence.inactivityTimeoutMs",
         "sensors.presence.inactiveMode", "sensors.presence.dimBrightnessPercent",
-        "sensors.ambientLight.enabled", "sensors.temperature.enabled"
+        "sensors.ambientLight.enabled", "sensors.temperature.enabled",
+        "services.dateTime.timezone", "services.dateTime.ntpServers", "services.dateTime.syncIntervalMs",
+        "services.weather.enabled", "services.weather.provider", "services.weather.updateIntervalMs",
+        "services.weather.retryIntervalMs", "services.weather.requestTimeoutMs", "services.weather.staleTimeoutMs",
+        "device.location.countryCode", "device.location.postalCode"
     };
-    constexpr const char* ServicePaths[] = {"services.wifi", "services.dateTime", "services.weather"};
+#undef VIEW_PATHS
+#undef APPEARANCE_PATHS
 
     bool under(const char* path, const char* parent)
     {
@@ -676,15 +787,10 @@ namespace
             if (written < 0 || static_cast<size_t>(written) >= sizeof(path))
                 return false;
             bool leaf = false, branch = false;
-            for (const auto* field : LivePaths)
+            for (const auto* field : WritablePaths)
             {
                 leaf |= std::strcmp(field, path) == 0;
                 branch |= under(field, path);
-            }
-            for (const auto* service : ServicePaths)
-            {
-                leaf |= under(path, service);
-                branch |= under(service, path) || std::strcmp(service, path) == 0;
             }
             if (!leaf && !branch)
             {
@@ -776,6 +882,7 @@ ConfigurationUpdateResult ConfigurationManager::applyMergePatch(
     if (!patch.is<JsonObject>())
         return Result::ValidationFailed;
 
+    const bool replaceSequence = !patch.as<JsonObjectConst>()["display"]["sequence"].isUnbound();
     std::unique_ptr<ApplicationConfig> candidate;
     {
         JsonDocument candidateDocument;
@@ -786,6 +893,14 @@ ConfigurationUpdateResult ConfigurationManager::applyMergePatch(
         }
         if (!mergeWritable(candidateDocument.as<JsonObject>(), patch.as<JsonObjectConst>(), ""))
             return candidateDocument.overflowed() ? Result::ResourceUnavailable : Result::ValidationFailed;
+        auto location = candidateDocument["device"]["location"].as<JsonObject>();
+        if (location["countryCode"] != _config.device.location.countryCode ||
+            location["postalCode"] != _config.device.location.postalCode)
+        {
+            location["name"] = "";
+            location["latitude"] = nullptr;
+            location["longitude"] = nullptr;
+        }
         patch.clear();
         candidate.reset(new (std::nothrow) ApplicationConfig{});
         auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});
@@ -802,7 +917,7 @@ ConfigurationUpdateResult ConfigurationManager::applyMergePatch(
     }
     const auto settings = EditableSettings::from(*candidate);
     const auto* services = &candidate->services;
-    return acceptSettings(settings, *services, nowMs, registry, appendedViews, std::move(candidate));
+    return acceptSettings(settings, *services, nowMs, registry, appendedViews, std::move(candidate), replaceSequence);
 }
 
 ConfigurationUpdateResult ConfigurationManager::applyEdit(
@@ -821,14 +936,22 @@ ConfigurationUpdateResult ConfigurationManager::applyEdit(
 
 ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     const EditableSettings& values, const ServicesConfig& services, uint64_t nowMs,
-    const ViewRegistry& registry, uint8_t& appendedViews, std::unique_ptr<ApplicationConfig> patchCandidate)
+    const ViewRegistry& registry, uint8_t& appendedViews, std::unique_ptr<ApplicationConfig> patchCandidate,
+    bool replaceSequence)
 {
+    appendedViews = 0;
     const auto old = editableSettings();
     const bool patch = static_cast<bool>(patchCandidate);
+    const auto& currentDisplay = _config.display;
+    const auto& nextDisplay = patch ? patchCandidate->display : currentDisplay;
     const bool liveChanged = !(values == old) ||
-        (patch && patchCandidate->display.brightness.manualPercent != _config.display.brightness.manualPercent);
-    const bool scrollingChanged = patch && !ScrollingContent::from(_config).matches(*patchCandidate);
-    if (!liveChanged && !scrollingChanged && sameServices(services, _config.services))
+        nextDisplay.brightness.manualPercent != currentDisplay.brightness.manualPercent;
+    const bool curveChanged = !nextDisplay.brightness.sameAutomaticPolicy(currentDisplay.brightness);
+    const bool sequenceChanged = !sameSequence(nextDisplay.sequence, currentDisplay.sequence);
+    const bool locationChanged = patch && !sameLocationInputs(patchCandidate->device.location, _config.device.location);
+    const bool restartChanged = sequenceChanged || !sameStartupViews(nextDisplay.views, currentDisplay.views) ||
+                                !sameOverlays(nextDisplay.overlays, currentDisplay.overlays);
+    if (!liveChanged && !curveChanged && !restartChanged && !locationChanged && sameServices(services, _config.services))
         return ConfigurationUpdateResult::Success;
 
     auto candidate = std::move(patchCandidate);
@@ -848,22 +971,28 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
         candidate->services = services;
     }
     uint8_t inserted = 0;
+    uint8_t liveAppends = 0;
+    size_t activeCount = _activeSequence.entryCount;
     auto& sequence = candidate->display.sequence;
     for (size_t view = 0; view < NormalViewCount; ++view)
     {
         if (values.viewModes[view] == old.viewModes[view] || values.viewModes[view] != ViewMode::Auto)
             continue;
-        bool present = false;
-        for (size_t i = 0; i < sequence.entryCount; ++i)
-            present |= std::strcmp(sequence.entries[i].id, NormalViewIds[view]) == 0;
-        if (present)
-            continue;
-        if (sequence.entryCount >= ConfigurationLimits::MaxDisplaySequenceEntries)
-            return ConfigurationUpdateResult::ValidationFailed;
-        auto& entry = sequence.entries[sequence.entryCount++];
-        std::strcpy(entry.id, NormalViewIds[view]);
-        entry.durationMs = DisplaySequenceConfig::DefaultDurationsMs[view];
-        inserted |= 1U << view;
+        if (!replaceSequence && !hasSequenceEntry(sequence, view))
+        {
+            if (sequence.entryCount >= ConfigurationLimits::MaxDisplaySequenceEntries)
+                return ConfigurationUpdateResult::ValidationFailed;
+            appendSequenceEntry(sequence, view);
+            inserted |= 1U << view;
+        }
+        if (!hasSequenceEntry(_activeSequence, view, true))
+        {
+            if (hasSequenceEntry(_activeSequence, view) ||
+                activeCount >= ConfigurationLimits::MaxDisplaySequenceEntries)
+                return ConfigurationUpdateResult::ValidationFailed;
+            ++activeCount;
+            liveAppends |= 1U << view;
+        }
     }
     if (!ConfigurationValidator::validate(*candidate, registry, *validation))
     {
@@ -875,13 +1004,27 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     portENTER_CRITICAL(&_snapshotLock);
     _config = *candidate;
     ++_revision;
-    appendedViews = inserted;
+    appendedViews = liveAppends;
+    for (size_t view = 0; view < NormalViewCount; ++view)
+        if (liveAppends & (1U << view))
+            appendSequenceEntry(_activeSequence, view);
     _pendingSequenceAppends |= inserted;
+    if (sequenceChanged)
+    {
+        _sequenceReplacementPending = !sameSequence(_config.display.sequence, _savedDisplay.sequence);
+        _pendingSequenceAppends = 0;
+    }
+    if (locationChanged)
+        ++_locationGeneration;
     if (liveChanged)
         _runtime = ConfigurationRuntime::PendingHandoff;
     if (_hasPersistedConfig && !_pendingSequenceAppends && values == _savedSettings &&
-        sameServices(_config.services, _savedServices) && _savedScrolling.matches(_config) &&
-        _savedManualPercent == _config.display.brightness.manualPercent)
+        sameServices(_config.services, _savedServices) && sameStartupViews(_config.display.views, _savedDisplay.views) &&
+        sameOverlays(_config.display.overlays, _savedDisplay.overlays) &&
+        sameSequence(_config.display.sequence, _savedDisplay.sequence) &&
+        sameLocation(_config.device.location, _savedLocation) &&
+        _config.display.brightness.sameAutomaticPolicy(_savedDisplay.brightness) &&
+        _savedDisplay.brightness.manualPercent == _config.display.brightness.manualPercent)
     {
         _settingsSave.clear();
         _saveFailed = false;
@@ -944,8 +1087,9 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
         ++_revision;
     _savedSettings = editableSettings();
     _savedServices = _config.services;
-    _savedScrolling = ScrollingContent::from(_config);
-    _savedManualPercent = _config.display.brightness.manualPercent;
+    _savedDisplay = _config.display;
+    _savedLocation = _config.device.location;
+    _sequenceReplacementPending = false;
     _hasPersistedConfig = true;
     _saveFailed = false;
     _pendingSequenceAppends = 0;
@@ -1048,8 +1192,9 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
     _config = *defaults;
     _savedSettings = editableSettings();
     _savedServices = _config.services;
-    _savedScrolling = ScrollingContent::from(_config);
-    _savedManualPercent = _config.display.brightness.manualPercent;
+    _savedDisplay = _config.display;
+    _savedLocation = _config.device.location;
+    _sequenceReplacementPending = false;
     _hasPersistedConfig = true;
     _saveFailed = false;
     _wifiCredentials = {};

@@ -119,6 +119,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Configuration owner transactions", assertionResult(ConfigurationOwnershipTest::transactions(registry)));
     reportResult(totals, "Configuration merge patch", assertionResult(ConfigurationOwnershipTest::mergePatch(registry)));
     reportResult(totals, "Nested Wokwi merge patches", assertionResult(ConfigurationOwnershipTest::nestedWokwiPatches(registry)));
+    reportResult(totals, "Web editor merge patches", assertionResult(ConfigurationOwnershipTest::editorPatches(registry)));
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
 
     reportResult(totals, "Weather and location", runWeatherTests());

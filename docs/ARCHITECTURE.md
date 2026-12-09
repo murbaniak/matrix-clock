@@ -494,10 +494,10 @@ settings gate share admission without a new task, queue or lock.
 The proposed Wokwi interface adds bounded LittleFS asset streaming to the
 existing authenticated HTTP task. The browser renders the application,
 owns page drafts and serializes its requests. REST mutations keep the
-existing owner and ETag boundaries. The design identifies schema 16 fields
-that the current PATCH allowlist cannot edit. Step 34.4.1 will extend and
-validate approved coverage before the browser editor. See the
-[approved web interface design](WEB_INTERFACE.md).
+existing owner and ETag boundaries. Step 34.4.1 adds explicit schema 16
+editor paths. Sequence and appearance changes take effect at startup.
+The loop submits curve and location changes using the existing display
+and weather handoffs. See the [approved web interface design](WEB_INTERFACE.md).
 
 Step 34.2 registers three exact GET routes on the existing Wokwi listener.
 The shared authentication gate runs before the file is opened. The HTTP

@@ -118,7 +118,7 @@ Step 34 is ready to begin under the
 | 34.1 | Web interface design and architecture. Approved and complete. |
 | 34.2 | Static asset serving, authentication and responsive application shell complete. Software restart accepted on retest with a deferred early-startup finding. |
 | 34.3 | Complete. Dashboard and live polling accepted after a targeted restart and confirmation-menu retest. Intermittent pre-POST software-restart stall remains open for Step 32. |
-| 34.4.1 | Extend and independently validate the approved REST configuration PATCH coverage |
+| 34.4.1 | Complete. REST PATCH coverage and all five Wokwi Basic acceptance stages passed. |
 | 34.4.2 | Web configuration editor after Step 34.4.1 validation |
 | 34.5 | System administration and device operations |
 | 34.6 | Integration, resource validation and closure |

@@ -497,7 +497,7 @@ Version 2 records use salted SHA-256. Obsolete and unsupported versions
 fail closed and can be cleared with the physical Factory Reset action.
 Recovery repeats these erasures safely. See [REST authentication](REST_API.md#step-3341-authentication).
 
-The REST PATCH path edits only the [approved writable fields](REST_API.md#step-3342-configuration-and-password-mutations).
+The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
 of required fields before decoding with the schema 16 codec. The owner
 then uses the same complete validation, revision and deferred-save logic

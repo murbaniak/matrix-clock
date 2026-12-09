@@ -87,12 +87,13 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 
 - Repeat software restart with and without browser traffic. Confirm that each
   boot proceeds from the startup banner through POST and service startup.
-  The unresolved pre-POST stall occurred after software restarts in Wokwi
-  Steps 34.2 and 34.3. Cold startup and later restarts succeeded. Capture
-  serial output and the last completed startup operation if it recurs.
-  Reopen immediately on any Wokwi recurrence using the retained Basic
-  checkpoints. See the [startup trace](DEVELOPMENT.md#step-343-restart-investigation-and-confirmation-regression)
-  and [acceptance evidence](PROJECT_STATUS.md#step-343-final-acceptance).
+  Prioritize LED initialization. The recurrence after Step 34.3 closure
+  reached the LED initialization begin checkpoint and stalled before its
+  completion or POST. Capture serial output through the retained startup
+  checkpoints on repeated software restarts. The exact blocking operation
+  and root cause remain unknown. The Step 34.4.1 controlled REST restart
+  reached POST. The intermittent finding stays open for hardware testing.
+  [Step 32 finding](PROJECT_STATUS.md#step-32-open-software-restart-finding)
 - Disconnect and reconnect Wi-Fi and verify the HTTP listener stops and restarts
   exactly once in a REST-capable build. Verify normal NTP and weather recovery.
 - Exercise concurrent HTTP clients and measure peak overlap of requests, weather

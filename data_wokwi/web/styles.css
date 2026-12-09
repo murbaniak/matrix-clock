@@ -145,3 +145,37 @@ meter { width: 100%; margin-top: .65rem; }
 @media (max-width: 29rem) {
   .navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.config-editor { max-width: 54rem; margin-block: 1rem; }
+.edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+.edit-actions p { flex-basis: 100%; margin: 0; color: var(--muted); }
+.config-editor button, .config-editor input, .config-editor select {
+  background: var(--canvas); border: 1px solid var(--line); border-radius: .35rem;
+  padding: .35rem .6rem; min-height: 2.5rem;
+}
+.config-editor button:not(:disabled), .config-editor summary { cursor: pointer; }
+.config-editor button:hover:not(:disabled) { border-color: var(--accent); }
+.config-editor button:disabled { opacity: .6; }
+.config-editor [type=submit]:not(:disabled) { background: var(--active); color: var(--accent); }
+.edit-content { padding: 0; border: 0; margin: 0; min-width: 0; }
+.edit-group { margin-block: .65rem; }
+.edit-group .edit-group { padding: .65rem; }
+.edit-group summary { font-weight: 650; }
+.edit-grid {
+  display: grid; gap: .75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  margin-block: .65rem;
+}
+.config-editor label { display: grid; gap: .2rem; color: var(--muted); min-width: 0; }
+.config-editor label input, .config-editor label select { width: 100%; min-width: 0; color: var(--text); }
+.config-editor label input[type=checkbox] { width: 1.25rem; min-height: 1.25rem; accent-color: var(--accent); }
+.config-editor label input[type=color] { width: 4rem; padding: .2rem; }
+.rgbw { min-width: 0; border: 1px solid var(--line); padding: .5rem; }
+.rgbw label + label { margin-top: .4rem; }
+.edit-array { width: 100%; margin-block: .75rem; }
+table.edit-array { table-layout: fixed; border-collapse: collapse; }
+.edit-array td, .edit-array th { padding: .2rem; text-align: start; overflow-wrap: anywhere; }
+.edit-array li { margin: .55rem 0; padding: .35rem; border-bottom: 1px solid var(--line); }
+.edit-array li label { display: inline-grid; width: min(100%, 10rem); margin: 0 .5rem .3rem 0; vertical-align: bottom; }
+.edit-array li button { margin: .2rem; }
+.config-editor canvas { display: block; width: min(100%, 440px); color: var(--accent); margin-top: .65rem; }

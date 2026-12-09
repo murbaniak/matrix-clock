@@ -92,12 +92,15 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
   completion or POST. Capture serial output through the retained startup
   checkpoints on repeated software restarts. The exact blocking operation
   and root cause remain unknown. The Step 34.4.1 controlled REST restart
-  reached POST. The intermittent finding stays open for hardware testing.
+  and Step 34.4.2 physical menu restarts both reached POST in Wokwi. The
+  intermittent finding stays open for hardware testing.
   [Step 32 finding](PROJECT_STATUS.md#step-32-open-software-restart-finding)
 - Disconnect and reconnect Wi-Fi and verify the HTTP listener stops and restarts
   exactly once in a REST-capable build. Verify normal NTP and weather recovery.
 - Exercise concurrent HTTP clients and measure peak overlap of requests, weather
   HTTPS retrieval and configuration persistence.
+- Investigate peak heap utilization (RES-01), including the workload that
+  produced the 5,816 B minimum during Step 34.4.2.
 - Run long enough to assess heap stability and fragmentation. Record free
   internal byte-addressable heap, per-region low-water-mark sum, largest free
   block and task stack headroom.

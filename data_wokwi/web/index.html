@@ -80,7 +80,9 @@
       </section>
       <section id="display" aria-labelledby="display-title" hidden>
         <h1 id="display-title" tabindex="-1">Display</h1>
-        <div class="panel"><h2>Display settings</h2><p>Brightness, views and sequence editing are unavailable in this build.</p></div>
+        <p class="sample">Effective runtime brightness <strong data-value="brightness"></strong>
+          <span data-value="display-time"></span></p>
+        <div data-editor></div>
       </section>
       <section id="sensors" aria-labelledby="sensors-title" hidden>
         <h1 id="sensors-title" tabindex="-1">Sensors</h1>
@@ -94,10 +96,14 @@
           </dl>
           <p class="sample" data-value="sensors-time"></p>
         </div>
+        <div data-editor></div>
       </section>
       <section id="clock-weather" aria-labelledby="clock-weather-title" hidden>
         <h1 id="clock-weather-title" tabindex="-1">Clock &amp; Weather</h1>
-        <div class="panel"><h2>Time and weather</h2><p>Time, location and weather settings are unavailable in this build.</p></div>
+        <p class="sample">Outdoor temperature <strong data-value="outdoor"></strong>
+          <span data-value="sensors-time"></span></p>
+        <p class="sample" id="resolved-location"></p>
+        <div data-editor></div>
       </section>
       <section id="network" aria-labelledby="network-title" hidden>
         <h1 id="network-title" tabindex="-1">Network</h1>

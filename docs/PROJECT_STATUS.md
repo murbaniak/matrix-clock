@@ -2420,3 +2420,105 @@ optimization is required for closure.
 Finalization reused the accepted firmware and build results. The Basic
 ELF profile and manifest were verified again and the extracted filesystem
 matched the repository defaults and web assets byte for byte.
+
+### Step 34.4.2 - Web configuration editor
+
+Implemented on clean `main` baseline
+`e98b384f97e08ca4f10a3f6fc736a64b0675c0f3`. Manual Wokwi Basic
+acceptance is complete. Display, Sensors, and Clock & Weather use a shared
+configuration form with page-scoped drafts, If-Match, complete array
+replacement and explicit reload after a conflict or ambiguous mutation.
+The scheduler serializes PATCH with existing reads and recovery. Dashboard,
+Network and System retain their existing scope. See the
+[field mapping and editor behavior](WEB_INTERFACE.md#step-3442-field-mapping-and-editing-behavior).
+
+The existing schema 16 REST mapping is authoritative. Global automatic
+brightness correction stays read-only. Firmware, the configuration
+defaults, REST forwards and partition layout are unchanged. The intermittent
+pre-POST restart finding remains open for Step 32 physical hardware
+validation.
+
+Focused host verification used `node --test test/web-configuration.test.cjs`.
+All four tests passed for patch computation and array replacement,
+RGBW and numeric values, conflict/unknown outcomes, and serialized request
+handling. Headless Edge with mocked REST verified form mapping, retention
+across navigation, Discard, minimal and array PATCHes, sequence movement,
+RGBW picker preservation, persistence, validation failures and recovery.
+The pages fit without horizontal overflow at 360, 768 and 1,280 px.
+These host checks used mocked device responses.
+
+`pio run -e esp32dev`, `pio run -e esp32dev_wokwi` with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`, then
+`pio run -e esp32dev_wokwi -t buildfs` and
+`pio run -e esp32dev_wokwi` with the override cleared all succeeded.
+Production and Extended used their retained separate build directories.
+ELF verification confirmed REST/web exclusion in Production and
+inclusion in both Wokwi builds. Extended was compile-only.
+
+| Profile | Static RAM | Application flash | Change from Step 34.4.1 |
+| --- | ---: | ---: | --- |
+| Production Basic | 73,404 B | 1,265,082 B | 0 B RAM, 0 B flash |
+| Wokwi Extended | 60,064 B | 1,028,834 B | 0 B RAM, 0 B flash |
+| Wokwi Basic | 72,580 B | 1,311,114 B | 0 B RAM, 0 B flash |
+
+| Web asset | Actual | Revised approved budget | Headroom |
+| --- | ---: | ---: | ---: |
+| HTML | 6,868 B | 8,192 B | 1,324 B |
+| CSS | 5,677 B | 10,240 B | 4,563 B |
+| JavaScript | 37,724 B | 47,104 B | 9,380 B |
+| Total | 50,269 B | 65,536 B | 15,267 B |
+
+The offline LittleFS image contains 57,487 B of file payload, including
+the unchanged schema 16 defaults, and 19 programmed 4 KiB blocks.
+Closure verified the existing Basic ELF and manifest and matched the
+extracted assets and defaults byte for byte. No builds or accepted tests
+were repeated. `git diff --check` passed.
+
+#### Manual acceptance and restart evidence
+
+The user reported all nine [manual Wokwi Basic acceptance groups A-I](DEVELOPMENT.md#step-3442-manual-wokwi-basic-acceptance)
+passed (193/193 checks). The checks accepted configuration editing, page
+drafts, minimal PATCH generation, validation, ETag conflicts, persistence,
+restart requirements and recovery. The user deliberately restored preferred
+settings during testing. The procedure's suggested values were examples.
+
+The separately recorded REST evidence showed HTTP 200 before and after
+restart. The boot identifier changed from `d14cd626...` to `40a5da20...`
+and the revision changed from 32 to 1. Persistence was saved on both boots,
+and restart-required cleared from true to false. The 4,355-byte
+configuration payload was identical and remained schema 16.
+
+The serial evidence recorded successful physical settings changes and
+deferred persistence, REST PATCH and persistence, and a physical menu
+restart. All startup checkpoints completed and POST took 3,491 ms.
+LittleFS mounted and loaded the persistent configuration from primary
+storage. The seven-entry sequence returned with a configured duration
+of 26,000 ms. Wi-Fi, the REST listener and NTP worked. Manual navigation
+and automatic sequence progression worked, and the display settled at
+30 FPS. The final saved configuration intentionally disabled weather.
+
+#### Runtime resources
+
+| Metric | 34.4.1 final | 34.4.2 pre-restart | 34.4.2 post-restart |
+| --- | ---: | ---: | ---: |
+| Free heap | 99,296 B | 99,264 B | 109,092 B |
+| Minimum free heap | 24,884 B | 5,816 B | 88,248 B |
+| Largest free block | 90,100 B | 90,100 B | 102,388 B |
+| Display stack headroom | 1,356 B | 1,392 B | 1,404 B |
+| Weather stack headroom | 2,844 B | 2,832 B | null |
+| HTTP stack headroom | 2,756 B | 2,564 B | 2,764 B |
+| LittleFS used | 61,440 B | 90,112 B | 90,112 B |
+| LittleFS capacity | 131,072 B | 131,072 B | 131,072 B |
+
+LittleFS utilization was 68.75%, leaving 40,960 B. Settled pre-restart free
+heap and largest free block were essentially unchanged from Step 34.4.1.
+The historical 5,816 B minimum warrants investigation under RES-01 in Step
+34.6 and during Step 32 physical validation. Weather was disabled in the
+post-restart sample, the workload differed, and the reboot reset historical
+low-water marks. A controlled memory benchmark and comprehensive leak
+assessment remain outstanding.
+
+The successful restart passed the LED initialization checkpoints. The
+intermittent [pre-POST stall](#step-32-open-software-restart-finding) remains
+open for Step 32. The [roadmap](ROADMAP.md#step-34-delivery-order) records the
+agreed UX, live application, and location and regional configuration work.

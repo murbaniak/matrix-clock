@@ -119,9 +119,36 @@ Step 34 is ready to begin under the
 | 34.2 | Static asset serving, authentication and responsive application shell complete. Software restart accepted on retest with a deferred early-startup finding. |
 | 34.3 | Complete. Dashboard and live polling accepted after a targeted restart and confirmation-menu retest. Intermittent pre-POST software-restart stall remains open for Step 32. |
 | 34.4.1 | Complete. REST PATCH coverage and all five Wokwi Basic acceptance stages passed. |
-| 34.4.2 | Web configuration editor after Step 34.4.1 validation |
+| 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
+| 34.4.2.1 | Web Interface UX Refinements |
+| 34.4.3 | Live Configuration Application |
+| 34.4.4 | Location and Regional Configuration |
 | 34.5 | System administration and device operations |
-| 34.6 | Integration, resource validation and closure |
+| 34.6 | Integration, resource validation and closure, including RES-01 peak heap utilization |
+
+**Step 34.4.2.1**
+
+- UX-01: Display subpages and individual view/overlay selectors.
+- UX-02: Fixed bottom action and status bar.
+- UX-03: Decouple Apply and Discard availability from deferred persistence.
+- UX-04: Human-readable time units.
+- UX-05: Inline validation on focus loss.
+- UX-06: Display permitted input ranges.
+- UX-07: Human-readable timezone selector.
+- UX-08: Consolidate regional presentation preferences in the web interface while preserving the configuration schema.
+
+**Step 34.4.3**
+
+- RT-01: Apply display configuration live.
+- RT-02: Apply Date & Time and Weather configuration live.
+
+**Step 34.4.4**
+
+- LOC-01: Resolve locations by city name or postal code.
+- CFG-01: Consolidate regional preferences in the configuration schema.
+
+RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
+minimum free heap observed during Step 34.4.2.
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited

@@ -218,9 +218,9 @@ reconciliation before retry. [HTTP authentication and cached credentials](https:
 Step 33.5 observed 102,624 B settled free heap, a 47,092 B settled
 largest block, a 6,684 B minimum and 2,732 B HTTP stack headroom.
 LittleFS capacity is 131,072 B, with 24,576 B used in the settled sample.
-These figures are observations. Start with approximately 40 KiB
-uncompressed assets (8 KiB HTML, 10 KiB CSS, 22 KiB JS) and a roughly
-1 KiB stream buffer. Allow for LittleFS block allocation, primary,
+The initial target was 40 KiB of uncompressed assets. The revised approved
+budgets are 8,192 B HTML, 10,240 B CSS, 47,104 B JavaScript and 65,536 B
+combined. Step 34.4.2 uses 50,269 B combined. The stream buffer is roughly 1 KiB. Allow for LittleFS block allocation, primary,
 backup and temporary settings, and reset staging. Measure incremental
 flash/filesystem use, heap, largest block and task high-water marks with
 REST, asset streaming, persistence and weather overlap in Step 34.6.
@@ -240,6 +240,40 @@ The filesystem figure includes allocation and other files. See the
 | 34.2 | Static streaming, shared authentication and responsive dark shell |
 | 34.3 | Dashboard and live polling |
 | 34.4.1 | Complete. Extended PATCH coverage accepted in Wokwi Basic. |
-| 34.4.2 | Build the web configuration editor after Step 34.4.1 validation |
+| 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
+| 34.4.2.1 | Web Interface UX Refinements |
+| 34.4.3 | Live Configuration Application |
+| 34.4.4 | Location and Regional Configuration |
 | 34.5 | System administration and device operations |
 | 34.6 | Integration, incremental resource validation and closure |
+
+### Step 34.4.2 field mapping and editing behavior
+
+The three editor pages share Apply, Discard and Reload configuration. Each
+retains its in-memory draft and original ETag across navigation. Numeric
+settings use the firmware units directly. Apply sends a minimal PATCH for
+the current page with the original If-Match, replacing changed arrays in
+full. A successful response establishes the new baseline. Discard restores
+the page baseline without sending a request. Reload requests current device
+values and asks before discarding edits.
+
+| Page | Controls |
+| --- | --- |
+| Display | Temperature unit, manual view timeout, brightness mode and manual percentage, curve, sequence, five view modes and duration policies, time format and colon blink, date format, temperature icons, scrolling text, and all appearance fields for views and overlays. Overlay-specific controls cover brightness duration, settings inactivity and editing foreground color. |
+| Sensors | Ambient light and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. Live readings remain visible. |
+| Clock & Weather | POSIX timezone, three NTP slots and sync interval, country and postal code, weather enable, provider and update/retry/request/stale intervals. Open-Meteo is the sole provider. Resolved name and coordinates are read-only. |
+| Read-only and protected | Effective output is a live reading. Configured automatic correction is read-only. Remaining brightness and sensor acquisition tuning are omitted. Wi-Fi remains read-only. Schema metadata, derived fields, device name and credentials are outside PATCH. |
+
+The [REST property mapping](REST_API.md#configuration-patch-properties)
+defines field ranges and live versus restart application. The curve preview
+uses the firmware's linear interpolation in log(1 + lux) coordinates and
+clamps outside the endpoints. RGB picking and the independent white channel
+write eight-digit RGBW values, and untouched color encodings stay out of PATCH.
+
+Background reads update persistence, restart state and resolved location.
+An external ETag change or HTTP 412 retains dirty values and blocks Apply
+until explicit reload. A lost or ambiguous mutation response triggers an
+authoritative refresh without replaying the PATCH. The original draft stays
+available for review until the user explicitly reloads. Validation failures
+retain the draft for correction. The editor uses the shared scheduler for
+reads, PATCH, visibility and reconnect behavior.

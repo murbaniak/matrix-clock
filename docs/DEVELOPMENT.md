@@ -1205,3 +1205,27 @@ $current = Read-ClockConfig
 - If POST is absent after restart, retain the serial trace through the last
   LED initialization checkpoint. Record the run separately from PATCH
   acceptance.
+
+### Step 34.4.2 manual Wokwi Basic acceptance
+
+Groups A-I passed (193/193 reported checks). See the [acceptance and resource record](PROJECT_STATUS.md#manual-acceptance-and-restart-evidence).
+
+Use disposable simulator flash, a fresh Wokwi Basic tab, and the checked-in
+localhost forward. Open the authenticated shell at `http://localhost:8180/`.
+Use browser network inspection for request bodies, ETags and headers. Keep
+the existing REST acceptance results and target changes introduced by the editor.
+
+| Group | Targeted checks |
+| --- | --- |
+| A. Shell | Open all six navigation pages at desktop, tablet and mobile widths. Check keyboard focus, labels, compact form layouts, collapsed advanced controls and live readings. Confirm Network remains read-only. |
+| B. Transactions | Change one setting, navigate away and return, then Discard. Confirm zero PATCH requests and the original value. Change it again and Apply. Confirm one request with the original If-Match, merge-patch media type and only the edited field. Verify accepted values and the new ETag. |
+| C. Brightness | Edit manual brightness and mode. Edit, add and remove curve points, including 0 lux and 0%. Check the log-spaced lux preview and reject duplicate lux or decreasing percentages. Apply a valid curve and observe effective brightness in automatic mode. Automatic correction is read-only. |
+| D. Sequence | Add a second entry for an existing view with a distinct duration. Reorder and remove rows. Check the configured duration sum, complete-array PATCH, AUTO eligibility feedback and restart-required status. |
+| E. Views and overlays | Edit a view-specific option and duration policy. Enter `#12345678`, change only RGB with the picker, and confirm the white byte survives. Set an overlay delay to zero and verify untouched colors are absent from the request. |
+| F. Sensors | Apply a false enable flag and presence policy settings. Keep the live status visible and confirm the runtime reports the configured sensor change. |
+| G. Clock and weather | Set POSIX timezone and NTP slots, change the postal code and an allowed weather interval. Check the read-only resolved data clears and later refreshes. Confirm date/time and weather service settings show restart required. |
+| H. Conflicts and recovery | With a dirty page, make an external edit and check the preserved draft and reload confirmation. To exercise 412, submit before the external revision is polled. Try an invalid value and check feedback and draft retention. Interrupt a request or connectivity and verify recovery reads, no automatic PATCH replay, and explicit reload after an unknown outcome. |
+| I. Durability | Observe pending then saved. Use the existing controlled restart procedure for restart-only edits and verify the new boot ETag, retained settings, runtime behavior and cleared restart flag. Record diagnostics for heap, largest free block, task stack headroom and LittleFS used/total. Capture serial checkpoints if a restart stalls before POST. |
+
+The focused editor host tests use only Node built-ins and run with
+`node --test test/web-configuration.test.cjs` from the checkout root.

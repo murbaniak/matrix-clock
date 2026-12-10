@@ -141,6 +141,8 @@ function reading(sample, format) {
 }
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const elapsed = ms => ms >= 3600000 ? number.format(ms / 3600000) + ' h' :
+  ms >= 60000 ? number.format(ms / 60000) + ' min' : number.format(ms / 1000) + ' s';
 const bytes = count => isCount(count) ? number.format(count) + ' B' : '—';
 
 function render() {
@@ -174,6 +176,7 @@ function render() {
     presence: reading(sensors?.presence, value =>
       value.moving && value.stationary ? 'Moving and stationary' :
         value.moving ? 'Moving' : value.stationary ? 'Stationary' : 'No presence'),
+    uptime: isCount(system?.uptimeMs) ? elapsed(system.uptimeMs) : '—',
     wifi: system ? (system.wifi.connected ? 'Connected' : 'Disconnected') : '—',
     ssid: config?.ssid || '—',
     ip: system?.wifi.ipv4 || '—',
@@ -190,6 +193,9 @@ function render() {
   };
   for (const route of ['system', 'config', 'display', 'sensors', 'diagnostics'])
     text[route + '-time'] = sampled(route);
+  for (const [id, sample] of [['indoor', sensors?.indoorTemperature], ['outdoor', sensors?.weather],
+    ['light', sensors?.ambientLight], ['presence', sensors?.presence]])
+    text[id + '-age'] = isCount(sample?.ageMs) ? 'Sample age ' + elapsed(sample.ageMs) : '';
   for (const node of values) {
     const next = text[node.dataset.value];
     if (node.textContent !== next) node.textContent = next;
@@ -315,6 +321,7 @@ function showPage(focusHeading) {
   const page = pages.find(section => section.id === requested);
   const active = page || pages[0];
   pageId = active.id;
+  document.documentElement.classList.toggle('editing', Boolean(editors[pageId]));
   if (editors[pageId] && activeRequest !== 'config') urgent.add('config');
   for (const route of urgent)
     if (route !== 'system' && route !== 'config' && !scopedRoutes().includes(route)) urgent.delete(route);
@@ -376,23 +383,55 @@ function group(parent, title, expandable = false) {
 }
 
 function control(parent, title, value, options) {
-  const label = element('label', title);
+  const field = element('label', '', { class: 'edit-field' });
+  if (title) field.append(element('span', title));
   const select = Array.isArray(options);
   const input = element(select ? 'select' : 'input', '', select ? {} : options);
   if (select) {
     for (const item of options) {
-      const [id, name] = Array.isArray(item) ? item : [item, item];
+      const [id, name] = Array.isArray(item) ? item : [item, item === 'auto' ? 'Automatic' : label(item)];
       input.append(element('option', name, { value: id }));
     }
   }
   if (input.type === 'checkbox') input.checked = value;
-  else input.value = value ?? '';
-  label.append(input);
-  parent.append(label);
+  else input.value = input.hasAttribute('data-seconds') ? value / 1000 : value ?? '';
+  field.append(input);
+  const seconds = input.hasAttribute('data-seconds');
+  const hint = seconds ? Number(input.dataset.max) === uint32
+    ? (Number(input.dataset.min) ? 'Minimum ' + input.dataset.min / 1000 + ' s. ' : '') + 'Up to 3 decimals'
+    : input.dataset.min / 1000 + '–' + input.dataset.max / 1000 + ' s'
+    : input.type === 'number' ? (Number(input.max) >= 65535 ? 'Minimum ' + input.min : input.min + '–' + input.max) :
+      input.maxLength > 0 ? 'Up to ' + input.maxLength + ' characters' : '';
+  if (title) input.setAttribute('aria-label', title);
+  if (hint) {
+    const id = 'field-help-' + ++errorId;
+    field.append(element('small', hint, { id }));
+    input.setAttribute('aria-describedby', id);
+  }
+  if (seconds) {
+    const validate = () => {
+      const ms = milliseconds(input.value);
+      const min = Number(input.dataset.min), max = Number(input.dataset.max);
+      input.setCustomValidity(Number.isNaN(ms) ? 'Enter seconds with up to three decimal places.' :
+        ms < min ? 'Enter at least ' + min / 1000 + ' s.' :
+        ms > max ? 'Enter no more than ' + max / 1000 + ' s.' : '');
+    };
+    input.addEventListener('input', validate);
+    validate();
+  }
+  parent.append(field);
   return input;
 }
 
+function milliseconds(value) {
+  const match = /^(\d*)(?:\.(\d{1,3}))?$/.exec(value);
+  if (!match || !(match[1] || match[2])) return NaN;
+  const ms = Number(match[1]) * 1000 + Number((match[2] || '').padEnd(3, '0'));
+  return Number.isSafeInteger(ms) ? ms : NaN;
+}
+
 function inputValue(input) {
+  if (input.hasAttribute?.('data-seconds')) return milliseconds(input.value);
   if (input.type === 'number') return input.validity.valid ? input.valueAsNumber : NaN;
   return input.type === 'checkbox' ? input.checked : input.value;
 }
@@ -425,6 +464,9 @@ function colorControl(parent, title, value) {
 }
 
 const range = (min = 0, max = uint32, step = 1) => ({ type: 'number', min, max, step, required: '' });
+const seconds = (min = 0, max = uint32) => ({
+  inputmode: 'decimal', required: '', 'data-seconds': '', 'data-min': min, 'data-max': max
+});
 const toggle = { type: 'checkbox' };
 const line = maxlength => ({ maxlength });
 const modes = ['auto', 'manual', 'off'];
@@ -439,20 +481,22 @@ function fields(editor, parent, prefix, definitions) {
       editor.readers.set(path, colorControl(grid, title, value));
     } else {
       const input = control(grid, title, value, options);
-      editor.readers.set(path, () => inputValue(input));
+      editor.readers.set(path, () => typeof value === 'boolean' && Array.isArray(options)
+        ? input.value === 'true' : inputValue(input));
     }
   }
+  return grid;
 }
 
 function appearance(editor, parent, prefix) {
   const box = group(parent, 'Appearance and scrolling (restart required)', true);
   fields(editor, box, prefix + '.appearance', [
     ['foregroundColor', 'Foreground color', 'color'], ['backgroundColor', 'Background color', 'color'],
-    ['foregroundBrightness', 'Foreground brightness (0–255)', range(0, 255)],
-    ['backgroundBrightness', 'Background brightness (0–255)', range(0, 255)],
+    ['foregroundBrightness', 'Foreground brightness', range(0, 255)],
+    ['backgroundBrightness', 'Background brightness', range(0, 255)],
     ['alignment', 'Alignment', ['left', 'center', 'right']], ['overflow', 'Overflow', ['clip', 'scroll']],
     ['scrollMode', 'Scroll mode', ['once', 'loop', 'bounce']], ['scrollSpeed', 'Speed (px/s)', range(1, 65535)],
-    ['scrollStartDelayMs', 'Start delay (ms)', range()], ['scrollEndDelayMs', 'End delay (ms)', range()],
+    ['scrollStartDelayMs', 'Start delay (s)', seconds()], ['scrollEndDelayMs', 'End delay (s)', seconds()],
     ['scrollGapPixels', 'Gap (px)', range(0, 65535)]
   ]);
 }
@@ -495,6 +539,12 @@ function plotCurve(canvas, rows) {
   ctx.stroke();
 }
 
+function groupError(editor, key, container) {
+  const error = element('p', '', { class: 'field-error', role: 'status' });
+  container.append(error);
+  editor.groupErrors.set(key, error);
+}
+
 function arrayEditor(editor, parent, curve) {
   const path = curve ? 'display.brightness.curve' : 'display.sequence';
   const box = group(parent, curve ? 'Automatic brightness curve' : 'Display sequence (restart required)');
@@ -520,19 +570,21 @@ function arrayEditor(editor, parent, curve) {
     rows.push(curve ? { lux: Math.min(3.4028235e38, last.lux * 2 + 1), brightnessPercent: last.brightnessPercent }
       : { id: 'time', durationMs: 3000 });
     draw(rows.length - 1);
+    validateEditor(editor, pagePatch(editor), true);
     renderEditors(snapshots.config?.data);
   });
-  box.append(table, add, info);
+  box.append(element('p', curve ? '2–16 points. Lux must increase; brightness must not decrease.'
+    : '1–32 rows. Automatic views need positive duration. Zero permits manual selection.'), table, add, info);
   if (canvas) box.append(canvas);
+  groupError(editor, curve ? 'curve' : 'sequence', box);
   editor.readers.set(path, () => rows);
   const update = () => {
     if (curve) {
-      info.textContent = validCurve(rows) ? '' : 'Lux must increase and brightness must stay level or increase.';
       plotCurve(canvas, rows);
     } else {
       const total = rows.reduce((sum, row) => sum + row.durationMs, 0);
       info.textContent = Number.isFinite(total) ?
-        'Configured total ' + number.format(total) + ' ms. Runtime timing depends on view mode and duration policy.' : '';
+        'Configured total ' + total / 1000 + ' s. Runtime timing varies.' : '';
     }
   };
   function draw(focusIndex) {
@@ -544,8 +596,8 @@ function arrayEditor(editor, parent, curve) {
       const n = index + 1;
       const first = curve ? control(cells[0], '', row.lux, range(0, 3.4028235e38, 'any'))
         : control(cells[0], 'View', row.id, [...viewNames]);
-      const second = control(cells[1], curve ? '' : 'Duration (ms)', curve ? row.brightnessPercent : row.durationMs,
-        curve ? range(0, 100) : range());
+      const second = control(cells[1], curve ? '' : 'Duration (s)', curve ? row.brightnessPercent : row.durationMs,
+        curve ? range(0, 100) : seconds());
       if (curve) {
         first.setAttribute('aria-label', 'Point ' + n + ' lux');
         second.setAttribute('aria-label', 'Point ' + n + ' brightness percent');
@@ -556,6 +608,7 @@ function arrayEditor(editor, parent, curve) {
       const remove = button('Remove', () => {
         rows.splice(index, 1);
         draw(Math.min(index, rows.length - 1));
+        validateEditor(editor, pagePatch(editor), true);
         renderEditors(snapshots.config?.data);
       }, 'Remove ' + (curve ? 'point ' : 'entry ') + n);
       remove.disabled = rows.length <= minimum;
@@ -564,6 +617,7 @@ function arrayEditor(editor, parent, curve) {
         const move = button(name, () => {
           [rows[index], rows[next]] = [rows[next], rows[index]];
           draw(next);
+          validateEditor(editor, pagePatch(editor), true);
           renderEditors(snapshots.config?.data);
         }, 'Move entry ' + n + ' ' + name.toLowerCase());
         move.disabled = next < 0 || next >= rows.length;
@@ -578,70 +632,159 @@ function arrayEditor(editor, parent, curve) {
   draw();
 }
 
+function sections(parent, title, choices, selected, onSelect, navigation = false) {
+  const panels = new Map(choices.map(([id]) => [id, element('div')]));
+  const current = panels.has(selected) ? selected : choices[0][0];
+  const nav = navigation && element('nav', '', { class: 'display-sections', 'aria-label': title });
+  const show = value => {
+    for (const [id, panel] of panels) panel.hidden = id !== value;
+    for (const node of nav?.children || []) node.setAttribute('aria-pressed', node.value === value);
+    onSelect(value);
+  };
+  if (nav) {
+    for (const [id, name] of choices) {
+      const node = button(name, () => show(id));
+      node.value = id;
+      nav.append(node);
+    }
+    parent.append(nav);
+  } else {
+    const selector = control(parent, title, current, choices);
+    selector.addEventListener('change', () => show(selector.value));
+  }
+  parent.append(...panels.values());
+  show(current);
+  return panels;
+}
+
 function displayFields(editor, parent) {
-  fields(editor, group(parent, 'General'), 'display', [
-    ['temperatureUnit', 'Temperature unit', ['celsius', 'fahrenheit']],
-    ['manualViewTimeoutMs', 'Manual view timeout (ms)', range(1)]
+  const tabs = ['general', 'brightness', 'sequence', 'views', 'overlays'];
+  const panels = sections(parent, 'Display section', tabs.map(id => [id, label(id)]),
+    editor.tab, id => { editor.tab = id; }, true);
+  const general = panels.get('general');
+  const regional = group(general, 'Regional preferences');
+  fields(editor, regional, 'display', [
+    ['temperatureUnit', 'Temperature unit', [['celsius', 'Celsius (°C)'], ['fahrenheit', 'Fahrenheit (°F)']]],
+    ['views.time.use24HourFormat', 'Time format', [['true', '24-hour'], ['false', '12-hour']]],
+    ['views.date.format', 'Date format', [['dayMonth', 'Day / Month'], ['monthDay', 'Month / Day']]]
   ]);
-  const brightness = group(parent, 'Global brightness');
+  fields(editor, group(general, 'Display behavior'), 'display', [
+    ['manualViewTimeoutMs', 'Manual view timeout (s)', seconds(1)]
+  ]);
+  const brightness = group(panels.get('brightness'), 'Global brightness');
   fields(editor, brightness, 'display.brightness', [
     ['mode', 'Brightness mode', ['automatic', 'manual']],
     ['manualPercent', 'Manual brightness (%)', range(5, 100)]
   ]);
   const correction = at(editor.base.body, 'display.brightness.automaticCorrectionPercent');
   brightness.append(element('p', 'Automatic correction: ' + correction + '% (read-only)'));
-  arrayEditor(editor, parent, true);
-  arrayEditor(editor, parent, false);
-  const views = group(parent, 'Views');
+  editor.effective = element('p');
+  brightness.append(editor.effective);
+  arrayEditor(editor, panels.get('brightness'), true);
+  arrayEditor(editor, panels.get('sequence'), false);
+  const views = sections(panels.get('views'), 'View editor', [...viewNames],
+    editor.view, id => { editor.view = id; });
   const specifics = {
-    time: [['use24HourFormat', '24-hour format', toggle], ['blinkColon', 'Blink colon', toggle]],
-    date: [['format', 'Date format', [['dayMonth', 'Day / Month'], ['monthDay', 'Month / Day']]]],
+    time: [['blinkColon', 'Blink colon', toggle]],
+    date: [],
     indoor: [['showIcon', 'Show icon', toggle]],
     outdoor: [['showIcon', 'Show icon', toggle]],
     scrolling: [['text', 'Scrolling text (restart required)', line(255)]]
   };
   for (const [id, name] of viewNames) {
     const prefix = 'display.views.' + id;
-    const view = group(views, name, true);
+    const view = group(views.get(id), name);
     fields(editor, view, prefix, [['mode', 'View mode', modes], ...specifics[id]]);
     const duration = group(view, 'Duration policy (restart required)', true);
     fields(editor, duration, prefix, [
       ['durationPolicy', 'Policy', ['timed', 'content', 'extended']],
-      ['minimumDurationMs', 'Minimum duration (ms)', range()],
-      ['maximumDurationMs', 'Maximum duration (ms)', range(1)]
+      ['minimumDurationMs', 'Minimum duration (s)', seconds()],
+      ['maximumDurationMs', 'Maximum duration (s)', seconds(1)]
     ]);
+    groupError(editor, id, duration);
     appearance(editor, view, prefix);
   }
-  const overlays = group(parent, 'Overlays (restart required)');
+  const overlays = sections(panels.get('overlays'), 'Overlay editor',
+    [['brightness', 'Brightness'], ['settings', 'Settings']], editor.overlay, id => { editor.overlay = id; });
   for (const id of ['brightness', 'settings']) {
-    const box = group(overlays, label(id) + ' overlay', true);
+    const box = group(overlays.get(id), label(id) + ' overlay (restart required)');
     const prefix = 'display.overlays.' + id;
     fields(editor, box, prefix, id === 'brightness'
-      ? [['durationMs', 'Duration (ms)', range(1)]]
-      : [['inactivityTimeoutMs', 'Inactivity timeout (ms)', range(1)],
+      ? [['durationMs', 'Duration (s)', seconds(1)]]
+      : [['inactivityTimeoutMs', 'Inactivity timeout (s)', seconds(1)],
         ['editingForegroundColor', 'Editing foreground color', 'color']]);
     appearance(editor, box, prefix);
   }
 }
 
+function enabledGroup(editor, parent, title, prefix) {
+  const box = group(parent, title);
+  const heading = element('div', '', { class: 'edit-heading' });
+  heading.append(box.firstElementChild);
+  fields(editor, heading, prefix, [['enabled', 'Enabled', toggle]]);
+  box.append(heading);
+  return box;
+}
+
 function sensorFields(editor, parent) {
   for (const [id, title] of [['ambientLight', 'Ambient light'], ['presence', 'Presence'],
     ['temperature', 'Indoor temperature']]) {
-    const definitions = [['enabled', 'Enabled', toggle]];
-    if (id === 'presence') definitions.push(
-      ['inactivityTimeoutMs', 'Inactivity timeout (ms)', range(30000, 1800000)],
+    const box = enabledGroup(editor, parent, title, 'sensors.' + id);
+    if (id === 'presence') fields(editor, box, 'sensors.presence', [
+      ['inactivityTimeoutMs', 'Inactivity timeout (s)', seconds(30000, 1800000)],
       ['inactiveMode', 'Inactive mode', ['dimmed', 'off']],
-      ['dimBrightnessPercent', 'Dim brightness (%)', range(5, 100)]);
-    fields(editor, group(parent, title), 'sensors.' + id, definitions);
+      ['dimBrightnessPercent', 'Dim brightness (%)', range(5, 100)]
+    ]);
   }
 }
 
+const timezones = [
+  ['HST10', '-10:00 Hawaii (Honolulu)'],
+  ['PST8PDT,M3.2.0,M11.1.0', '-08:00 Pacific (Los Angeles, DST)'],
+  ['MST7', '-07:00 Mountain (Phoenix, no DST)'],
+  ['MST7MDT,M3.2.0,M11.1.0', '-07:00 Mountain (Denver, DST)'],
+  ['CST6CDT,M3.2.0,M11.1.0', '-06:00 Central (Chicago, DST)'],
+  ['EST5EDT,M3.2.0,M11.1.0', '-05:00 Eastern (New York, DST)'],
+  ['NST3:30NDT,M3.2.0,M11.1.0', "-03:30 Newfoundland (St. John's, DST)"],
+  ['BRT3', '-03:00 Brasilia (Sao Paulo)'],
+  ['UTC0', '+00:00 UTC'],
+  ['GMT0BST,M3.5.0/1,M10.5.0', '+00:00 United Kingdom (London, DST)'],
+  ['CET-1CEST,M3.5.0,M10.5.0/3', '+01:00 Central Europe (Berlin, DST)'],
+  ['SAST-2', '+02:00 South Africa (Johannesburg)'],
+  ['EET-2EEST,M3.5.0/3,M10.5.0/4', '+02:00 Eastern Europe (Athens, DST)'],
+  ['TRT-3', '+03:00 Turkey (Istanbul)'],
+  ['GST-4', '+04:00 Gulf (Dubai)'],
+  ['IST-5:30', '+05:30 India (Kolkata)'],
+  ['NPT-5:45', '+05:45 Nepal (Kathmandu)'],
+  ['ICT-7', '+07:00 Indochina (Bangkok)'],
+  ['CST-8', '+08:00 China (Beijing)'],
+  ['JST-9', '+09:00 Japan (Tokyo)'],
+  ['ACST-9:30ACDT,M10.1.0,M4.1.0/3', '+09:30 Central Australia (Adelaide, DST)'],
+  ['AEST-10', '+10:00 Eastern Australia (Brisbane, no DST)'],
+  ['AEST-10AEDT,M10.1.0,M4.1.0/3', '+10:00 Eastern Australia (Sydney, DST)'],
+  ['NZST-12NZDT,M9.5.0,M4.1.0/3', '+12:00 New Zealand (Auckland, DST)']
+];
+
 function clockFields(editor, parent) {
   const date = group(parent, 'Date and time (restart required)');
-  fields(editor, date, 'services.dateTime', [
-    ['timezone', 'POSIX timezone', { ...line(127), required: '' }],
-    ['syncIntervalMs', 'Sync interval (ms)', range(15000)]
-  ]);
+  const path = 'services.dateTime.timezone';
+  const tz = at(editor.base.body, path);
+  let preset = timezones.some(([value]) => value === tz) ? tz : '';
+  const zone = fields(editor, date, 'services.dateTime', [['syncIntervalMs', 'Sync interval (s)', seconds(15000)]]);
+  zone.classList.add('split-grid');
+  const choice = control(zone, 'Timezone (standard UTC offset)', preset || 'custom',
+    [['custom', 'Custom POSIX timezone'], ...timezones]);
+  zone.prepend(choice.parentElement);
+  const custom = control(zone, 'POSIX timezone expression', tz, { ...line(127), required: '' });
+  function showCustom() {
+    const active = choice.value === 'custom';
+    if (active && preset) custom.value = preset;
+    preset = active ? '' : choice.value;
+    custom.parentElement.hidden = custom.disabled = !active;
+  }
+  choice.addEventListener('input', showCustom);
+  showCustom();
+  editor.readers.set(path, () => preset || custom.value);
   const ntp = 'services.dateTime.ntpServers';
   const grid = element('div', '', { class: 'edit-grid' });
   date.append(grid);
@@ -651,15 +794,18 @@ function clockFields(editor, parent) {
   editor.readers.set(ntp, () => servers.map(input => input.value));
   fields(editor, group(parent, 'Location'), 'device.location', [
     ['countryCode', 'Country code (uppercase ISO alpha-2)', { maxlength: 2, pattern: '[A-Z]{2}' }],
-    ['postalCode', 'Postal code', line(16)]
+    ['postalCode', 'Postal code', { ...line(16), pattern: '[A-Za-z0-9 .\\-]*[A-Za-z0-9][A-Za-z0-9 .\\-]*',
+      title: 'Use letters or digits with optional spaces, hyphens or periods.' }]
   ]);
-  fields(editor, group(parent, 'Weather (restart required)'), 'services.weather', [
-    ['enabled', 'Enabled', toggle], ['provider', 'Provider', [['openMeteo', 'Open-Meteo']]],
-    ['updateIntervalMs', 'Update interval (ms)', range(300000, 86400000)],
-    ['retryIntervalMs', 'Retry interval (ms)', range(30000, 86400000)],
-    ['requestTimeoutMs', 'Request timeout (ms)', range(1000, 30000)],
-    ['staleTimeoutMs', 'Stale timeout (ms)', range(300001, 172800000)]
-  ]);
+  const weather = enabledGroup(editor, parent, 'Weather (restart required)', 'services.weather');
+  fields(editor, weather, 'services.weather', [
+    ['provider', 'Provider', [['openMeteo', 'Open-Meteo']]],
+    ['updateIntervalMs', 'Update interval (s)', seconds(300000, 86400000)],
+    ['retryIntervalMs', 'Retry interval (s)', seconds(30000, 86400000)],
+    ['requestTimeoutMs', 'Request timeout (s)', seconds(1000, 30000)],
+    ['staleTimeoutMs', 'Stale timeout (s)', seconds(300001, 172800000)]
+  ]).classList.add('weather-grid');
+  groupError(editor, 'weather', weather);
 }
 
 function pagePatch(editor) {
@@ -675,11 +821,12 @@ function pagePatch(editor) {
   return patch;
 }
 
-function validationMessage(editor, patch) {
+function groupValidation(editor, patch) {
+  const errors = {};
   const lookup = path => at(patch, path) ?? at(editor.base.body, path);
   const display = patch.display;
   if (display?.brightness?.curve && !validCurve(display.brightness.curve))
-    return 'The brightness curve needs increasing lux and non-decreasing brightness.';
+    errors.curve = 'Lux must increase and brightness must not decrease.';
   if (display?.sequence || display?.views) {
     let available = false;
     for (const [id, name] of viewNames) {
@@ -687,25 +834,52 @@ function validationMessage(editor, patch) {
       const mode = lookup(path + '.mode');
       available ||= mode !== 'off';
       if (lookup(path + '.minimumDurationMs') > lookup(path + '.maximumDurationMs'))
-        return name + ': duration minimum exceeds maximum.';
+        errors[id] = name + ': minimum duration exceeds maximum.';
       const rows = lookup('display.sequence').filter(row => row.id === id);
       if (mode === 'auto' && (display.sequence || rows.length) && !rows.some(row => row.durationMs > 0))
-        return name + ': automatic mode requires a positive-duration sequence row.';
+        errors.sequence ??= name + ': automatic mode requires a positive-duration sequence row.';
     }
-    if (!available) return 'Keep at least one view available.';
+    if (!available) errors.sequence = 'Keep one view available.';
   }
   if (patch.services?.weather) {
     const update = lookup('services.weather.updateIntervalMs');
     if (lookup('services.weather.retryIntervalMs') > update ||
         lookup('services.weather.staleTimeoutMs') <= update)
-      return 'Weather retry must be at most the update interval, and stale timeout must exceed it.';
+      errors.weather = 'Retry must be at most the update interval. Stale timeout must exceed it.';
   }
-  return '';
+  return errors;
+}
+
+let errorId = 0;
+function showFieldError(input) {
+  const message = input.validationMessage;
+  const id = input.getAttribute('aria-errormessage');
+  if (!id && !message) return;
+  const error = id ? document.getElementById(id) : element('small', '', {
+    id: 'field-error-' + ++errorId, class: 'field-error', role: 'status'
+  });
+  if (!id) {
+    input.parentElement.append(error);
+    input.setAttribute('aria-errormessage', error.id);
+  }
+  error.textContent = message;
+  input.setAttribute('aria-invalid', Boolean(message));
+}
+
+function validateEditor(editor, patch, reveal = false) {
+  const groups = groupValidation(editor, patch);
+  for (const [key, node] of editor.groupErrors) {
+    const next = reveal || node.textContent ? groups[key] || '' : '';
+    if (node.textContent !== next) node.textContent = next;
+  }
+  return Boolean(editor.content.querySelector('input:invalid, select:invalid') ||
+    Object.keys(groups).length);
 }
 
 function populate(editor, config) {
   editor.base = config;
   editor.readers.clear();
+  editor.groupErrors?.clear();
   editor.content.replaceChildren();
   editor.build(editor, editor.content);
 }
@@ -744,7 +918,7 @@ function mutationFailed(edit, error) {
     urgent.add('config');
   } else if (error.kind !== 'http' || error.detail?.code === 'outcome_unknown' ||
       (error.status >= 500 && !['busy', 'request_canceled'].includes(error.detail?.code))) {
-    editor.block = 'Mutation outcome unknown. Review the device configuration before applying again.';
+    editor.block = 'Mutation outcome unknown. Reload before applying again.';
     urgent.add('config');
   } else {
     editor.notice = (error.status === 422 ? 'Validation failed. ' : '') +
@@ -759,9 +933,18 @@ function renderEditors(config) {
     ? 'Resolved location: ' + (location.name || '') + ' (' + location.latitude + ', ' + location.longitude + ')'
     : config ? 'Location unresolved' : '';
   if (resolved.textContent !== locationText) resolved.textContent = locationText;
+  const display = editors.display.effective;
+  if (display) {
+    const output = snapshots.display?.data.outputBrightness;
+    const value = isCount(output) ? 'Effective output: ' + output + '/255' +
+      (mode === 'connected' && !confirmingBoot && !errors.display ? '' : ' (last known)') : 'Effective output unavailable';
+    if (display.textContent !== value) display.textContent = value;
+  }
   let unsaved = Boolean(mutation);
   for (const editor of Object.values(editors)) {
-    const changed = dirty(editor);
+    const patch = editor.base ? pagePatch(editor) : {};
+    const changed = Object.keys(patch).length > 0;
+    const invalid = editor.base && validateEditor(editor, patch);
     unsaved ||= changed;
     const busy = mutation?.editor === editor || editor.reload;
     const words = [
@@ -770,17 +953,23 @@ function renderEditors(config) {
       config && { saved: 'Saved on device', pending: 'Accepted, awaiting persistence',
         failed: 'Device persistence failed' }[config.persistence],
       config?.restart && 'Restart required', editor.block, editor.notice,
-      mode !== 'connected' && statusText[mode]
+      invalid && 'Apply requires valid settings',
+      changed && mode !== 'connected' && 'Apply unavailable offline'
     ].filter(Boolean).join(' · ');
     if (editor.status.textContent !== words) editor.status.textContent = words;
     editor.content.disabled = Boolean(busy);
-    editor.apply.disabled = !changed || Boolean(mutation || busy || editor.block ||
+    editor.apply.disabled = !changed || invalid || Boolean(mutation || busy || editor.block ||
       confirmingBoot || mode !== 'connected' || !config);
     editor.discard.disabled = !changed || Boolean(busy);
     editor.load.disabled = Boolean(mutation || editor.reload || mode === 'auth');
   }
+  sizeActionBar();
   if (unsaved) window.addEventListener('beforeunload', warnBeforeLeaving);
   else window.removeEventListener('beforeunload', warnBeforeLeaving);
+}
+
+function sizeActionBar() {
+  document.documentElement.style.setProperty('--action-height', (editors[pageId]?.bar.offsetHeight || 0) + 'px');
 }
 
 function warnBeforeLeaving(event) {
@@ -790,9 +979,10 @@ function warnBeforeLeaving(event) {
 
 function addEditor(id, build) {
   const parent = document.querySelector('#' + id + ' [data-editor]');
-  const editor = editors[id] = { build, readers: new Map(), block: '', notice: '' };
+  const editor = editors[id] = { build, readers: new Map(), groupErrors: new Map(), block: '', notice: '' };
   const form = element('form', '', { novalidate: '', class: 'config-editor' });
-  const actions = element('div', '', { class: 'edit-actions' });
+  const actions = editor.bar = element('div', '', { class: 'edit-actions' });
+  new ResizeObserver(sizeActionBar).observe(actions);
   editor.status = element('p', '', { role: 'status' });
   editor.content = element('fieldset', '', { class: 'edit-content', 'aria-label': 'Configuration fields' });
   editor.apply = element('button', 'Apply', { type: 'submit' });
@@ -802,7 +992,7 @@ function addEditor(id, build) {
     render();
   });
   editor.load = button('Reload configuration', () => {
-    if (dirty(editor) && !window.confirm('Reload device configuration and discard this page’s edits?')) return;
+    if (dirty(editor) && !window.confirm('Reload device configuration and discard these edits?')) return;
     editor.reload = true;
     editor.notice = '';
     urgent.add('config');
@@ -810,29 +1000,30 @@ function addEditor(id, build) {
     schedule();
   });
   actions.append(editor.apply, editor.discard, editor.load, editor.status);
-  form.append(actions, editor.content);
+  form.append(editor.content, actions);
   parent.append(form);
-  form.addEventListener('input', () => {
+  form.addEventListener('input', event => {
     editor.notice = '';
+    if (event.target.hasAttribute('aria-errormessage')) showFieldError(event.target);
     renderEditors(snapshots.config?.data);
+  });
+  form.addEventListener('focusout', event => {
+    if (event.target.matches('input, select')) {
+      showFieldError(event.target);
+      validateEditor(editor, pagePatch(editor), true);
+      renderEditors(snapshots.config?.data);
+    }
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (editor.apply.disabled) return;
-    const invalid = form.querySelector(':invalid:not(fieldset):not(form)');
-    if (invalid) {
-      for (let parent = invalid.parentElement; parent !== form; parent = parent.parentElement)
-        if (parent.tagName === 'DETAILS') parent.open = true;
-      editor.notice = invalid.validationMessage;
-      invalid.reportValidity();
+    const patch = pagePatch(editor);
+    if (!Object.keys(patch).length || validateEditor(editor, patch, true)) {
       render();
       return;
     }
-    const patch = pagePatch(editor);
-    if (!Object.keys(patch).length) return;
     const body = JSON.stringify(patch);
-    editor.notice = validationMessage(editor, patch) ||
-      (new TextEncoder().encode(body).length > 4096 ? 'Edit exceeds 4,096 bytes. Apply fewer changes at a time.' : '');
+    editor.notice = new TextEncoder().encode(body).length > 4096 ? 'PATCH exceeds 4,096 bytes.' : '';
     if (!editor.notice) mutation = { editor, tag: editor.base.tag, body };
     render();
     schedule();

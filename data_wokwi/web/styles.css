@@ -162,20 +162,69 @@ meter { width: 100%; margin-top: .65rem; }
 .edit-group .edit-group { padding: .65rem; }
 .edit-group summary { font-weight: 650; }
 .edit-grid {
-  display: grid; gap: .75rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  margin-block: .65rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  align-items: start;
+  gap: .65rem 1rem;
+  margin-block: .5rem;
 }
-.config-editor label { display: grid; gap: .2rem; color: var(--muted); min-width: 0; }
-.config-editor label input, .config-editor label select { width: 100%; min-width: 0; color: var(--text); }
-.config-editor label input[type=checkbox] { width: 1.25rem; min-height: 1.25rem; accent-color: var(--accent); }
-.config-editor label input[type=color] { width: 4rem; padding: .2rem; }
-.rgbw { min-width: 0; border: 1px solid var(--line); padding: .5rem; }
-.rgbw label + label { margin-top: .4rem; }
+.edit-field { display: grid; align-content: start; gap: .15rem; min-width: 0; color: var(--muted); }
+.edit-field > span { line-height: 1.25; }
+.edit-field > small { font-size: .78rem; line-height: 1.25; overflow-wrap: anywhere; }
+.edit-field > input, .edit-field > select { width: 100%; min-width: 0; height: 2.5rem; color: var(--text); }
+.edit-field:has([type=checkbox]) { display: flex; align-items: center; gap: .4rem; min-height: 2.5rem; }
+.edit-field > input[type=checkbox] { width: 1.1rem; height: 1.1rem; min-height: 0; margin: 0; accent-color: var(--accent); }
+.edit-field > input[type=color] { width: 3.4rem; padding: .2rem; }
+.edit-heading { display: flex; align-items: center; justify-content: space-between; gap: .25rem 1rem; }
+.edit-heading h2, .edit-heading .edit-grid { margin: 0; }
+.edit-heading .edit-grid { display: block; flex: none; }
+.edit-heading .edit-field { min-height: 2rem; }
+.rgbw {
+  min-width: 0; margin: 0; padding: .45rem .6rem .65rem;
+  border: 1px solid var(--line); border-radius: .35rem;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .45rem .6rem;
+}
+.rgbw .edit-field > span { font-size: .875rem; }
+.rgbw .edit-field:first-of-type { grid-column: 1 / -1; }
+.display-sections { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+.display-sections [aria-pressed=true] { background: var(--active); color: var(--accent); border-color: var(--accent); }
+.split-grid, .weather-grid, .edit-grid:has(> .rgbw) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.split-grid > :has(input[maxlength]),
+.weather-grid > :first-child,
+.edit-grid:has(> .rgbw) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (max-width: 36rem) {
+  .split-grid, .weather-grid, .edit-grid:has(> .rgbw) { grid-template-columns: minmax(0, 1fr); }
+}
 .edit-array { width: 100%; margin-block: .75rem; }
 table.edit-array { table-layout: fixed; border-collapse: collapse; }
-.edit-array td, .edit-array th { padding: .2rem; text-align: start; overflow-wrap: anywhere; }
+.edit-array td, .edit-array th { vertical-align: top; padding: .2rem; text-align: start; overflow-wrap: anywhere; }
 .edit-array li { margin: .55rem 0; padding: .35rem; border-bottom: 1px solid var(--line); }
-.edit-array li label { display: inline-grid; width: min(100%, 10rem); margin: 0 .5rem .3rem 0; vertical-align: bottom; }
+.edit-array li label { display: inline-grid; width: calc((100% - 1rem) / 2); margin-bottom: .35rem; vertical-align: top; }
+.edit-array li label + label { margin-inline-start: 1rem; }
+@media (max-width: 36rem) {
+  .edit-array li label { display: grid; width: 100%; }
+  .edit-array li label + label { margin-inline-start: 0; }
+}
 .edit-array li button { margin: .2rem; }
 .config-editor canvas { display: block; width: min(100%, 440px); color: var(--accent); margin-top: .65rem; }
+
+html.editing { scroll-padding-bottom: calc(var(--action-height, 0px) + 1rem); }
+.editing main { padding-bottom: calc(var(--action-height, 0px) + 2rem); }
+.edit-actions {
+  position: fixed;
+  z-index: 2;
+  inset: auto 0 0;
+  margin: 0;
+  padding: .55rem clamp(.75rem, 4vw, 3rem) calc(.55rem + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.edit-actions p { overflow-wrap: anywhere; }
+.edit-content > label, .edit-content > div > label { margin-block: .65rem; }
+.config-editor .field-error { color: var(--error); }
+.field-error:empty, .metrics small:empty { display: none; }
+.metrics small { display: block; color: var(--muted); }

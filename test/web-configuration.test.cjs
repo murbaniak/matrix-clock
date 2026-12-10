@@ -143,3 +143,144 @@ test('request scheduler serializes polling and PATCH and preserves the original 
     })()
   `), true);
 });
+
+test('decimal seconds preserve every sampled millisecond value and reject excess precision', () => {
+  const run = fixture();
+  assert.equal(run(`
+    [0, 1, 500, 4000, 45000, 900000, 4294967295].every(ms =>
+      milliseconds(String(ms / 1000)) === ms)
+  `), true);
+  assert.equal(run(`milliseconds('.5') === 500 && milliseconds('4.000') === 4000`), true);
+  assert.equal(run(`
+    ['', '.', '-1', '1e3', '4.0001'].every(value => Number.isNaN(milliseconds(value)))
+  `), true);
+  assert.equal(run(`
+    const editor = { base: { body: JSON.parse(defaults) }, readers: new Map([
+      ['display.manualViewTimeoutMs', () => milliseconds('4.000')]
+    ]) };
+    !dirty(editor)
+  `), true);
+});
+
+test('timezone presets are ordered by standard offset and preserve fractional and DST rules', () => {
+  const run = fixture();
+  assert.equal(run(`
+    const standardOffsets = timezones.map(([posix, title]) => {
+      const [, sign, hours, minutes = '0'] = /^[A-Z]+([+-]?)(\\d+)(?::(\\d+))?/.exec(posix);
+      const offset = (sign === '-' ? 1 : -1) * (Number(hours) * 60 + Number(minutes));
+      const shown = (title[0] === '-' ? -1 : 1) * (Number(title.slice(1, 3)) * 60 + Number(title.slice(4, 6)));
+      if (offset !== shown) throw Error(title);
+      return offset;
+    });
+    standardOffsets.every((offset, i) => !i || standardOffsets[i - 1] <= offset) &&
+      timezones.some(([tz]) => tz === JSON.parse(defaults).services.dateTime.timezone) &&
+      timezones.some(([tz]) => tz === 'NPT-5:45') &&
+      timezones.some(([tz]) => tz === 'AEST-10AEDT,M10.1.0,M4.1.0/3') &&
+      timezones.some(([tz]) => tz === 'AEST-10')
+  `), true);
+});
+
+test('group constraints span display sections and weather intervals', () => {
+  const run = fixture();
+  assert.equal(run(`
+    const editor = { base: { body: JSON.parse(defaults) } };
+    const found = groupValidation(editor, {
+      display: {
+        sequence: [{ id: 'time', durationMs: 0 }],
+        views: { time: { minimumDurationMs: 5, maximumDurationMs: 1 } },
+        brightness: { curve: [{ lux: 1, brightnessPercent: 1 }, { lux: 1, brightnessPercent: 2 }] }
+      },
+      services: { weather: { retryIntervalMs: 600000, updateIntervalMs: 300000 } }
+    });
+    Boolean(found.sequence && found.time && found.curve && found.weather)
+  `), true);
+});
+
+test('recurring POSIX daylight transitions match representative IANA regions in 2026', () => {
+  const run = fixture();
+  const regions = {
+    PST: 'America/Los_Angeles', MST: 'America/Denver', CST: 'America/Chicago',
+    EST: 'America/New_York', NST: 'America/St_Johns', GMT: 'Europe/London',
+    CET: 'Europe/Berlin', EET: 'Europe/Athens', ACST: 'Australia/Adelaide',
+    AEST: 'Australia/Sydney', NZST: 'Pacific/Auckland'
+  };
+  const rules = JSON.parse(run(`JSON.stringify(timezones.filter(([rule]) => rule.includes(',')))`));
+  for (const [rule] of rules) {
+    const [, abbreviation, sign, h, m = '0', start, end] =
+      /^([A-Z]+)([+-]?)(\d+)(?::(\d+))?[A-Z]+,([^,]+),([^,]+)$/.exec(rule);
+    const standard = (sign === '-' ? 1 : -1) * (Number(h) * 60 + Number(m)) || 0;
+    const zone = new Intl.DateTimeFormat('en', { timeZone: regions[abbreviation], timeZoneName: 'longOffset' });
+    const offset = date => {
+      const name = zone.formatToParts(date).find(part => part.type === 'timeZoneName').value;
+      if (name === 'GMT') return 0;
+      const [, sign, h, m] = /^GMT([+-])(\d\d):(\d\d)$/.exec(name);
+      return (sign === '+' ? 1 : -1) * (Number(h) * 60 + Number(m));
+    };
+    for (const [transition, before, after] of [[start, standard, standard + 60], [end, standard + 60, standard]]) {
+      const [, month, week, hour = '2'] = /^M(\d+)\.(\d)\.0(?:\/(\d+))?$/.exec(transition);
+      const first = new Date(Date.UTC(2026, month - 1, 1));
+      let day = 1 + (7 - first.getUTCDay()) % 7 + 7 * (week - 1);
+      if (day > new Date(Date.UTC(2026, month, 0)).getUTCDate()) day -= 7;
+      const at = Date.UTC(2026, month - 1, day, hour) - before * 60000;
+      assert.equal(offset(at - 1), before, rule);
+      assert.equal(offset(at), after, rule);
+    }
+  }
+});
+
+test('Display section buttons keep the same panels and expose the active state', () => {
+  const run = fixture();
+  assert.equal(run(`
+    element = () => ({
+      children: [], attributes: {},
+      append(...nodes) { this.children.push(...nodes); },
+      setAttribute(key, value) { this.attributes[key] = value; }
+    });
+    button = (name, click) => Object.assign(element(), { name, click });
+    const parent = element();
+    let selected;
+    const panels = sections(parent, 'Display section', [['general', 'General'], ['views', 'Views']],
+      'general', id => { selected = id; }, true);
+    panels.get('general').draft = 'invalid input';
+    const [general, views] = parent.children[0].children;
+    views.click();
+    if (selected !== 'views' || !views.attributes['aria-pressed'] || !panels.get('general').hidden) {
+      throw Error('Views were not selected');
+    }
+    general.click();
+    selected === 'general' && !panels.get('general').hidden && panels.get('general').draft === 'invalid input'
+  `), true);
+});
+
+test('Custom POSIX starts from the current preset and preserves unmatched values', () => {
+  const run = fixture();
+  assert.equal(run(`
+    const inputs = new Map();
+    element = group = () => ({ append() {} });
+    fields = () => ({ prepend() {}, classList: { add() {} } });
+    groupError = () => {};
+    control = (parent, title, value, options) => {
+      const input = { value: value || '', checked: Boolean(value), options, parentElement: {},
+        addEventListener(name, listener) { this[name] = listener; } };
+      inputs.set(title, input);
+      return input;
+    };
+    const body = JSON.parse(defaults);
+    const editor = { base: { body }, readers: new Map() };
+    clockFields(editor, element());
+    const choice = inputs.get('Timezone (standard UTC offset)');
+    const expression = inputs.get('POSIX timezone expression');
+    const read = editor.readers.get('services.dateTime.timezone');
+    choice.value = 'NPT-5:45';
+    choice.input();
+    choice.value = 'custom';
+    choice.input();
+    if (expression.disabled || expression.value !== 'NPT-5:45') throw Error('Preset was lost');
+    expression.value = 'TST-3:30';
+    if (read() !== 'TST-3:30') throw Error('Custom value was not read');
+    body.services.dateTime.timezone = read();
+    clockFields(editor, element());
+    inputs.get('Timezone (standard UTC offset)').value === 'custom' &&
+      inputs.get('POSIX timezone expression').value === 'TST-3:30' && !dirty(editor)
+  `), true);
+});

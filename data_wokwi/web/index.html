@@ -80,8 +80,6 @@
       </section>
       <section id="display" aria-labelledby="display-title" hidden>
         <h1 id="display-title" tabindex="-1">Display</h1>
-        <p class="sample">Effective runtime brightness <strong data-value="brightness"></strong>
-          <span data-value="display-time"></span></p>
         <div data-editor></div>
       </section>
       <section id="sensors" aria-labelledby="sensors-title" hidden>
@@ -89,10 +87,10 @@
         <div class="panel">
           <h2>Live readings</h2>
           <dl class="metrics">
-            <div><dt>Indoor temperature</dt><dd data-value="indoor">—</dd></div>
-            <div><dt>Outdoor temperature</dt><dd data-value="outdoor">—</dd></div>
-            <div><dt>Ambient light</dt><dd data-value="light">—</dd></div>
-            <div><dt>Presence</dt><dd data-value="presence">—</dd></div>
+            <div><dt>Indoor temperature</dt><dd><span data-value="indoor">—</span><small data-value="indoor-age"></small></dd></div>
+            <div><dt>Outdoor temperature</dt><dd><span data-value="outdoor">—</span><small data-value="outdoor-age"></small></dd></div>
+            <div><dt>Ambient light</dt><dd><span data-value="light">—</span><small data-value="light-age"></small></dd></div>
+            <div><dt>Presence</dt><dd><span data-value="presence">—</span><small data-value="presence-age"></small></dd></div>
           </dl>
           <p class="sample" data-value="sensors-time"></p>
         </div>
@@ -101,7 +99,7 @@
       <section id="clock-weather" aria-labelledby="clock-weather-title" hidden>
         <h1 id="clock-weather-title" tabindex="-1">Clock &amp; Weather</h1>
         <p class="sample">Outdoor temperature <strong data-value="outdoor"></strong>
-          <span data-value="sensors-time"></span></p>
+          <span data-value="sensors-time"></span> <small data-value="outdoor-age"></small></p>
         <p class="sample" id="resolved-location"></p>
         <div data-editor></div>
       </section>
@@ -123,6 +121,7 @@
         <div class="panel">
           <h2>Diagnostics</h2>
           <dl class="metrics">
+            <div><dt>Uptime</dt><dd data-value="uptime"></dd></div>
             <div><dt>Free heap</dt><dd data-value="free">—</dd></div>
             <div><dt>Minimum free heap</dt><dd data-value="minimum">—</dd></div>
             <div><dt>Largest free block</dt><dd data-value="largest">—</dd></div>

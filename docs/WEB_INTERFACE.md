@@ -241,7 +241,7 @@ The filesystem figure includes allocation and other files. See the
 | 34.3 | Dashboard and live polling |
 | 34.4.1 | Complete. Extended PATCH coverage accepted in Wokwi Basic. |
 | 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
-| 34.4.2.1 | Web Interface UX Refinements |
+| 34.4.2.1 | Complete. UX-01 through UX-08 and final horizontal layout accepted. |
 | 34.4.3 | Live Configuration Application |
 | 34.4.4 | Location and Regional Configuration |
 | 34.5 | System administration and device operations |
@@ -250,8 +250,7 @@ The filesystem figure includes allocation and other files. See the
 ### Step 34.4.2 field mapping and editing behavior
 
 The three editor pages share Apply, Discard and Reload configuration. Each
-retains its in-memory draft and original ETag across navigation. Numeric
-settings use the firmware units directly. Apply sends a minimal PATCH for
+retains its in-memory draft and original ETag across navigation. The REST payload uses firmware units. The browser displays time controls in seconds. Apply sends a minimal PATCH for
 the current page with the original If-Match, replacing changed arrays in
 full. A successful response establishes the new baseline. Discard restores
 the page baseline without sending a request. Reload requests current device
@@ -277,3 +276,67 @@ authoritative refresh without replaying the PATCH. The original draft stays
 available for review until the user explicitly reloads. Validation failures
 retain the draft for correction. The editor uses the shared scheduler for
 reads, PATCH, visibility and reconnect behavior.
+
+### Step 34.4.2.1 UX refinements
+
+Display has wrapping navigation buttons for General, Brightness, Sequence, Views and Overlays.
+Views and Overlays each show the selected editor. Hidden controls retain
+their draft values and validation state. All five sections share one
+Display draft and original ETag. General groups temperature unit, time
+format and date format under Regional preferences. Their PATCH paths
+remain `display.temperatureUnit`, `display.views.time.use24HourFormat`
+and `display.views.date.format`.
+
+The fixed action bar reserves space beneath the content and is available
+on editable pages. Each accepted PATCH establishes a new baseline and ETag.
+Apply remains available for a valid new edit during pending or failed
+persistence. Discard restores the confirmed baseline even when the draft
+contains invalid input. External conflicts and unknown outcomes still
+require explicit reload. Persistence and restart-required remain separate.
+
+Duration, timeout, delay and interval controls show seconds with up to
+three fractional digits. The editor converts directly to integer
+milliseconds and rejects excess precision or out-of-range values.
+Controls show numeric limits or text length limits where applicable.
+Presence inactivity is 30 through 1,800 seconds. Curve, sequence, duration
+bounds and weather interval relationships are checked locally, with
+firmware validation authoritative. Inline errors appear after focus loss
+and clear when corrected. Sample ages and uptime use seconds, minutes or
+hours.
+
+Timezone presets are ordered by standard UTC offset and store POSIX
+expressions, including fractional offsets and distinct seasonal rules for
+regions sharing a standard offset. Custom POSIX retains unmatched values.
+The list models selected recurring rules and requires maintenance when
+local laws change. The timezone selector is independent of weather
+location. [POSIX timezone notation](https://data.iana.org/time-zones/code/theory.html)
+
+
+#### UI layout and range guidance
+
+Shared form rows align controls at the top and keep a common control height
+as hints or errors grow. Sensor enable toggles sit beside their section headings, as does the Weather toggle.
+Text, numeric and selection controls fill equal columns. On wider screens,
+Presence and NTP use three columns. Date and Time uses paired timezone and
+sync controls above the full-width custom expression. Weather has a full-width
+provider and paired interval and timeout rows. The rows stack at mobile widths.
+Regional settings use three selects. Custom POSIX timezone is the
+first timezone choice and opens an editable expression below or beside the
+selector. Switching from a preset copies its draft expression. Reloading an
+unmatched expression preserves it exactly.
+
+Range hints emphasize product limits. Large storage ceilings remain enforced
+but are reported only when relevant to validation. The following narrower
+ranges are proposals for a future product decision. Current firmware and
+browser limits are unchanged.
+
+| Setting | Current firmware range | Proposed UI/product range for review |
+| --- | --- | --- |
+| Manual view timeout | 0.001 to 4,294,967.295 s | 1 to 300 s |
+| Sequence entry and view duration bounds | 0 to 4,294,967.295 s, with view maximum positive and at least the minimum | 0 to 3,600 s with the existing cross-field rules |
+| Scroll delays | 0 to 4,294,967.295 s | 0 to 60 s |
+| Brightness overlay duration | 0.001 to 4,294,967.295 s | 0.1 to 120 s |
+| Settings overlay inactivity | 0.001 to 4,294,967.295 s | 1 to 600 s |
+| NTP sync interval | 15 to 4,294,967.295 s | 15 to 86,400 s |
+| Scroll speed and gap | 1 to 65,535 px/s and 0 to 65,535 px | 1 to 200 px/s and 0 to 256 px |
+| Brightness curve illumination | Nonnegative finite float, strictly increasing | 0 to 100,000 lx, subject to sensor and installation review |

@@ -1222,10 +1222,46 @@ the existing REST acceptance results and target changes introduced by the editor
 | C. Brightness | Edit manual brightness and mode. Edit, add and remove curve points, including 0 lux and 0%. Check the log-spaced lux preview and reject duplicate lux or decreasing percentages. Apply a valid curve and observe effective brightness in automatic mode. Automatic correction is read-only. |
 | D. Sequence | Add a second entry for an existing view with a distinct duration. Reorder and remove rows. Check the configured duration sum, complete-array PATCH, AUTO eligibility feedback and restart-required status. |
 | E. Views and overlays | Edit a view-specific option and duration policy. Enter `#12345678`, change only RGB with the picker, and confirm the white byte survives. Set an overlay delay to zero and verify untouched colors are absent from the request. |
-| F. Sensors | Apply a false enable flag and presence policy settings. Keep the live status visible and confirm the runtime reports the configured sensor change. |
+| F. Sensors | Apply a false enable flag and presence policy settings. Use 30 seconds or more for presence inactivity (for example, 45 seconds). Keep the live status visible and confirm the runtime reports the configured sensor change. |
 | G. Clock and weather | Set POSIX timezone and NTP slots, change the postal code and an allowed weather interval. Check the read-only resolved data clears and later refreshes. Confirm date/time and weather service settings show restart required. |
 | H. Conflicts and recovery | With a dirty page, make an external edit and check the preserved draft and reload confirmation. To exercise 412, submit before the external revision is polled. Try an invalid value and check feedback and draft retention. Interrupt a request or connectivity and verify recovery reads, no automatic PATCH replay, and explicit reload after an unknown outcome. |
 | I. Durability | Observe pending then saved. Use the existing controlled restart procedure for restart-only edits and verify the new boot ETag, retained settings, runtime behavior and cleared restart flag. Record diagnostics for heap, largest free block, task stack headroom and LittleFS used/total. Capture serial checkpoints if a restart stalls before POST. |
 
 The focused editor host tests use only Node built-ins and run with
 `node --test test/web-configuration.test.cjs` from the checkout root.
+
+### Step 34.4.2.1 focused manual Wokwi Basic acceptance
+
+Start a fresh Basic simulator tab with disposable flash and a matching
+LittleFS image. Use browser network inspection for PATCH bodies and ETags.
+Keep the firmware's existing five-second trailing save.
+
+| Group | Targeted checks |
+| --- | --- |
+| A. Display navigation and mobile bar | At about 360, 768 and 1,280 px, switch between all five Display sections and individual view and overlay editors. Reach the last field by keyboard and scroll. Check that the bottom bar remains reachable, leaves room for the last field, and is absent from read-only pages. |
+| B. Shared draft | Edit General, a curve point, a sequence row, one view and one overlay. Navigate away and back. Confirm one minimal Display PATCH uses the original ETag and includes all changes. Repeat with Discard and check that all sections return to the confirmed values without PATCH. |
+| C. Acceptance and persistence | Apply an edit, then apply another using the returned ETag while persistence remains pending. Discard a new invalid draft while pending or after a persistence failure if one is available. Confirm persistence and restart indicators remain independent. |
+| D. Seconds, ranges and validation | Try 0.5 seconds and an allowed zero, then excess precision. Use a presence value below 30 seconds and a valid value such as 30.001 seconds. Verify focus-loss messages, correction, navigation with invalid drafts, and blocked Apply for invalid curve, sequence, duration bounds or weather intervals. |
+| E. Timezone and regional preferences | Compare fixed and DST presets sharing an offset, a fractional offset and Custom POSIX. Confirm an unmatched expression is preserved. Apply regional preferences from General and inspect the original three PATCH paths. |
+| F. Recovery | Preserve a dirty draft during an external change or restart. Verify 412 and an ambiguous request preserve the draft and require explicit reload. Check that polling, transport recovery and restart-required handling remain intact. |
+
+#### UI quality retest
+
+The user reported functional passes for Groups A-C. Group D identified a
+missing Custom POSIX editor. After the correction, Group R passed 24/24
+checks, including Custom POSIX editing and responsive regression. The user accepted the final horizontal layout
+and reported Group F passed 21/21. See the [final acceptance record](PROJECT_STATUS.md#final-manual-acceptance-and-runtime-diagnostics).
+
+- At 360, 768 and 1,280 px, inspect the five Display buttons, the three
+  regional selects, and the advanced RGBW editor. Check that selects and
+  text or numeric inputs stay the same height, including beside color
+  fieldsets and input errors.
+- On Presence, enter 15 seconds as an invalid value and confirm the inline
+  message says the minimum is 30 seconds. Verify adjacent controls stay
+  aligned and correct the value to 30 seconds or more.
+- Select a timezone preset, then Custom POSIX timezone. Verify that the
+  expression starts with the current draft preset. Enter `TST-3:30`,
+  Apply, reload and verify it remains selected and editable. Check Discard
+  against the confirmed value and retain the restart-required indication.
+- Scroll and tab to the last field with the bottom action bar visible.
+  Confirm the field and its message remain reachable, including on mobile.

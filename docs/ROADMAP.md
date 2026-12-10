@@ -120,7 +120,7 @@ Step 34 is ready to begin under the
 | 34.3 | Complete. Dashboard and live polling accepted after a targeted restart and confirmation-menu retest. Intermittent pre-POST software-restart stall remains open for Step 32. |
 | 34.4.1 | Complete. REST PATCH coverage and all five Wokwi Basic acceptance stages passed. |
 | 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
-| 34.4.2.1 | Web Interface UX Refinements |
+| 34.4.2.1 | Complete. Web interface UX refinements and final horizontal layout accepted. |
 | 34.4.3 | Live Configuration Application |
 | 34.4.4 | Location and Regional Configuration |
 | 34.5 | System administration and device operations |
@@ -141,6 +141,7 @@ Step 34 is ready to begin under the
 
 - RT-01: Apply display configuration live.
 - RT-02: Apply Date & Time and Weather configuration live.
+- RT-03: Investigate recurring Wokwi clock drift and verify periodic synchronization and drift correction. Confirm on physical hardware in Step 32.
 
 **Step 34.4.4**
 
@@ -148,7 +149,11 @@ Step 34 is ready to begin under the
 - CFG-01: Consolidate regional preferences in the configuration schema.
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
-minimum free heap observed during Step 34.4.2.
+minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
+observed during Step 34.4.2.1.
+
+RES-02 tracks the 2 B JavaScript budget headroom. Review it before
+substantial web interface expansion.
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited

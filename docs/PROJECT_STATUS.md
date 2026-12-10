@@ -2522,3 +2522,160 @@ The successful restart passed the LED initialization checkpoints. The
 intermittent [pre-POST stall](#step-32-open-software-restart-finding) remains
 open for Step 32. The [roadmap](ROADMAP.md#step-34-delivery-order) records the
 agreed UX, live application, and location and regional configuration work.
+
+### Step 34.4.2.1 - Web interface UX refinements
+
+Implemented on clean `main` baseline
+`8ea0064f7bab194d46813c0f075482b7b2895c7c`, with manual Wokwi Basic
+acceptance complete. UX-01 through UX-08 cover the five Display sections, individual
+view and overlay selectors, a fixed action/status bar, editing during
+deferred persistence, seconds and input ranges, inline validation, POSIX
+timezone presets and regional presentation preferences. Display retains
+one draft across its sections. The existing PATCH, ownership, deferred
+persistence and restart behavior remain in place. RES-01 and the Step 32
+pre-POST LED initialization finding remain open.
+
+Eight focused host checks passed with
+`node --test test/web-configuration.test.cjs`. The timezone checks cover
+standard offsets, fractional offsets and the exact 2026 DST transitions
+for the represented DST regions against host IANA data. Mocked REST
+checks in headless Edge covered Display navigation and draft retention,
+one combined PATCH, consecutive ETags during pending persistence, failed
+persistence, validation, RGBW, timezone, conflict and recovery. The fixed
+bar and final controls were checked at 360, 768 and 1,280 px without
+horizontal overflow in the checked layouts. Live firmware runtime
+acceptance remains manual.
+
+Production Basic, Wokwi Extended compile-only and Wokwi Basic built
+successfully. Commands were `pio run -e esp32dev`,
+`pio run -e esp32dev_wokwi` with
+`PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`, then
+`pio run -e esp32dev_wokwi -t buildfs` and
+`pio run -e esp32dev_wokwi` with the override cleared. Production and
+Extended used their retained separate build directories. ELF verification
+confirmed REST/web exclusion in Production and inclusion in both Wokwi
+profiles. Firmware size changes versus Step 34.4.2 were 0 B.
+
+| Profile | Static RAM | Application flash |
+| --- | ---: | ---: |
+| Production Basic | 73,404 B | 1,265,082 B |
+| Wokwi Extended | 60,064 B | 1,028,834 B |
+| Wokwi Basic | 72,580 B | 1,311,114 B |
+
+| Asset | Actual | Approved budget | Headroom |
+| --- | ---: | ---: | ---: |
+| HTML | 7,035 B | 8,192 B | 1,157 B |
+| CSS | 6,418 B | 10,240 B | 3,822 B |
+| JavaScript | 45,704 B | 47,104 B | 1,400 B |
+| Total | 59,157 B | 65,536 B | 6,379 B |
+
+The active Wokwi Basic manifest and LittleFS image were verified.
+The 131,072 B image contains 66,375 B of file payload with assets and
+schema 16 defaults matched byte for byte. Booted filesystem usage
+remains part of manual acceptance. `git diff --check` passed.
+
+See the [editor behavior](WEB_INTERFACE.md#step-34421-ux-refinements),
+[focused manual acceptance](DEVELOPMENT.md#step-34421-focused-manual-wokwi-basic-acceptance)
+and [manual Extended and Basic restoration commands](DEVELOPMENT.md#manual-extended-diagnostics).
+
+#### UI quality corrections
+
+Manual Groups A-C passed functionally as reported by the user. Group D
+identified the missing Custom POSIX editor in manual use, and visual
+review identified alignment and spacing issues. The correction was
+accepted in the targeted retest and final visual review.
+
+Display uses wrapping section buttons with a visible selected state.
+Regional preferences use consistent human-readable selects. Sensor enable
+toggles sit alongside their headings. Shared form sizing keeps field
+heights consistent beside validation and RGBW controls. The Custom POSIX
+choice is explicit and visible, initializes from the current draft preset,
+and preserves unmatched expressions on reload. The acceptance fixture
+verified applying and retaining `TST-3:30`. Validation messages distinguish
+format, minimum and maximum failures. See the unchanged firmware limits and
+[proposed product ranges](WEB_INTERFACE.md#ui-layout-and-range-guidance).
+
+Ten focused Node checks passed. Headless Edge with mocked REST exercised
+regional field mappings, Display navigation and draft retention, consecutive
+PATCHes, RGBW and custom timezone behavior. Screenshots at 360, 768 and
+1,280 px cover General, advanced view appearance, Presence with an invalid
+timeout, and Custom POSIX timezone. The final Basic LittleFS image was
+rebuilt and compared byte for byte with the web assets and unchanged
+schema 16 defaults. The firmware binary and ELF were unchanged and no
+firmware builds were repeated.
+
+| Asset | Final | Approved budget | Headroom |
+| --- | ---: | ---: | ---: |
+| HTML | 7,035 B | 8,192 B | 1,157 B |
+| CSS | 7,918 B | 10,240 B | 2,322 B |
+| JavaScript | 47,052 B | 47,104 B | 52 B |
+| Total | 62,005 B | 65,536 B | 3,531 B |
+
+See the [targeted manual retest](DEVELOPMENT.md#ui-quality-retest).
+
+#### Final horizontal layout refinement
+
+Group R passed all 24 checks as reported by the user, including Custom
+POSIX editing and responsive regression. The user accepted the final
+horizontal layout and Group F.
+
+Shared form rows now fill equal columns. Presence and NTP align in
+three columns, timezone and synchronization interval share a row,
+and the custom expression spans the following row. Weather uses a heading
+toggle, a full-width provider and paired timing rows. Display and sequence
+rows use the same spacing and responsive stacking where applicable.
+Checkboxes and color pickers retain compact dimensions.
+
+The ten existing host checks passed. Browser regression with mocked REST
+covered configuration behavior and confirmed equal column widths and
+control heights at 360, 768 and 1,280 px. Updated screenshots cover
+Presence validation, Date and Time, Weather, Display General, Brightness
+and view appearance. The Basic LittleFS image was rebuilt with
+`pio run -e esp32dev_wokwi -t buildfs` and verified against final
+assets and unchanged schema 16 defaults. Firmware binary and ELF hashes
+matched before and after packaging. No firmware builds were repeated.
+
+| Asset | Final | Approved budget | Headroom |
+| --- | ---: | ---: | ---: |
+| HTML | 7,035 B | 8,192 B | 1,157 B |
+| CSS | 8,215 B | 10,240 B | 2,025 B |
+| JavaScript | 47,102 B | 47,104 B | 2 B |
+| Total | 62,352 B | 65,536 B | 3,184 B |
+
+#### Final manual acceptance and runtime diagnostics
+
+The user reported Group A 20/20, Group B 21/21, Group C 28/28,
+Group R 24/24 and Group F 21/21. Group D's original Custom POSIX
+defect was corrected, and the affected behavior passed retest in
+Group R. The final horizontal layout was accepted.
+
+Persistence and controlled restart passed. The boot identifier changed,
+the revision reset to 1, persistence reported saved, and restart-required
+was false. The supplied pre-restart JSON transcript was corrupted.
+Independent byte-for-byte configuration equality across restart remains
+unverified from that transcript.
+
+| Final runtime metric | Value |
+| --- | ---: |
+| Free heap | 99,196 B |
+| Minimum free heap | 26,660 B |
+| Largest free block | 90,100 B |
+| LittleFS used / capacity | 102,400 / 131,072 B |
+| Display stack headroom | 1,356 B |
+| Weather stack headroom | 3,292 B |
+| HTTP stack headroom | 2,844 B |
+
+LittleFS used 78.125% of the partition, leaving 28,672 B. The earlier
+3,052 B minimum free heap remains part of RES-01 for Step 34.6
+integration and Step 32 physical hardware validation. Final JavaScript
+headroom is 2 B under RES-02. Review this budget before substantial
+web interface expansion.
+
+RT-01 and RT-02 remain open for immediate display and service
+configuration application in Step 34.4.3. RT-03 records recurring
+Wokwi clock drift, approximately 1-3 minutes slow before restart
+and several seconds slow after restart. Initial synchronization appears
+functional. Periodic synchronization and drift correction remain
+unverified. Investigate in Step 34.4.3 and confirm on physical hardware
+during Step 32. The intermittent pre-POST LED initialization stall
+and previously recorded findings remain open.

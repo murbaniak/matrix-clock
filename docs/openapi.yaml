@@ -453,7 +453,7 @@ components:
               type: "array"
               minItems: 1
               maxItems: 32
-              description: "Ordered replacement applied at restart. Repeat IDs to reuse a registered view. Every AUTO view requires a positive-duration row."
+              description: "Ordered replacement applied live. Repeat IDs to reuse a registered view. Every AUTO view requires a positive-duration row."
               items:
                 type: "object"
                 additionalProperties: false
@@ -522,7 +522,7 @@ components:
             overlays:
               type: "object"
               additionalProperties: false
-              description: "Applies after restart."
+              description: "Applies live on the display task."
               properties:
                 brightness:
                   type: "object"
@@ -598,7 +598,7 @@ components:
         enabled: {type: "boolean"}
     NormalViewPatch:
       type: "object"
-      description: "Mode applies live. Duration and appearance apply at restart. Maximum duration must be at least the minimum."
+      description: "Mode, duration and appearance apply live. Maximum duration must be at least the minimum."
       properties:
         mode: {enum: ["auto", "manual", "off"]}
         durationPolicy: {enum: ["timed", "content", "extended"]}

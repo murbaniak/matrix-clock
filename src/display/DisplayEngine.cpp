@@ -1,4 +1,5 @@
 #include "DisplayEngine.h"
+#include "../config/BrightnessOverlayConfig.h"
 #include "BrightnessAdjustment.h"
 #include "../config/ViewsConfig.h"
 #include "../app/AppEvents.h"
@@ -434,6 +435,61 @@ void DisplayEngine::setViewAvailability(const ViewModes& modes, uint8_t appended
     _displaySequence.refreshManualFallbacks();
 }
 
+uint64_t DisplayEngine::normalPresentationTime() const
+{
+    if (_mode == DisplayMode::Modal)
+        return _modalStartedMs;
+    if (_overlay.active())
+        return _overlay.startedAt();
+    return _presenceBlanked ? _presenceBlankedAt : monotonicMs();
+}
+
+void DisplayEngine::replaceSequence(const DisplaySequenceConfig& sequence, const ViewModes& modes)
+{
+    if (!isDisplayTaskContext())
+        return;
+
+    // Compare before changing eligibility so an unrelated PATCH cannot
+    // disturb the current dwell, including temporary or suspended views.
+    bool changed = _displaySequence.count() != sequence.entryCount;
+    for (size_t i = 0; !changed && i < sequence.entryCount; ++i)
+    {
+        const auto* entry = _displaySequence.getEntry(i);
+        changed = entry->view != _viewRegistry.findView(sequence.entries[i].id) ||
+                  entry->durationMs != sequence.entries[i].durationMs;
+    }
+    for (size_t i = 0; !changed && i < NormalViewCount; ++i)
+        changed = _viewRegistry.findView(NormalViewIds[i])->mode() != modes[i];
+    if (!changed)
+        return;
+
+    const auto* old = _displaySequence.getEntry(_activeSequenceIndex);
+    auto* previous = old ? old->view : nullptr;
+    setViewAvailability(modes);
+    auto& normalMode = _mode == DisplayMode::Modal ? _suspendedMode : _mode;
+    const auto selection = normalMode == DisplayMode::Manual ?
+        SequenceSelection::Manual : SequenceSelection::Automatic;
+    size_t next = 0;
+    if (_displaySequence.replace(sequence, _activeSequenceIndex, selection, next))
+    {
+        _activeSequenceIndex = next;
+        return;
+    }
+
+    if (!_displaySequence.findNextAvailableEntry(_activeSequenceIndex, selection, next))
+        _displaySequence.findNextAvailableEntry(_activeSequenceIndex, SequenceSelection::Manual, next);
+
+    if (_mode == DisplayMode::Modal && _modalExit == ModalExitBehavior::RestartSequence)
+    {
+        _activeSequenceIndex = next;
+        return;
+    }
+    const auto nowMs = normalPresentationTime();
+    if (previous)
+        previous->onExit(nowMs);
+    activateView(next, nowMs);
+}
+
 void DisplayEngine::startAvailableView(uint64_t nowMs)
 {
     size_t index = 0;
@@ -604,6 +660,12 @@ void DisplayEngine::showOverlay(const ContentRun* runs, size_t count,
     const auto nowMs = monotonicMs();
     if (_overlay.show(_graphics, runs, count, appearance, durationMs, nowMs))
         resumePresenceBlanking(nowMs);
+}
+
+void DisplayEngine::updateBrightnessOverlay(const BrightnessOverlayConfig& config)
+{
+    if (isDisplayTaskContext())
+        _overlay.updateBrightness(_graphics, config, monotonicMs());
 }
 
 void DisplayEngine::dismissOverlay()

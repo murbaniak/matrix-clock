@@ -71,6 +71,62 @@ bool DisplaySequence::findNextAvailableEntry(
     return false;
 }
 
+bool DisplaySequence::replace(const DisplaySequenceConfig& config, size_t activeIndex,
+                              SequenceSelection selection, size_t& matchedIndex)
+{
+    const auto* previous = getEntry(activeIndex);
+    const auto active = previous ? *previous : DisplaySequenceEntry{};
+    size_t occurrence = 0;
+    size_t exactOccurrence = 0;
+    for (size_t i = 0; i < activeIndex && i < _count; ++i)
+    {
+        if (_entries[i].view != active.view)
+            continue;
+        ++occurrence;
+        if (_entries[i].durationMs == active.durationMs)
+            ++exactOccurrence;
+    }
+
+    clear();
+    size_t sameView = MaxEntries;
+    size_t exact = MaxEntries;
+    size_t matchingViews = 0;
+    size_t matchingDurations = 0;
+    for (size_t i = 0; i < config.entryCount; ++i)
+    {
+        const auto& entry = config.entries[i];
+        if (!addEntry(entry.id, entry.durationMs) || _entries[_count - 1].view != active.view)
+            continue;
+        const bool samePosition = matchingViews++ == occurrence;
+        const bool sameDuration = entry.durationMs == active.durationMs &&
+                                  matchingDurations++ == exactOccurrence;
+        if (active.view->mode() == ViewMode::Off ||
+            (selection == SequenceSelection::Automatic &&
+             (active.view->mode() != ViewMode::Auto || !entry.durationMs)))
+            continue;
+        if (samePosition)
+            sameView = _count - 1;
+        if (sameDuration)
+            exact = _count - 1;
+    }
+    refreshManualFallbacks();
+    if (exact < MaxEntries || sameView < MaxEntries)
+    {
+        matchedIndex = exact < MaxEntries ? exact : sameView;
+        return true;
+    }
+    if (selection == SequenceSelection::Manual && active.view && active.view->mode() == ViewMode::Manual)
+    {
+        for (size_t i = 0; i < NormalViewCount; ++i)
+            if (_manualFallbacks[i].view == active.view)
+            {
+                matchedIndex = MaxEntries + i;
+                return true;
+            }
+    }
+    return false;
+}
+
 size_t DisplaySequence::count() const
 {
     return _count;

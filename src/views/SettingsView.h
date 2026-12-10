@@ -16,6 +16,7 @@ class SettingsView : public View, public EventListener
 {
 public:
     const char* name() const override { return "Settings"; }
+    void applyConfig(const SettingsMenuConfig& config) { _config = config; }
     void configure(const SettingsMenuConfig& config, EditableSettings values = {},
                    SettingsMailbox* mailbox = nullptr);
     void onEvent(const Event& event) override;

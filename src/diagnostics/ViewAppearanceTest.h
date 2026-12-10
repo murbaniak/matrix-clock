@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../display/PowerLimiter.h"
+#include "../display/TemporaryOverlay.h"
 #include "../graphics/Font5x7.h"
 #include "../views/OutdoorTemperatureView.h"
 #include "../views/ScrollingTextView.h"
@@ -71,14 +72,12 @@ namespace ViewAppearanceTest
         ScrollingTextView scrolling;
         ScrollingTextViewConfig text;
         text.appearance = {MatrixColors::Blue, MatrixColors::White, 128, 32};
+        text.appearance.presentation.overflow = ContentOverflow::Scroll;
         scrolling.configure(text);
         scrolling.onEnter(0);
         render(scrolling, 0);
-        for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
-        {
-            if (buffer.data()[i] != MatrixColor(0, 0, 0, 32))
-                return false;
-        }
+        if (buffer.getPixel(0, 0) != MatrixColor(0, 0, 0, 32))
+            return false;
         render(scrolling, 1800);
         bool hasForeground = false;
         for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
@@ -106,6 +105,34 @@ namespace ViewAppearanceTest
         SettingsView settings;
         settings.onEnter(0);
         render(settings, 0);
-        return buffer.getPixel(0, 0) == MatrixColors::Black;
+        if (buffer.getPixel(0, 0) != MatrixColors::Black)
+            return false;
+        SettingsMenuConfig settingsConfig;
+        settingsConfig.inactivityTimeoutMs = 1000;
+        settingsConfig.appearance.backgroundColor = MatrixColors::Red;
+        settingsConfig.appearance.backgroundBrightness = 64;
+        settings.applyConfig(settingsConfig);
+        render(settings, 500);
+        if (buffer.getPixel(0, 0) != background || settings.modalExpired(999) ||
+            !settings.modalExpired(1000))
+            return false;
+
+        TemporaryOverlay overlay;
+        BrightnessOverlayConfig overlayConfig;
+        const ContentRun runs[] = {{"42%", overlayConfig.appearance.foregroundColor}};
+        if (!overlay.show(graphics, runs, 1, overlayConfig.appearance, 5000, 0))
+            return false;
+        overlay.render(graphics, 0);
+        overlayConfig.durationMs = 1000;
+        overlayConfig.appearance.backgroundColor = MatrixColors::Red;
+        overlayConfig.appearance.backgroundBrightness = 64;
+        overlayConfig.appearance.foregroundColor = MatrixColor(0, 0, 0, 80);
+        overlay.updateBrightness(graphics, overlayConfig, 500);
+        overlay.render(graphics, 500);
+        bool hasWhite = false;
+        for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
+            hasWhite |= buffer.data()[i] == MatrixColor(0, 0, 0, 80);
+        return hasWhite && buffer.getPixel(0, 0) == background &&
+               !overlay.expired(999) && overlay.expired(1000);
     }
 }

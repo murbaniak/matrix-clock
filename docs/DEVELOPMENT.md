@@ -1265,3 +1265,30 @@ and reported Group F passed 21/21. See the [final acceptance record](PROJECT_STA
   against the confirmed value and retain the restart-required indication.
 - Scroll and tab to the last field with the bottom action bar visible.
   Confirm the field and its message remain reachable, including on mobile.
+
+### Step 34.4.3.1 focused Wokwi Basic acceptance
+
+Manual acceptance passed 130/130 checks, including the UX-21 retest.
+See the [final acceptance evidence](PROJECT_STATUS.md#final-manual-acceptance).
+
+Use a fresh Basic tab and disposable flash. Inspect PATCH response
+persistence and restart headers. Perform these checks before saving or
+restarting where practical.
+
+| Group | Targeted checks |
+| --- | --- |
+| A. General and brightness | Change unit, time/date format and manual view timeout. Verify matrix and web readings use the chosen unit. Change brightness mode, percentage and curve. Confirm display-only PATCH reports restart-required false and applies while persistence is pending. |
+| B. Sequence and views | Reorder two occurrences of the same view with distinct durations, then remove the active occurrence. Check the selected view and elapsed time where a valid match remains. Repeat with manual navigation. Edit active RGBW appearance, scroll behavior and duration policy, and an inactive view's icon or text. Check the active frame and subsequent activation. |
+| C. Overlays and menu | Edit color, scroll behavior and duration while the brightness overlay is active. Edit settings overlay appearance, editing color and timeout with the physical menu open. Confirm input, presence wake-up, priority and menu state. |
+| D. Ordering and durability | Apply consecutive Display edits and verify that the newest remains active. Change a service setting alone and with Display settings, checking restart-required true. Confirm saves, physical menu edits and display FPS. Capture display stack and heap headroom. |
+
+See [manual Extended and Basic restoration commands](#manual-extended-diagnostics).
+
+#### UX-21 targeted retest
+
+In View Appearance and Brightness Overlay Appearance, expand the card,
+scroll into it, change an appearance setting, and Apply. Verify the same
+view or overlay stays selected, the card remains expanded, and Apply and
+pending-to-saved status updates preserve scroll. Change a value and
+Discard, then verify the confirmed value and expansion state. Explicitly
+collapse the card, Apply an unrelated setting, and confirm it stays closed.

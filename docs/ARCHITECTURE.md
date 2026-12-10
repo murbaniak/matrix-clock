@@ -454,10 +454,9 @@ completion, cancellation or abandonment. The response for a password
 change contains no configuration snapshot.
 
 Manual brightness changes use the existing display settings event and
-supersede an earlier pending manual brightness save. Scrolling text and
-foreground color remain startup-applied. The configuration owner compares
-scrolling content with its startup copy for restart metadata and keeps
-separate saved values for deferred-write isolation.
+supersede an earlier pending manual brightness save. The configuration
+owner keeps saved values for deferred-write isolation. Step 34.4.3.1
+applies scrolling text and appearance on the display task.
 
 ### Step 33.4.2 configuration snapshot publication
 
@@ -495,7 +494,7 @@ The proposed Wokwi interface adds bounded LittleFS asset streaming to the
 existing authenticated HTTP task. The browser renders the application,
 owns page drafts and serializes its requests. REST mutations keep the
 existing owner and ETag boundaries. Step 34.4.1 adds explicit schema 16
-editor paths. Sequence and appearance changes take effect at startup.
+editor paths. Step 34.4.3.1 makes sequence and appearance changes live.
 The loop submits curve and location changes using the existing display
 and weather handoffs. See the [approved web interface design](WEB_INTERFACE.md).
 
@@ -505,3 +504,21 @@ task streams the selected LittleFS file through a request-local 1,024-byte
 heap buffer with chunked HTTP sends. File handles and the buffer are
 scope-bound. No application lock is held across socket writes. The
 configuration owner still writes only its own persistence paths.
+
+### Live Display and Overlay handoff
+
+The Arduino loop commits the validated candidate and publishes the existing
+SettingsUpdated event. The display task reads the newest accepted Display
+configuration under the existing snapshot lock, copies it only when the
+revision changes, and releases the lock before touching views, overlays or the
+sequence. One display-task scratch configuration keeps the copy off the
+render stack. No additional task or queue is used. The existing brightness
+mode, manual brightness and automatic policy paths remain in use.
+
+A sequence replacement resolves configured IDs through the existing
+registry. Matching prefers the same view and duration occurrence, then
+the same view occurrence. If no eligible match remains, selection proceeds
+from the old position with wraparound. Appearance and duration updates
+preserve unrelated dwell and presentation state. Settings overlay changes
+preserve the menu session. The active brightness overlay recalculates
+its duration and scroll endpoint. Color-only edits preserve scrolling.

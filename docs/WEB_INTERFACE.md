@@ -65,8 +65,8 @@ values. The firmware remains the authoritative validator.
 | Page and section | Existing data and controls | Coverage limits or advanced fields |
 | --- | --- | --- |
 | Dashboard | System GET gives device name, firmware, profile, uptime, Wi-Fi connected and IPv4. Display GET gives normal view ID or null, sequence/manual/modal mode, brightness mode, effective output level, presence restriction and overlay flag. Sensors GET gives indoor and weather Celsius, lux, moving/stationary signals, status and sample age. Navigation POST requests next view. Config headers provide persistence and restart-required state. | No device clock, RSSI, runtime SSID, live configured brightness target, actual sequence entry index or LED preview. Show the effective level from Display GET and configured manual/automatic values from config. Handle navigation conflicts without changing configuration. |
-| Display → Brightness and sequence | **Live** brightness mode, manual percentage, manual view timeout and curve. **Restart** sequence array. | Advanced brightness policy fields are read-only. |
-| Display → Views and overlays | **Live** view modes. **Restart** appearance, duration policies, date format, icons, scrolling text and overlay settings. | Place duration and content tuning in collapsed advanced sections. Keep clock-specific controls on Clock & Weather. |
+| Display → Brightness and sequence | **Live** brightness mode, manual percentage, manual view timeout, curve and sequence array. | Advanced brightness policy fields are read-only. |
+| Display → Views and overlays | **Live** view modes, appearance, duration policies, date format, icons, scrolling text and overlay settings. | Place duration and content tuning in collapsed advanced sections. Regional presentation controls are in Display General. |
 | Sensors | **Live** ambient and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. **Read** live values, validity and age via Sensors GET. | Sensor sampling, retry, staleness and failure tuning are configuration reads only. Preserve unavailable and disabled values as distinct states. |
 | Clock & Weather | **Live** temperature unit, 12/24-hour format, colon blink and country/postal inputs. **Restart** timezone, NTP servers, sync interval and weather settings. **Read** resolved name and coordinates. | One to three NTP slots are accepted and three are returned. Resolution is asynchronous. |
 | Network | **Read** connection and IPv4 from System GET and configured Wi-Fi parameters from Config GET. | Wi-Fi configuration stays read-only until Step 35. Label the SSID as configured. Passwords, provisioning and recovery stay in Step 35. |
@@ -118,7 +118,7 @@ speed (1–65,535 pixels/s), start/end delays (unsigned ms) and gap
 (0–65,535 px), plus applicable per-view text/icon/format and duration
 controls. Preserve unchanged palette names and values in the draft.
 Render browser controls and swatches without reproducing firmware fonts,
-scrolling or matrix graphics. Appearance and scrolling content take effect after restart. [RGBW codec](../src/config/ConfigurationColor.cpp) ·
+scrolling or matrix graphics. Appearance and scrolling content apply live. [RGBW codec](../src/config/ConfigurationColor.cpp) ·
 [Appearance rules](CONFIGURATION.md#view-and-overlay-appearance)
 
 ## Sequence and curve editors
@@ -140,10 +140,8 @@ eligible automatic rows. Label these as configured totals. Actual cycle
 time depends on timed/content/extended view policies, scrolling
 completion, and presence or modal pauses. The proposed time/date/time/
 indoor/outdoor/time/scrolling example has seven rows and a configured
-total of 49 seconds. The engine builds the editable
-sequence at startup, apart from the existing live AUTO append path.
-Send the complete sequence in one PATCH. The replacement takes effect at
-restart. Live mode edits must also be compatible with the running sequence.
+total of 49 seconds. Send the complete sequence in one PATCH. The display task replaces the active
+sequence and preserves a matching occurrence and its dwell where possible.
 [Sequence rules](CONFIGURATION.md#view-availability-and-display-sequence)
 · [Startup sequence](../src/main.cpp#L335) · [Selection](../src/display/DisplaySequence.cpp#L48)
 · [Duration policy](../src/config/ViewDurationConfig.h#L13)

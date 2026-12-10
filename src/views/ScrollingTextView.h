@@ -9,7 +9,7 @@ public:
     ScrollingTextView() = default;
 
     void configure(
-        const ScrollingTextViewConfig& config
+        const ScrollingTextViewConfig& config, uint64_t nowMs = 0
     );
 
     const char* name() const override;

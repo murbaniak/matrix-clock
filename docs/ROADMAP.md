@@ -121,7 +121,10 @@ Step 34 is ready to begin under the
 | 34.4.1 | Complete. REST PATCH coverage and all five Wokwi Basic acceptance stages passed. |
 | 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
 | 34.4.2.1 | Complete. Web interface UX refinements and final horizontal layout accepted. |
-| 34.4.3 | Live Configuration Application |
+| 34.4.3.1 | Live Display and Overlay configuration (RT-01). Complete. 130/130 manual checks passed. |
+| 34.4.3.2 | Live DateTime configuration and NTP synchronization diagnostics |
+| 34.4.3.3 | Live Weather and Sensor configuration |
+| 34.4.3.4 | Integration and acceptance |
 | 34.4.4 | Location and Regional Configuration |
 | 34.5 | System administration and device operations |
 | 34.6 | Integration, resource validation and closure, including RES-01 peak heap utilization |
@@ -139,9 +142,13 @@ Step 34 is ready to begin under the
 
 **Step 34.4.3**
 
-- RT-01: Apply display configuration live.
-- RT-02: Apply Date & Time and Weather configuration live.
-- RT-03: Investigate recurring Wokwi clock drift and verify periodic synchronization and drift correction. Confirm on physical hardware in Step 32.
+- RT-01: Closed in Step 34.4.3.1.
+- UX-21: Closed after targeted manual retest.
+- UX-22: Correct status timestamps that show 12-hour formatting despite local regional preferences. Use consistent browser-local formatting across pages in Step 34.4.3.2, independently of matrix time format.
+- RT-02: Apply DateTime settings in Step 34.4.3.2 and Weather and Sensor settings in Step 34.4.3.3.
+- Step 34.4.3.2 retains NTP synchronization diagnostics improvements.
+- RT-03: Investigate recurring Wokwi clock drift and verify periodic synchronization
+  and drift correction during physical hardware testing in Step 32.
 
 **Step 34.4.4**
 
@@ -150,9 +157,9 @@ Step 34 is ready to begin under the
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
-observed during Step 34.4.2.1.
+observed during Step 34.4.2.1, plus the 3,444 B minimum and reduced largest free block observed during Step 34.4.3.1.
 
-RES-02 tracks the 2 B JavaScript budget headroom. Review it before
+RES-02 tracks the 5 B JavaScript budget headroom. Review it before
 substantial web interface expansion.
 
 Keep endpoints within controlled development testing until HTTP Basic

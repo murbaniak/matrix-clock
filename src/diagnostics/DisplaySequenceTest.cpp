@@ -290,6 +290,41 @@ namespace
                sequence.totalDurationMs() == 5000 &&
                sequence.isValid();
     }
+
+    bool testLiveReplacement()
+    {
+        ViewRegistry registry;
+        TestView time, date, scrolling;
+        registry.registerView("time", time);
+        registry.registerView("date", date);
+        registry.registerView("scrolling", scrolling);
+        scrolling.setMode(ViewMode::Manual);
+        DisplaySequence sequence(registry);
+        sequence.addEntry("time", 1000);
+        sequence.addEntry("time", 2000);
+        sequence.addEntry("date", 3000);
+        sequence.refreshManualFallbacks();
+        DisplaySequenceConfig replacement{3, {{"date", 3000}, {"time", 2000}, {"time", 1000}}};
+        size_t index = 0;
+        if (!sequence.replace(replacement, 1, SequenceSelection::Automatic, index) ||
+            index != 1 || sequence.getEntry(index)->durationMs != 2000)
+            return false;
+
+        replacement.entryCount = 1;
+        if (sequence.replace(replacement, index, SequenceSelection::Automatic, index) ||
+            !sequence.findNextAvailableEntry(index, SequenceSelection::Automatic, index) ||
+            sequence.getEntry(index)->view != &date ||
+            sequence.getEntry(1) != nullptr)
+            return false;
+
+        const size_t manual = DisplaySequence::MaxEntries + normalViewIndex("scrolling");
+        replacement.entryCount = 2;
+        replacement.entries[1] = {"scrolling", 0};
+        return sequence.replace(replacement, manual, SequenceSelection::Manual, index) &&
+               index == 1 && sequence.getEntry(index)->view == &scrolling &&
+               sequence.getEntry(manual) == nullptr;
+    }
+
 }
 
 bool DisplaySequenceTest::run()
@@ -345,6 +380,7 @@ bool DisplaySequenceTest::run()
         "Clear and reuse",
         testClear());
 
+    passed &= report("Live sequence replacement", testLiveReplacement());
     return passed;
 }
 

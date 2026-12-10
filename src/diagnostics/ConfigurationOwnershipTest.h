@@ -198,11 +198,11 @@ namespace ConfigurationOwnershipTest
             snapshot->config.display.brightness.mode == BrightnessMode::Manual &&
             snapshot->config.display.brightness.manualPercent == 80 &&
             apply(R"({"display":{"views":{"scrolling":{"text":"REST API TEST","appearance":{"foregroundColor":"red"}}}}})", 1) &&
-            snapshot->restartRequired &&
+            !snapshot->restartRequired &&
             std::strcmp(snapshot->config.display.views.scrolling.text, "REST API TEST") == 0 &&
             snapshot->config.display.views.scrolling.appearance.foregroundColor == MatrixColor(255, 0, 0) &&
             apply(R"({"services":{"dateTime":{"ntpServers":["pool.ntp.org","time.google.com"]}}})", 1) &&
-            !snapshot->config.services.dateTime.ntpServers[2][0] &&
+            snapshot->restartRequired && !snapshot->config.services.dateTime.ntpServers[2][0] &&
             apply(original, 1) && apply(original, 0) && !snapshot->restartRequired;
     }
 
@@ -298,6 +298,49 @@ namespace ConfigurationOwnershipTest
                manager->persistSettings(5100, registry, {}) == Result::Success &&
                manager->copySnapshot(*snapshot) && snapshot->revision.revision == accepted.revision &&
                snapshot->persistence == ConfigurationPersistence::Saved && snapshot->restartRequired;
+    }
+
+    inline bool displayHandoff(const ViewRegistry& registry)
+    {
+        using Result = ConfigurationUpdateResult;
+        auto manager = std::unique_ptr<ConfigurationManager>(new (std::nothrow) ConfigurationManager);
+        auto snapshot = std::unique_ptr<ConfigurationSnapshot>(new (std::nothrow) ConfigurationSnapshot);
+        auto display = std::unique_ptr<DisplayConfig>(new (std::nothrow) DisplayConfig);
+        auto errors = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult);
+        if (!manager || !snapshot || !display || !errors)
+            return false;
+
+        manager->setBootId({5});
+        if (!manager->begin(ConfigurationProfile::Wokwi, registry, *errors) ||
+            !manager->copySnapshot(*snapshot))
+            return false;
+        const auto apply = [&](const char* text, uint64_t now)
+        {
+            JsonDocument patch;
+            uint8_t appended = 0;
+            return !deserializeJson(patch, text) &&
+                manager->applyMergePatch(patch, snapshot->revision, now, registry, appended) == Result::Success &&
+                manager->copySnapshot(*snapshot);
+        };
+        if (!apply(R"({"display":{"temperatureUnit":"fahrenheit","manualViewTimeoutMs":7000,"brightness":{"mode":"manual","manualPercent":65},"views":{"time":{"use24HourFormat":false,"blinkColon":false},"date":{"format":"monthDay"},"indoor":{"showIcon":false}},"overlays":{"brightness":{"durationMs":8500},"settings":{"inactivityTimeoutMs":9000}}}})", 100) ||
+            snapshot->restartRequired || snapshot->persistence == ConfigurationPersistence::Saved)
+            return false;
+        if (!apply(R"({"display":{"overlays":{"brightness":{"durationMs":10000}},"views":{"scrolling":{"text":"LIVE DISPLAY"}}}})", 200))
+            return false;
+
+        uint32_t revision = 0;
+        return manager->copyDisplayConfig(*display, revision) && revision == snapshot->revision.revision &&
+               display->manualViewTimeoutMs == 7000 && display->temperatureUnit == TemperatureUnit::Fahrenheit &&
+               display->brightness.mode == BrightnessMode::Manual && display->brightness.manualPercent == 65 &&
+               display->views.date.format == DateFormat::MonthDay && !display->views.time.use24HourFormat &&
+               !display->views.time.blinkColon && !display->views.indoor.showIcon &&
+               std::strcmp(display->views.scrolling.text, "LIVE DISPLAY") == 0 &&
+               display->overlays.settings.inactivityTimeoutMs == 9000 &&
+               display->overlays.brightness.durationMs == 10000 &&
+               !manager->copyDisplayConfig(*display, revision) && !manager->settingsSaveReady(5199) &&
+               !snapshot->restartRequired &&
+               apply(R"({"services":{"dateTime":{"timezone":"UTC0"}},"display":{"manualViewTimeoutMs":8000}})", 300) &&
+               snapshot->restartRequired;
     }
 
 }

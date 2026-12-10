@@ -284,3 +284,25 @@ test('Custom POSIX starts from the current preset and preserves unmatched values
       inputs.get('POSIX timezone expression').value === 'TST-3:30' && !dirty(editor)
   `), true);
 });
+
+test('authoritative editor repopulation preserves disclosure state and scroll', () => {
+  const run = fixture();
+  assert.equal(run(`
+    globalThis.scrollY = 410;
+    globalThis.scrollTo = (x, y) => { globalThis.scrollY = y; };
+    const content = {
+      details: [{open: true}, {open: false}, {open: true}],
+      querySelectorAll() { return this.details; },
+      replaceChildren() { this.details = []; globalThis.scrollY = 0; }
+    };
+    const editor = { content, readers: new Map([['old', true]]), groupErrors: new Map(),
+      view: 'date', overlay: 'brightness',
+      build() { content.details = [{open: false}, {open: false}, {open: false}]; }
+    };
+    const accepted = { tag: 'new' };
+    populate(editor, accepted);
+    editor.base === accepted && editor.view === 'date' && editor.overlay === 'brightness' &&
+      editor.readers.size === 0 && content.details.map(node => node.open).join() === 'true,false,true' &&
+      scrollY === 410
+  `), true);
+});

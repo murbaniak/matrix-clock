@@ -34,6 +34,8 @@ enum class DisplayMode : uint8_t
 
 enum class ModalExitBehavior : uint8_t { RestartSequence, ResumeSequence };
 
+struct BrightnessOverlayConfig;
+
 class DisplayEngine : public EventListener
 {
 public:
@@ -70,6 +72,9 @@ public:
 
     bool advanceToNextView(bool requireUnobstructed = false);
     void setViewAvailability(const ViewModes& modes, uint8_t appendedViews = 0);
+    void replaceSequence(const DisplaySequenceConfig& sequence, const ViewModes& modes);
+    uint64_t normalPresentationTime() const;
+    void updateBrightnessOverlay(const BrightnessOverlayConfig& config);
     void applyManualBrightness(uint8_t percent);
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
     void applyAutomaticCorrection(uint8_t percent);

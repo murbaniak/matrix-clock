@@ -61,6 +61,7 @@ public:
     void setBootId(const ConfigurationBootId& id) { _bootId = id; }
     ConfigurationUpdateResult applyMergePatch(JsonDocument& patch, const ConfigurationRevision& expected,
         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
+    bool copyDisplayConfig(DisplayConfig& display, uint32_t& revision) const;
     bool copySnapshot(ConfigurationSnapshot& snapshot) const;
     ConfigurationUpdateResult applyEdit(const ConfigurationEdit& edit, const ConfigurationRevision& expected,
                                         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
@@ -134,9 +135,6 @@ private:
     mutable portMUX_TYPE _snapshotLock = portMUX_INITIALIZER_UNLOCKED;
     ApplicationConfig _config{};
     DisplayConfig _savedDisplay;
-    ViewsConfig _startupViews;
-    DisplayOverlaysConfig _startupOverlays;
-    DisplaySequenceConfig _activeSequence;
     LocationConfig _savedLocation;
     bool _sequenceReplacementPending = false;
     EditableSettings _savedSettings;

@@ -36,6 +36,9 @@ public:
         const View* excluded = nullptr
     ) const;
 
+    // Configuration has already been validated against this registry.
+    bool replace(const DisplaySequenceConfig& config, size_t activeIndex,
+                 SequenceSelection selection, size_t& matchedIndex);
     size_t count() const;
 
     size_t availableCount() const;

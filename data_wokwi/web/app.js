@@ -17,10 +17,10 @@ const viewNames = new Map([
 const statusText = {
   connecting: 'Connecting',
   connected: 'Connected',
-  offline: 'Device unavailable · reconnecting',
-  retrying: 'Service temporarily unavailable · retrying',
-  throttled: 'Request rate limited · waiting',
-  auth: 'Authentication required · refresh to try again'
+  offline: 'Offline · reconnecting',
+  retrying: 'Service unavailable · retrying',
+  throttled: 'Rate limited · waiting',
+  auth: 'Authentication required · refresh to retry'
 };
 const snapshots = {};
 const due = {};
@@ -166,7 +166,7 @@ function render() {
   };
   const text = {
     'device-name': system?.deviceName || 'Matrix Clock',
-    view: display ? (display.viewId === null ? 'No normal view' : viewNames.get(display.viewId) || display.viewId) : '—',
+    view: display ? (display.viewId === null ? 'No active view' : viewNames.get(display.viewId) || display.viewId) : '—',
     mode: display ? label(display.mode) : '—',
     'brightness-mode': display ? label(display.brightnessMode) : '—',
     brightness: display ? Math.round(display.outputBrightness * 100 / 255) + '%' : '—',
@@ -445,7 +445,7 @@ function colorControl(parent, title, value) {
   const white = control(box, 'White channel', 0, range(0, 255));
   function sync() {
     const hex = colorHex(text.value);
-    text.setCustomValidity(hex ? '' : 'Use a palette name or #RRGGBBWW.');
+    text.setCustomValidity(hex ? '' : 'Use a name or #RRGGBBWW.');
     if (hex) {
       rgb.value = '#' + hex.slice(0, 6);
       white.value = parseInt(hex.slice(6), 16);
@@ -489,7 +489,7 @@ function fields(editor, parent, prefix, definitions) {
 }
 
 function appearance(editor, parent, prefix) {
-  const box = group(parent, 'Appearance and scrolling (restart required)', true);
+  const box = group(parent, 'Appearance and scrolling', true);
   fields(editor, box, prefix + '.appearance', [
     ['foregroundColor', 'Foreground color', 'color'], ['backgroundColor', 'Background color', 'color'],
     ['foregroundBrightness', 'Foreground brightness', range(0, 255)],
@@ -547,7 +547,7 @@ function groupError(editor, key, container) {
 
 function arrayEditor(editor, parent, curve) {
   const path = curve ? 'display.brightness.curve' : 'display.sequence';
-  const box = group(parent, curve ? 'Automatic brightness curve' : 'Display sequence (restart required)');
+  const box = group(parent, curve ? 'Automatic brightness curve' : 'Display sequence');
   const table = element(curve ? 'table' : 'ol', '', { class: 'edit-array' });
   const body = curve ? element('tbody') : table;
   const info = element('p', '', { role: 'status' });
@@ -574,7 +574,7 @@ function arrayEditor(editor, parent, curve) {
     renderEditors(snapshots.config?.data);
   });
   box.append(element('p', curve ? '2–16 points. Lux must increase; brightness must not decrease.'
-    : '1–32 rows. Automatic views need positive duration. Zero permits manual selection.'), table, add, info);
+    : '1–32 rows. Automatic views need positive duration. Zero allows manual selection.'), table, add, info);
   if (canvas) box.append(canvas);
   groupError(editor, curve ? 'curve' : 'sequence', box);
   editor.readers.set(path, () => rows);
@@ -584,7 +584,7 @@ function arrayEditor(editor, parent, curve) {
     } else {
       const total = rows.reduce((sum, row) => sum + row.durationMs, 0);
       info.textContent = Number.isFinite(total) ?
-        'Configured total ' + total / 1000 + ' s. Runtime timing varies.' : '';
+        'Total ' + total / 1000 + ' s configured.' : '';
     }
   };
   function draw(focusIndex) {
@@ -689,13 +689,13 @@ function displayFields(editor, parent) {
     date: [],
     indoor: [['showIcon', 'Show icon', toggle]],
     outdoor: [['showIcon', 'Show icon', toggle]],
-    scrolling: [['text', 'Scrolling text (restart required)', line(255)]]
+    scrolling: [['text', 'Scrolling text', line(255)]]
   };
   for (const [id, name] of viewNames) {
     const prefix = 'display.views.' + id;
     const view = group(views.get(id), name);
     fields(editor, view, prefix, [['mode', 'View mode', modes], ...specifics[id]]);
-    const duration = group(view, 'Duration policy (restart required)', true);
+    const duration = group(view, 'Duration policy', true);
     fields(editor, duration, prefix, [
       ['durationPolicy', 'Policy', ['timed', 'content', 'extended']],
       ['minimumDurationMs', 'Minimum duration (s)', seconds()],
@@ -707,7 +707,7 @@ function displayFields(editor, parent) {
   const overlays = sections(panels.get('overlays'), 'Overlay editor',
     [['brightness', 'Brightness'], ['settings', 'Settings']], editor.overlay, id => { editor.overlay = id; });
   for (const id of ['brightness', 'settings']) {
-    const box = group(overlays.get(id), label(id) + ' overlay (restart required)');
+    const box = group(overlays.get(id), label(id) + ' overlay');
     const prefix = 'display.overlays.' + id;
     fields(editor, box, prefix, id === 'brightness'
       ? [['durationMs', 'Duration (s)', seconds(1)]]
@@ -877,11 +877,17 @@ function validateEditor(editor, patch, reveal = false) {
 }
 
 function populate(editor, config) {
+  const { content } = editor;
+  const details = content.querySelectorAll('details'), y = scrollY;
   editor.base = config;
   editor.readers.clear();
-  editor.groupErrors?.clear();
-  editor.content.replaceChildren();
-  editor.build(editor, editor.content);
+  editor.groupErrors.clear();
+  content.replaceChildren();
+  editor.build(editor, content);
+  content.querySelectorAll('details').forEach((node, i) => {
+    node.open = details[i]?.open ?? false;
+  });
+  scrollTo(0, y);
 }
 
 function dirty(editor) {
@@ -918,7 +924,7 @@ function mutationFailed(edit, error) {
     urgent.add('config');
   } else if (error.kind !== 'http' || error.detail?.code === 'outcome_unknown' ||
       (error.status >= 500 && !['busy', 'request_canceled'].includes(error.detail?.code))) {
-    editor.block = 'Mutation outcome unknown. Reload before applying again.';
+    editor.block = 'Mutation outcome unknown. Reload to apply.';
     urgent.add('config');
   } else {
     editor.notice = (error.status === 422 ? 'Validation failed. ' : '') +
@@ -937,7 +943,7 @@ function renderEditors(config) {
   if (display) {
     const output = snapshots.display?.data.outputBrightness;
     const value = isCount(output) ? 'Effective output: ' + output + '/255' +
-      (mode === 'connected' && !confirmingBoot && !errors.display ? '' : ' (last known)') : 'Effective output unavailable';
+      (mode === 'connected' && !confirmingBoot && !errors.display ? '' : ' (last known)') : 'Output unavailable';
     if (display.textContent !== value) display.textContent = value;
   }
   let unsaved = Boolean(mutation);
@@ -953,7 +959,7 @@ function renderEditors(config) {
       config && { saved: 'Saved on device', pending: 'Accepted, awaiting persistence',
         failed: 'Device persistence failed' }[config.persistence],
       config?.restart && 'Restart required', editor.block, editor.notice,
-      invalid && 'Apply requires valid settings',
+      invalid && 'Check invalid settings',
       changed && mode !== 'connected' && 'Apply unavailable offline'
     ].filter(Boolean).join(' · ');
     if (editor.status.textContent !== words) editor.status.textContent = words;
@@ -992,7 +998,7 @@ function addEditor(id, build) {
     render();
   });
   editor.load = button('Reload configuration', () => {
-    if (dirty(editor) && !window.confirm('Reload device configuration and discard these edits?')) return;
+    if (dirty(editor) && !window.confirm('Reload and discard these edits?')) return;
     editor.reload = true;
     editor.notice = '';
     urgent.add('config');
@@ -1023,7 +1029,7 @@ function addEditor(id, build) {
       return;
     }
     const body = JSON.stringify(patch);
-    editor.notice = new TextEncoder().encode(body).length > 4096 ? 'PATCH exceeds 4,096 bytes.' : '';
+    editor.notice = new TextEncoder().encode(body).length > 4096 ? 'PATCH over 4,096 B.' : '';
     if (!editor.notice) mutation = { editor, tag: editor.base.tag, body };
     render();
     schedule();

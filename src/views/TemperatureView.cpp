@@ -13,8 +13,11 @@ TemperatureView::TemperatureView(uint32_t icon, const MatrixColor& color)
 }
 
 void TemperatureView::configure(
-    const TemperatureViewConfig& config, TemperatureUnit unit)
+    const TemperatureViewConfig& config, TemperatureUnit unit, uint64_t nowMs)
 {
+    if (!(_config.appearance.presentation == config.appearance.presentation) ||
+        _config.showIcon != config.showIcon || _unit != unit)
+        _scroller.activate(nowMs, true);
     _config = config;
     _unit = unit;
 }

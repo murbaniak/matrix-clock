@@ -512,3 +512,17 @@ LittleFS load validates a bounded, streamed file into one private
 configuration scratch. The caller receives it only after exact read
 checks and existing schema and semantic validation. Transactional
 read-back comparison continues to use exact compact serialization.
+
+### Live Display configuration
+
+Display and Overlay edits take effect on the display task after acceptance.
+The sequence, including repeated references to registered views, is
+replaced in full. A matching active entry retains its elapsed display
+time. If no matching eligible entry remains, the display selects the next
+eligible entry starting at the former index and wraps if needed. Paused
+normal presentation stays paused while an overlay or modal is active.
+The existing schema 16 paths and validation constraints apply.
+
+The brightness curve retains its existing display-owner policy update.
+DateTime and Weather services retain the existing startup application and
+restart-required classification. LittleFS persistence remains deferred.

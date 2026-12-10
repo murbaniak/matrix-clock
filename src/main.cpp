@@ -148,7 +148,30 @@ IndoorTemperatureService indoorTemperatureService(eventQueue);
 SettingsMailbox settingsMailbox;
 ConfigurationMailbox configurationMailbox;
 BrightnessChanges brightnessChanges;
-InputController inputController(displayEngine, settingsView, brightnessChanges);
+void applyDisplaySettings();
+InputController inputController(displayEngine, settingsView, brightnessChanges, applyDisplaySettings);
+
+void applyDisplaySettings()
+{
+    // Display-task storage stays off the render stack. Copy only when the
+    // owner has published a newer revision, then apply outside its lock.
+    static DisplayConfig displayConfig;
+    static uint32_t revision = 0;
+    if (!configurationManager.copyDisplayConfig(displayConfig, revision))
+        return;
+
+    const auto nowMs = displayEngine.normalPresentationTime();
+    const auto& views = displayConfig.views;
+    timeView.configure(views.time, nowMs);
+    dateView.configure(views.date, nowMs);
+    indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, nowMs);
+    outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, nowMs);
+    scrollingTextView.configure(views.scrolling, nowMs);
+    displayEngine.configureManualViewTimeout(displayConfig.manualViewTimeoutMs);
+    displayEngine.replaceSequence(displayConfig.sequence, views.modes());
+    inputController.configureBrightnessOverlay(displayConfig.overlays.brightness);
+    settingsView.applyConfig(displayConfig.overlays.settings);
+}
 
 // --------------------------------------------------
 // Hardware initialization
@@ -214,9 +237,6 @@ bool initializeEventInfrastructure()
     }
 
     if (!eventDispatcher.subscribe(AppEvents::SettingsUpdated, inputController) ||
-        !eventDispatcher.subscribe(AppEvents::SettingsUpdated, timeView) ||
-        !eventDispatcher.subscribe(AppEvents::SettingsUpdated, indoorTemperatureView) ||
-        !eventDispatcher.subscribe(AppEvents::SettingsUpdated, outdoorTemperatureView) ||
         !eventDispatcher.subscribe(AppEvents::ButtonInput, inputController))
     {
         Serial.println("[APP] InputController subscription failed");
@@ -713,17 +733,21 @@ void loop()
         displayEngine.configurePresence(presencePolicy);
     };
     reconcileSensors();
-    const auto ambientPolicy = configurationManager.ambientLightConfig();
-    const auto& brightnessPolicy = configurationManager.brightnessConfig();
-    static auto submittedBrightness = brightnessPolicy;
-    static auto submittedStaleTimeout = ambientPolicy.staleTimeoutMs;
-    if (!submittedBrightness.sameAutomaticPolicy(brightnessPolicy) ||
-        submittedStaleTimeout != ambientPolicy.staleTimeoutMs)
+    const auto reconcileBrightnessPolicy = []
     {
-        displayEngine.submitBrightnessPolicy(brightnessPolicy, ambientPolicy.staleTimeoutMs);
-        submittedBrightness = brightnessPolicy;
-        submittedStaleTimeout = ambientPolicy.staleTimeoutMs;
-    }
+        const auto ambientPolicy = configurationManager.ambientLightConfig();
+        const auto& brightnessPolicy = configurationManager.brightnessConfig();
+        static auto submittedBrightness = brightnessPolicy;
+        static auto submittedStaleTimeout = ambientPolicy.staleTimeoutMs;
+        if (!submittedBrightness.sameAutomaticPolicy(brightnessPolicy) ||
+            submittedStaleTimeout != ambientPolicy.staleTimeoutMs)
+        {
+            displayEngine.submitBrightnessPolicy(brightnessPolicy, ambientPolicy.staleTimeoutMs);
+            submittedBrightness = brightnessPolicy;
+            submittedStaleTimeout = ambientPolicy.staleTimeoutMs;
+        }
+    };
+    reconcileBrightnessPolicy();
     static uint64_t submittedLocation = configurationManager.locationResolutionRequest().generation;
     static WeatherService::Resolution pendingLocation{};
     static uint64_t nextLocationSaveMs = 0;
@@ -824,6 +848,7 @@ void loop()
         {
             auto status = ConfigurationUpdateResult::Success;
             const auto before = configurationManager.editableSettings();
+            const auto beforeRevision = configurationManager.getRevision();
             const auto beforeManual = configurationManager.brightnessConfig().manualPercent;
             uint8_t appendedViews = 0;
             const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
@@ -887,9 +912,11 @@ void loop()
                 const auto manual = configurationManager.brightnessConfig().manualPercent;
                 if (manual != beforeManual)
                     brightnessChanges.discardManual();
-                if (!(before == configurationManager.editableSettings()) || manual != beforeManual)
+                if (configurationManager.getRevision() != beforeRevision)
                 {
-                    reconcileSensors();
+                    if (!(before == configurationManager.editableSettings()))
+                        reconcileSensors();
+                    reconcileBrightnessPolicy();
                     pendingResult = {0, status, configurationManager.editableSettings(), NormalViewCount, appendedViews,
                                      manual == beforeManual ? uint8_t{0} : manual};
                     settingsResultPending = true;

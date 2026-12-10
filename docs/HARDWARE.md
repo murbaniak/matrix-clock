@@ -101,7 +101,7 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
   HTTPS retrieval and configuration persistence.
 - Investigate peak heap utilization (RES-01), including the workload that
   produced the 5,816 B minimum during Step 34.4.2 and the 3,052 B minimum
-  during Step 34.4.2.1.
+  during Step 34.4.2.1, and the 3,444 B minimum during Step 34.4.3.1.
 - Confirm periodic NTP synchronization and drift correction on physical
   hardware (RT-03). Wokwi showed recurring clock drift during Step 34.4.2.1.
 - Run long enough to assess heap stability and fragmentation. Record free

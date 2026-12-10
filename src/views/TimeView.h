@@ -10,7 +10,7 @@ class TimeView : public View, public EventListener
 public:
     TimeView() = default;
 
-    void configure(const TimeViewConfig& config);
+    void configure(const TimeViewConfig& config, uint64_t nowMs = 0);
 
     const char* name() const override;
 

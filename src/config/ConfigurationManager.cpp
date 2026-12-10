@@ -36,7 +36,7 @@ namespace
                a.maximumDurationMs == b.maximumDurationMs;
     }
 
-    bool sameStartupViews(const ViewsConfig& a, const ViewsConfig& b)
+    bool sameViewPresentation(const ViewsConfig& a, const ViewsConfig& b)
     {
         return a.time.appearance == b.time.appearance && sameDuration(a.time.duration, b.time.duration) &&
                a.date.appearance == b.date.appearance && sameDuration(a.date.duration, b.date.duration) &&
@@ -99,11 +99,10 @@ namespace
         location.resolved = false;
     }
 
-    bool hasSequenceEntry(const DisplaySequenceConfig& sequence, size_t view, bool positiveOnly = false)
+    bool hasSequenceEntry(const DisplaySequenceConfig& sequence, size_t view)
     {
         for (size_t i = 0; i < sequence.entryCount; ++i)
-            if (std::strcmp(sequence.entries[i].id, NormalViewIds[view]) == 0 &&
-                (!positiveOnly || sequence.entries[i].durationMs > 0))
+            if (std::strcmp(sequence.entries[i].id, NormalViewIds[view]) == 0)
                 return true;
         return false;
     }
@@ -286,9 +285,6 @@ bool ConfigurationManager::begin(
     _savedSettings = EditableSettings::from(_config);
     _savedServices = _startupServices = _config.services;
     _savedDisplay = _config.display;
-    _startupViews = _config.display.views;
-    _startupOverlays = _config.display.overlays;
-    _activeSequence = _config.display.sequence;
     _savedLocation = _config.device.location;
     _locationTimeoutMs = _config.services.weather.requestTimeoutMs;
     _saveFailed = !_hasPersistedConfig;
@@ -382,6 +378,19 @@ bool ConfigurationManager::getSnapshot(
     return true;
 }
 
+bool ConfigurationManager::copyDisplayConfig(DisplayConfig& display, uint32_t& revision) const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const bool changed = _initialized && !_resetLocked && _revision != revision;
+    if (changed)
+    {
+        display = _config.display;
+        revision = _revision;
+    }
+    portEXIT_CRITICAL(&_snapshotLock);
+    return changed;
+}
+
 bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
 {
     portENTER_CRITICAL(&_snapshotLock);
@@ -393,10 +402,7 @@ bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
         snapshot.persistence = _saveFailed ? ConfigurationPersistence::Failed :
             _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
         snapshot.runtime = _runtime;
-        snapshot.restartRequired = !sameServices(_config.services, _startupServices) ||
-            !sameStartupViews(_config.display.views, _startupViews) ||
-            !sameOverlays(_config.display.overlays, _startupOverlays) ||
-            !sameSequence(_config.display.sequence, _activeSequence);
+        snapshot.restartRequired = !sameServices(_config.services, _startupServices);
     }
     portEXIT_CRITICAL(&_snapshotLock);
     return ready;
@@ -475,8 +481,8 @@ ConfigurationManager::replaceConfiguration(
     const auto& display = candidate.display;
     const auto& activeDisplay = _config.display;
     const bool pending = _settingsSave.pending();
-    const bool deferViews = pending && sameStartupViews(display.views, activeDisplay.views) &&
-                            !sameStartupViews(display.views, _savedDisplay.views);
+    const bool deferViews = pending && sameViewPresentation(display.views, activeDisplay.views) &&
+                            !sameViewPresentation(display.views, _savedDisplay.views);
     const bool deferOverlays = pending && sameOverlays(display.overlays, activeDisplay.overlays) &&
                                !sameOverlays(display.overlays, _savedDisplay.overlays);
     const bool deferSequence = pending && _sequenceReplacementPending &&
@@ -610,11 +616,6 @@ ConfigurationManager::replaceConfiguration(
         locationTimeoutChanged)
         ++_locationGeneration;
     portENTER_CRITICAL(&_snapshotLock);
-    // An explicit immediate sequence replacement establishes the baseline
-    // for subsequent settings transactions. Brightness and location writes
-    // leave the running sequence intact.
-    if (!sameSequence(_config.display.sequence, candidate.display.sequence))
-        _activeSequence = candidate.display.sequence;
     _config = candidate;
     _savedSettings = persisted;
     const auto& saved = saveCandidate ? *saveCandidate : candidate;
@@ -949,9 +950,9 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     const bool curveChanged = !nextDisplay.brightness.sameAutomaticPolicy(currentDisplay.brightness);
     const bool sequenceChanged = !sameSequence(nextDisplay.sequence, currentDisplay.sequence);
     const bool locationChanged = patch && !sameLocationInputs(patchCandidate->device.location, _config.device.location);
-    const bool restartChanged = sequenceChanged || !sameStartupViews(nextDisplay.views, currentDisplay.views) ||
+    const bool displayChanged = sequenceChanged || !sameViewPresentation(nextDisplay.views, currentDisplay.views) ||
                                 !sameOverlays(nextDisplay.overlays, currentDisplay.overlays);
-    if (!liveChanged && !curveChanged && !restartChanged && !locationChanged && sameServices(services, _config.services))
+    if (!liveChanged && !curveChanged && !displayChanged && !locationChanged && sameServices(services, _config.services))
         return ConfigurationUpdateResult::Success;
 
     auto candidate = std::move(patchCandidate);
@@ -971,8 +972,6 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
         candidate->services = services;
     }
     uint8_t inserted = 0;
-    uint8_t liveAppends = 0;
-    size_t activeCount = _activeSequence.entryCount;
     auto& sequence = candidate->display.sequence;
     for (size_t view = 0; view < NormalViewCount; ++view)
     {
@@ -985,14 +984,7 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
             appendSequenceEntry(sequence, view);
             inserted |= 1U << view;
         }
-        if (!hasSequenceEntry(_activeSequence, view, true))
-        {
-            if (hasSequenceEntry(_activeSequence, view) ||
-                activeCount >= ConfigurationLimits::MaxDisplaySequenceEntries)
-                return ConfigurationUpdateResult::ValidationFailed;
-            ++activeCount;
-            liveAppends |= 1U << view;
-        }
+
     }
     if (!ConfigurationValidator::validate(*candidate, registry, *validation))
     {
@@ -1004,10 +996,7 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     portENTER_CRITICAL(&_snapshotLock);
     _config = *candidate;
     ++_revision;
-    appendedViews = liveAppends;
-    for (size_t view = 0; view < NormalViewCount; ++view)
-        if (liveAppends & (1U << view))
-            appendSequenceEntry(_activeSequence, view);
+    appendedViews = inserted;
     _pendingSequenceAppends |= inserted;
     if (sequenceChanged)
     {
@@ -1016,10 +1005,10 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     }
     if (locationChanged)
         ++_locationGeneration;
-    if (liveChanged)
+    if (liveChanged || displayChanged || curveChanged)
         _runtime = ConfigurationRuntime::PendingHandoff;
     if (_hasPersistedConfig && !_pendingSequenceAppends && values == _savedSettings &&
-        sameServices(_config.services, _savedServices) && sameStartupViews(_config.display.views, _savedDisplay.views) &&
+        sameServices(_config.services, _savedServices) && sameViewPresentation(_config.display.views, _savedDisplay.views) &&
         sameOverlays(_config.display.overlays, _savedDisplay.overlays) &&
         sameSequence(_config.display.sequence, _savedDisplay.sequence) &&
         sameLocation(_config.device.location, _savedLocation) &&

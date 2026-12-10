@@ -10,7 +10,7 @@ class DateView : public View, public EventListener
 public:
     DateView() = default;
 
-    void configure(const DateViewConfig& config);
+    void configure(const DateViewConfig& config, uint64_t nowMs = 0);
 
     const char* name() const override;
 

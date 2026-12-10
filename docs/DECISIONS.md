@@ -347,3 +347,11 @@ duration policy and overlay changes apply through startup. The brightness
 curve updates through the existing display-owner policy handoff. Location
 inputs update through the existing weather owner and invalidate the previous
 resolution generation.
+
+### Step 34.4.3.1 display application
+
+Reuse the SettingsUpdated event and the configuration owner's snapshot lock
+to deliver Display changes. The display task reads the latest revision into
+one static scratch configuration and mutates views and sequence outside the
+lock. The existing brightness policy and manual adjustment paths remain
+separate. Service restart metadata still compares against startup services.

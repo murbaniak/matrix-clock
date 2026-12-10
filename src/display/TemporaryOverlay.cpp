@@ -33,10 +33,34 @@ bool TemporaryOverlay::show(Graphics& graphics, const ContentRun* runs, size_t c
     _count = count;
     _appearance = appearance;
     _firstRenderPending = true;
-    _durationMs = durationMs;
-    _endpointMs = 0;
+    _configuredDurationMs = durationMs;
     _endpointRendered = false;
+    updateDuration(graphics);
+    return true;
+}
 
+void TemporaryOverlay::updateBrightness(Graphics& graphics, const BrightnessOverlayConfig& config, uint64_t nowMs)
+{
+    if (!_active || (_appearance == config.appearance && _configuredDurationMs == config.durationMs))
+        return;
+
+    if (!(_appearance.presentation == config.appearance.presentation))
+    {
+        _scroller.activate(nowMs);
+        _firstRenderPending = true;
+        _endpointRendered = false;
+    }
+    _appearance = config.appearance;
+    _configuredDurationMs = config.durationMs;
+    for (size_t i = 0; i < _count; ++i)
+        _runs[i].color = _appearance.effectiveForeground();
+    updateDuration(graphics);
+}
+
+void TemporaryOverlay::updateDuration(Graphics& graphics)
+{
+    _durationMs = _configuredDurationMs;
+    _endpointMs = 0;
     const int32_t overflow = graphics.measureContent(_runs, _count) - FrameBuffer::Width;
     const auto& presentation = _appearance.presentation;
     if (overflow > 0 && presentation.overflow == ContentOverflow::Scroll && presentation.scrollSpeed)
@@ -46,7 +70,6 @@ bool TemporaryOverlay::show(Graphics& graphics, const ContentRun* runs, size_t c
         _endpointMs = static_cast<uint64_t>(presentation.scrollStartDelayMs) + travelMs;
         _durationMs = std::max(_durationMs, _endpointMs + presentation.scrollEndDelayMs);
     }
-    return true;
 }
 
 uint64_t TemporaryOverlay::dismiss(uint64_t nowMs)

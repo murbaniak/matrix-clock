@@ -2676,6 +2676,136 @@ configuration application in Step 34.4.3. RT-03 records recurring
 Wokwi clock drift, approximately 1-3 minutes slow before restart
 and several seconds slow after restart. Initial synchronization appears
 functional. Periodic synchronization and drift correction remain
-unverified. Investigate in Step 34.4.3 and confirm on physical hardware
-during Step 32. The intermittent pre-POST LED initialization stall
+unverified. The in-depth investigation is deferred to Step 32 physical
+hardware testing. Step 34.4.3.2 retains NTP diagnostics improvements. The intermittent pre-POST LED initialization stall
 and previously recorded findings remain open.
+
+### Step 34.4.3.1 - Live Display and Overlay configuration
+
+Implemented on clean `main` baseline
+`d1b82b5b13ba3f32dda2568c8ae4552c1ce99d87`. Wokwi Basic manual
+acceptance is complete. Display General, brightness, sequence, all five
+views and both overlays apply during runtime. SettingsUpdated wakes the
+display owner, which reads the latest accepted configuration under the
+existing snapshot lock. The copy is 1,892 B of static scratch space.
+There is no new per-application allocation, task or queue. Existing
+brightness mode, manual brightness and automatic curve handoffs are
+retained. The curve can be submitted in the same owner turn as acceptance.
+Display-only edits leave restart-required false unless an earlier service
+edit still requires restart. Schema 16 and deferred persistence are unchanged.
+
+Host checks passed for configuration acceptance and handoff while saves
+are deferred, consecutive revisions, restart classification, sequence
+replacement and manual fallback, view rendering, active brightness overlay
+updates, settings overlay timeout and appearance, and presence/power
+presentation regressions. The Node editor checks also passed, including UX-21. Manual Basic
+acceptance confirmed runtime stability and the 30 FPS target.
+
+Production Basic and Wokwi Extended were built using their separate build
+directories. Commands were `pio run -e esp32dev`,
+`pio run -e esp32dev_wokwi` with `PLATFORMIO_BUILD_SRC_FLAGS=-D DIAGNOSTICS_LEVEL=1`,
+then `pio run -e esp32dev_wokwi -t buildfs` and
+`pio run -e esp32dev_wokwi` with the override cleared for Basic.
+Extended compiled without execution. ELF checks confirmed REST/web
+exclusion in Production and inclusion in both Wokwi profiles.
+
+| Profile | Static RAM | Flash | Delta from Step 34.4.2.1 (RAM / flash) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 73,596 B | 1,266,534 B | +192 B / +1,452 B |
+| Wokwi Extended | 60,264 B | 1,033,486 B | +200 B / +4,652 B |
+| Wokwi Basic | 72,780 B | 1,312,562 B | +200 B / +1,448 B |
+
+Final web assets after UX-21 are 7,035 B HTML, 8,215 B CSS and 47,099 B
+JavaScript, totaling 62,349 B against the 65,536 B budget. JavaScript has
+5 B headroom under RES-02.
+The active Basic LittleFS image matched the final assets and unchanged
+schema 16 defaults byte for byte. `git diff --check` passed.
+RES-01, RES-02 and the intermittent pre-POST finding remain open. RT-03
+drift investigation stays with Step 32 physical hardware testing.
+NTP diagnostics remain planned for Step 34.4.3.2.
+
+See the [focused manual acceptance](DEVELOPMENT.md#step-34431-focused-wokwi-basic-acceptance)
+and [manual Extended and Basic restoration commands](DEVELOPMENT.md#manual-extended-diagnostics).
+
+#### Group A acceptance and UX-21
+
+The user reported 30/30 functional checks passed in Group A. The View
+Appearance card collapsed on Apply because adopting the authoritative
+response rebuilt the editor fields and created fresh, closed disclosure
+elements. Discard uses the same rebuild path. The editor now restores the
+existing View and Overlay disclosure states and scroll position after
+rebuilding, while using the accepted response as the draft baseline.
+Persistence-only updates retain the form. The focused host and mocked
+browser checks cover Apply, Discard, persistence and explicit disclosure
+state. The targeted manual retest passed 10/10. UX-21 is closed.
+
+The browser-only correction was packaged into Wokwi Basic LittleFS.
+Extracted assets and unchanged schema 16 defaults matched byte for byte.
+The Wokwi Basic firmware binary and ELF hashes were unchanged. Final assets
+are 7,035 B HTML, 8,215 B CSS and 47,099 B JavaScript, totaling 62,349 B.
+JavaScript has 5 B headroom and the combined budget has 3,187 B headroom.
+
+#### Final manual acceptance
+
+| Group | User-reported result |
+| --- | ---: |
+| A | 30/30 |
+| UX-21 targeted retest | 10/10 |
+| B | 33/33 |
+| C | 30/30 |
+| D | 27/27 |
+| Total | 130/130 |
+
+D13 initially used a timezone edit. Timezone remains startup-applied.
+The corrected retest confirmed that a foreground color edit applies
+immediately while a service change keeps restart-required true. RT-01
+is closed. The user accepted runtime stability and 30 FPS.
+
+| Persistence evidence | Before restart | After restart |
+| --- | --- | --- |
+| HTTP | 200 | 200 |
+| Configuration length | 4,576 B | 4,576 B |
+| ETag | `"71e1b1aa824d8b8968171b4475f64476-38"` | `"1902d551eee07cbcf24079e775b547cb-1"` |
+| Persistence | Saved | Saved |
+| Restart-required | True | False |
+
+Schema 16 was retained. The visible JSON configurations appeared identical.
+Independent byte-for-byte equality was not established. The user accepted
+restoration of the original NTP interval.
+
+| Runtime metric | Before restart | After restart |
+| --- | ---: | ---: |
+| Free heap | 98,988 B | 99,264 B |
+| Minimum free heap | 3,444 B | 35,436 B |
+| Largest free block | 61,428 B | 51,188 B |
+| Display stack headroom | 1,352 B | 1,408 B |
+| Weather stack headroom | 3,256 B | 3,460 B |
+| HTTP stack headroom | 2,556 B | 2,840 B |
+| LittleFS used / capacity | 102,400 / 131,072 B | 102,400 / 131,072 B |
+
+RES-01 retains both the previous 3,052 B and current 3,444 B minimum
+heap readings. The largest free block fell by 10,240 B across these
+samples while free heap increased by 276 B. The samples came from
+different boots, with low-water marks reset by restart. They do not
+establish a memory leak.
+
+The existing Wokwi Basic ELF symbol records 1,892 B for the display
+scratch configuration, plus a 4 B revision and an 8 B initialization
+guard. The source diff removes `_startupViews`, `_startupOverlays` and
+`_activeSequence` from the manager. ELF DWARF gives their types as
+496 B, 76 B and 1,156 B respectively, totaling 1,728 B removed.
+These objects and the scratch bookkeeping account for a 176 B subtotal.
+The build-wide static RAM increase was 192 B for Production and 200 B
+for both Wokwi builds, leaving 16-24 B of other net build-wide changes.
+The scratch configuration explains the replacement of static storage,
+while the build sizes measure the net effect.
+
+RT-02 remains open for live DateTime and Weather/Sensor configuration.
+RT-03 retains NTP diagnostics in Step 34.4.3.2 and in-depth drift study
+in Step 32. UX-22 tracks web status timestamps that appear in 12-hour
+format despite local regional preferences. Step 34.4.3.2 should use
+consistent browser-local timestamp formatting across pages independently
+of matrix time format. Existing Step 32 findings remain open.
+
+Closure retained the host, browser, build, ELF, filesystem and
+firmware hash evidence without repeating tests or builds.

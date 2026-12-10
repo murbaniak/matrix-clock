@@ -3,8 +3,11 @@
 #include "../graphics/Graphics.h"
 
 void TimeView::configure(
-    const TimeViewConfig& config)
+    const TimeViewConfig& config, uint64_t nowMs)
 {
+    if (!(_config.appearance.presentation == config.appearance.presentation) ||
+        _config.use24HourFormat != config.use24HourFormat)
+        _scroller.activate(nowMs, true);
     _config = config;
 }
 

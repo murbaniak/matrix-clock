@@ -2,8 +2,11 @@
 #include "../graphics/Graphics.h"
 
 void DateView::configure(
-    const DateViewConfig& config)
+    const DateViewConfig& config, uint64_t nowMs)
 {
+    if (!(_config.appearance.presentation == config.appearance.presentation) ||
+        _config.format != config.format)
+        _scroller.activate(nowMs, true);
     _config = config;
 }
 

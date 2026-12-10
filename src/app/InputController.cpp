@@ -12,8 +12,9 @@
 #include "../views/SettingsView.h"
 
 InputController::InputController(DisplayEngine& displayEngine, SettingsView& settingsView,
-                                 BrightnessChanges& changes)
-    : _displayEngine(displayEngine), _settingsView(settingsView), _changes(changes)
+                                 BrightnessChanges& changes, void (*applyDisplaySettings)())
+    : _displayEngine(displayEngine), _settingsView(settingsView), _changes(changes),
+      _applyDisplaySettings(applyDisplaySettings)
 {
 }
 
@@ -24,6 +25,12 @@ void InputController::configureBrightness(const BrightnessConfig& brightness,
     _manualPercent = brightness.manualPercent;
     _automaticCorrectionPercent = brightness.automaticCorrectionPercent;
     _brightnessOverlay = overlay;
+}
+
+void InputController::configureBrightnessOverlay(const BrightnessOverlayConfig& overlay)
+{
+    _brightnessOverlay = overlay;
+    _displayEngine.updateBrightnessOverlay(overlay);
 }
 
 void InputController::onEvent(const Event& event)
@@ -41,11 +48,7 @@ void InputController::onEvent(const Event& event)
                 _brightnessMode = result.values.brightnessMode;
                 _displayEngine.applyBrightnessMode(_brightnessMode, _manualPercent);
             }
-            _displayEngine.configureManualViewTimeout(result.values.manualViewTimeoutMs);
-            auto appendedViews = result.appendedViews;
-            if (result.appendedView < NormalViewCount)
-                appendedViews |= 1U << result.appendedView;
-            _displayEngine.setViewAvailability(result.values.viewModes, appendedViews);
+            _applyDisplaySettings();
             _settingsView.receive(result, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
         }
         return;

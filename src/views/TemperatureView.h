@@ -9,7 +9,8 @@ class TemperatureView : public View, public EventListener
 {
 public:
     void configure(
-        const TemperatureViewConfig& config, TemperatureUnit unit = TemperatureUnit::Celsius
+        const TemperatureViewConfig& config, TemperatureUnit unit = TemperatureUnit::Celsius,
+        uint64_t nowMs = 0
     );
 
     void onEvent(const Event& event) override;

@@ -117,7 +117,7 @@ Step 34 is ready to begin under the
 | --- | --- |
 | 34.1 | Web interface design and architecture. Approved and complete. |
 | 34.2 | Static asset serving, authentication and responsive application shell complete. Software restart accepted on retest with a deferred early-startup finding. |
-| 34.3 | Complete. Dashboard and live polling accepted after a targeted restart and confirmation-menu retest. Intermittent pre-POST software-restart stall remains open for Step 32. |
+| 34.3 | Complete. Dashboard and live polling accepted after a targeted restart and confirmation-menu retest. Intermittent pre-POST restart stall is not recently reproducible. Physical hardware verification remains open in Step 32. |
 | 34.4.1 | Complete. REST PATCH coverage and all five Wokwi Basic acceptance stages passed. |
 | 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
 | 34.4.2.1 | Complete. Web interface UX refinements and final horizontal layout accepted. |
@@ -182,6 +182,8 @@ and runtime resource measurements. The full checklist remains open.
 - Verify LED matrix wiring, orientation, signal integrity, level shifting and
   physical RGBW colour order. Measure supply capacity, current limiting,
   voltage drop, grounds and power distribution.
+- Verify cold starts and repeated software restarts through the retained
+  startup checkpoints. [Restart finding](PROJECT_STATUS.md#step-32-open-software-restart-finding)
 - Verify all physical buttons, debounce, repeat, long presses and wake routing.
 - Verify Wi-Fi connectivity and recovery, NTP and weather operation. Verify dual
   OTA slots and update/reboot behaviour where the deployment path is available.

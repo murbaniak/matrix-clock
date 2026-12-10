@@ -2307,6 +2307,14 @@ and acceptance tests were not rerun for closure.
 
 ### Step 32 open software restart finding
 
+**Status** Not recently reproducible — pending physical hardware verification
+
+No restart hangs were observed in recent testing, including the complete
+Step 34.4.3.1 manual acceptance session on 10 December 2026. All software
+restarts performed during that day's testing completed successfully.
+The root cause remains unconfirmed. Retain the existing startup diagnostic
+checkpoints and targeted cold-start and software restart checks in Step 32.
+
 A further intermittent software restart stalled before POST after Step 34.3
 closure. The device had been running at 30 FPS with 1,312 B of display stack
 headroom and valid sensor readings. The last startup lines were:
@@ -2322,7 +2330,7 @@ localizes the failure to the LED initialization interval. The exact blocking
 operation and root cause remain unknown. Retain the existing checkpoints and
 prioritize LED initialization and repeated software restarts in Step 32
 physical hardware acceptance. The controlled REST restart during Step 34.4.1
-passed all checkpoints. The intermittent finding remains open.
+passed all checkpoints.
 
 ### Step 34.4.1 — REST PATCH coverage extension
 

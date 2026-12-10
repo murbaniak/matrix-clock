@@ -85,15 +85,18 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 
 ## Step 32 network, storage and memory acceptance
 
-- Repeat software restart with and without browser traffic. Confirm that each
-  boot proceeds from the startup banner through POST and service startup.
+- On physical hardware, verify cold startup and repeat software restarts
+  with and without browser traffic. Confirm each boot proceeds from the
+  startup banner through POST and service startup.
   Prioritize LED initialization. The recurrence after Step 34.3 closure
   reached the LED initialization begin checkpoint and stalled before its
   completion or POST. Capture serial output through the retained startup
   checkpoints on repeated software restarts. The exact blocking operation
   and root cause remain unknown. The Step 34.4.1 controlled REST restart
   and Step 34.4.2 physical menu restarts both reached POST in Wokwi. The
-  intermittent finding stays open for hardware testing.
+  finding is **Not recently reproducible — pending physical hardware
+  verification**. All software restarts during the 10 December 2026
+  acceptance session completed successfully.
   [Step 32 finding](PROJECT_STATUS.md#step-32-open-software-restart-finding)
 - Disconnect and reconnect Wi-Fi and verify the HTTP listener stops and restarts
   exactly once in a REST-capable build. Verify normal NTP and weather recovery.

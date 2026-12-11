@@ -158,7 +158,7 @@ Send the complete curve in one PATCH. It is handed to the display owner live.
 [Curve constraints and defaults](CONFIGURATION.md#global-brightness-and-feedback) ·
 [Firmware interpolation](../src/display/AutomaticBrightness.cpp#L22)
 
-Editing country or postal code clears the derived name and coordinates.
+Editing country or the city/postal search term clears the derived name and coordinates.
 The weather owner receives the new inputs through the existing resolution
 flow. Treat a subsequent resolution result as a separate revision.
 
@@ -263,7 +263,7 @@ browser displays time controls in seconds.
 | --- | --- |
 | Display | Temperature unit, manual view timeout, brightness mode and manual percentage, curve, sequence, five view modes and duration policies, time format and colon blink, date format, temperature icons, scrolling text, and all appearance fields for views and overlays. Overlay-specific controls cover brightness duration, settings inactivity and editing foreground color. |
 | Sensors | Ambient light and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. Live readings remain visible. |
-| Services | POSIX timezone, three NTP slots and sync interval, country and postal code, weather enable, provider and update/retry/request/stale intervals. Open-Meteo is the sole provider. The Dashboard shows the resolved location. |
+| Services | POSIX timezone, three NTP slots and sync interval, country and city/postal search, weather enable, provider and update/retry/request/stale intervals. Open-Meteo is the sole provider. The Dashboard shows the resolved location. |
 | Read-only and protected | Effective output is a live reading. Configured automatic correction is read-only. Remaining brightness and sensor acquisition tuning are omitted. Wi-Fi remains read-only. Schema metadata, derived fields, device name and credentials are outside PATCH. |
 
 The [REST property mapping](REST_API.md#configuration-patch-properties)
@@ -287,8 +287,8 @@ Views and Overlays each show the selected editor. Hidden controls retain
 their draft values and validation state. All five sections share one
 Display draft and original ETag. General groups temperature unit, time
 format and date format under Regional preferences. Their PATCH paths
-remain `display.temperatureUnit`, `display.views.time.use24HourFormat`
-and `display.views.date.format`.
+remain `display.temperatureUnit`, `display.use24HourFormat`
+and `display.dateFormat`.
 
 The fixed action bar reserves space beneath the content and is available
 on editable pages. Each accepted PATCH establishes a new baseline and ETag.
@@ -363,3 +363,11 @@ operating system regional settings. UX-22 is closed as expected browser behaviou
 `navigator.language` and
 `new Intl.DateTimeFormat(undefined, {timeStyle: 'medium'}).resolvedOptions()`
 with the expected preferences. Matrix timezone and clock format are independent.
+
+### Schema 17 location and regional preferences
+
+Services includes a City or postal code field and keeps the country field.
+Dashboard displays accepted resolved location and its existing serialized
+polling follows asynchronous changes. Display groups temperature unit,
+time format and date format under Regional preferences. The shared Apply,
+page-scoped Discard and Reload, and browser-local status timestamps are unchanged.

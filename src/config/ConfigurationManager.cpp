@@ -45,7 +45,6 @@ namespace
     {
         return a.time.appearance == b.time.appearance && sameDuration(a.time.duration, b.time.duration) &&
                a.date.appearance == b.date.appearance && sameDuration(a.date.duration, b.date.duration) &&
-               a.date.format == b.date.format &&
                a.indoor.appearance == b.indoor.appearance && sameDuration(a.indoor.duration, b.indoor.duration) &&
                a.indoor.showIcon == b.indoor.showIcon &&
                a.outdoor.appearance == b.outdoor.appearance && sameDuration(a.outdoor.duration, b.outdoor.duration) &&
@@ -57,11 +56,9 @@ namespace
     void restoreStartupViews(ViewsConfig& target, const ViewsConfig& saved)
     {
         const auto modes = target.modes();
-        const bool format = target.time.use24HourFormat;
         const bool blink = target.time.blinkColon;
         target = saved;
         target.setModes(modes);
-        target.time.use24HourFormat = format;
         target.time.blinkColon = blink;
     }
 
@@ -88,7 +85,7 @@ namespace
     bool sameLocationInputs(const LocationConfig& a, const LocationConfig& b)
     {
         return std::strcmp(a.countryCode, b.countryCode) == 0 &&
-               std::strcmp(a.postalCode, b.postalCode) == 0;
+               std::strcmp(a.searchTerm, b.searchTerm) == 0;
     }
 
     bool sameLocation(const LocationConfig& a, const LocationConfig& b)
@@ -524,6 +521,8 @@ ConfigurationManager::replaceConfiguration(
             persisted.blinkColon = _savedSettings.blinkColon;
         if (persisted.use24HourFormat == active.use24HourFormat)
             persisted.use24HourFormat = _savedSettings.use24HourFormat;
+        if (persisted.dateFormat == active.dateFormat)
+            persisted.dateFormat = _savedSettings.dateFormat;
         if (persisted.presenceEnabled == active.presenceEnabled)
             persisted.presenceEnabled = _savedSettings.presenceEnabled;
         if (persisted.presenceInactivityTimeoutMs == active.presenceInactivityTimeoutMs)
@@ -689,7 +688,7 @@ ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
     const auto& current = _config.device.location;
     if (current.resolved || !location.resolved ||
         std::strncmp(current.countryCode, location.countryCode, sizeof(current.countryCode)) ||
-        std::strncmp(current.postalCode, location.postalCode, sizeof(current.postalCode)))
+        std::strncmp(current.searchTerm, location.searchTerm, sizeof(current.searchTerm)))
         return ConfigurationUpdateResult::RevisionConflict;
     if (!_configurationStorage || (_settingsSave.pending() && !sameLocationInputs(current, _savedLocation)))
         return ConfigurationUpdateResult::PersistenceFailed;
@@ -770,8 +769,8 @@ namespace
     constexpr const char* WritablePaths[] = {
         "display.brightness.mode", "display.brightness.manualPercent", "display.brightness.curve",
         "display.manualViewTimeoutMs", "display.temperatureUnit", "display.sequence",
-        VIEW_PATHS("display.views.time"), "display.views.time.use24HourFormat", "display.views.time.blinkColon",
-        VIEW_PATHS("display.views.date"), "display.views.date.format",
+        VIEW_PATHS("display.views.time"), "display.use24HourFormat", "display.views.time.blinkColon",
+        VIEW_PATHS("display.views.date"), "display.dateFormat",
         VIEW_PATHS("display.views.indoor"), "display.views.indoor.showIcon",
         VIEW_PATHS("display.views.outdoor"), "display.views.outdoor.showIcon",
         VIEW_PATHS("display.views.scrolling"), "display.views.scrolling.text",
@@ -784,7 +783,7 @@ namespace
         "services.dateTime.timezone", "services.dateTime.ntpServers", "services.dateTime.syncIntervalMs",
         "services.weather.enabled", "services.weather.provider", "services.weather.updateIntervalMs",
         "services.weather.retryIntervalMs", "services.weather.requestTimeoutMs", "services.weather.staleTimeoutMs",
-        "device.location.countryCode", "device.location.postalCode"
+        "device.location.countryCode", "device.location.searchTerm"
     };
 #undef VIEW_PATHS
 #undef APPEARANCE_PATHS
@@ -927,7 +926,7 @@ ConfigurationUpdateResult ConfigurationManager::applyMergePatch(
             return candidateDocument.overflowed() ? Result::ResourceUnavailable : Result::ValidationFailed;
         auto location = candidateDocument["device"]["location"].as<JsonObject>();
         if (location["countryCode"] != _config.device.location.countryCode ||
-            location["postalCode"] != _config.device.location.postalCode)
+            location["searchTerm"] != _config.device.location.searchTerm)
         {
             location["name"] = "";
             location["latitude"] = nullptr;

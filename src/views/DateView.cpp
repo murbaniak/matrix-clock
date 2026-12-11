@@ -2,12 +2,13 @@
 #include "../graphics/Graphics.h"
 
 void DateView::configure(
-    const DateViewConfig& config, uint64_t nowMs)
+    const DateViewConfig& config, DateFormat format, uint64_t nowMs)
 {
     if (!(_config.appearance.presentation == config.appearance.presentation) ||
-        _config.format != config.format)
+        _format != format)
         _scroller.activate(nowMs, true);
     _config = config;
+    _format = format;
 }
 
 const char* DateView::name() const
@@ -44,7 +45,7 @@ void DateView::render(
     uint8_t first;
     uint8_t second;
 
-    if (_config.format == DateFormat::MonthDay)
+    if (_format == DateFormat::MonthDay)
     {
         first = _dateTime.month;
         second = _dateTime.day;

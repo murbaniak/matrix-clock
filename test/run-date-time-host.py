@@ -108,7 +108,7 @@ def main():
             shim = work / name
             shim.parent.mkdir(parents=True, exist_ok=True)
             shim.write_text(source, encoding="ascii")
-        for fixture in ("date-time-service-host", "weather-service-host"):
+        for fixture in ("date-time-service-host", "weather-service-host", "location-resolver-host"):
             exe = work / (fixture + ".exe")
             subprocess.run([
                 "cl", "/nologo", "/std:c++17", "/EHsc", "/DDIAGNOSTICS_LEVEL=1",

@@ -3273,3 +3273,119 @@ LittleFS evidence was reused. No tests or builds were repeated at closure.
 
 These checks remain open. No material integration gap requires an additional
 checkpoint before Step 34.4.4.
+
+### Step 34.4.4 implementation and verification
+
+Implemented from clean main at 0c974f86d350635ce201f6f5fe12822ae13ae976.
+Schema 17 stores city or postal code in `device.location.searchTerm`
+and regional formats in `display.use24HourFormat` and `display.dateFormat`.
+The legacy decoder copies the postal string exactly and retains accepted
+coordinates while migrating the view fields. Normal validated storage
+persists the migrated document. Both shipped defaults retain their prior
+setting values. REST accepts the schema 17 paths and rejects obsolete paths
+and writes to derived location data.
+
+Search terms are limited to 63 UTF-8 bytes. Open-Meteo receives percent-encoded
+search input and the configured country. Selection uses the first valid
+country-matching result in provider order. Existing Weather and configuration
+handoffs handle invalidation, stale results and persistence. Physical Time
+Format still uses the existing settings binding. The browser's timestamp
+formatting remains independent.
+
+The focused host checks passed exact canonical schema 16 migration with
+non-default settings and leading zeroes, configuration owner and atomic
+PATCH checks, geocoding fixtures, DateTime and Weather regressions. All 11
+web host tests and the focused browser tests passed. Older migration and
+storage diagnostics compiled in Extended and were not executed there.
+The REST/web and Extended profile ELF gates passed. The final Wokwi Basic
+LittleFS image was unpacked and all files matched the source schema 17
+defaults and web assets byte-for-byte.
+
+| Profile | Static RAM | Flash |
+| --- | ---: | ---: |
+| Production Basic | 73,108 B (+248 B) | 1,256,186 B (+2,360 B) |
+| Wokwi Basic with REST | 72,284 B (+248 B) | 1,302,686 B (+2,464 B) |
+| Wokwi Extended, compile-only | 60,168 B (+200 B) | 1,044,850 B (+6,208 B) |
+
+Deltas are relative to the accepted Step 34.4.3.3 builds. Final assets are
+10,162 B HTML, 8,734 B CSS and 48,660 B JavaScript, totaling 67,556 B.
+The 73,728 B combined budget leaves 6,172 B. LittleFS remains 131,072 B.
+Mounted use and real provider coverage await targeted manual acceptance.
+
+LOC-01 and CFG-01 remain open until the [targeted manual acceptance](DEVELOPMENT.md#step-3444-targeted-manual-acceptance)
+passes. Step 32 physical and Step 34.6 integration and resource checks
+remain open.
+
+### Step 34.4.4 final acceptance
+
+Final review on main from baseline 0c974f86d350635ce201f6f5fe12822ae13ae976.
+All Wokwi Basic manual acceptance groups were reported passed.
+
+| Group | Passed |
+| --- | ---: |
+| A. Schema migration | 18/18 |
+| B. Location search | 20/20 |
+| C. Regional preferences | 22/22 |
+| D. Persistence and final integration | 27/27 |
+| **Total** | **87/87** |
+
+Group A used a prepared, strictly validated schema 16 fixture derived from
+the baseline commit. It was not an export written by running schema 16
+firmware. The isolated LittleFS matched staging byte-for-byte and booted
+the existing schema 17 Basic firmware. Compare-Migration.ps1 reported
+HTTP 200 and exact structural equality with expected schema 17 JSON.
+The three mappings and legacy key removal were verified, with unrelated
+settings and resolved Adliswil coordinates retained. No geocoding caused
+solely by migration was reported.
+
+Group B resolved CH/8134, CH/Adliswil, DE/Berlin, PL/Gdynia and GB/London.
+DE/10115 remained unresolved, an accepted provider limitation. Invalid
+input handling, invalidation, recovery, fresh Weather, asynchronous
+Dashboard refresh and live persistence passed. UX-24 regression was
+accepted. The final location was CH/Adliswil, resolved Adliswil at
+47.30997, 8.52462.
+
+Group C accepted the regional preferences group, removal of view-specific
+format controls, live matrix formatting, physical Settings menu consistency,
+browser-local timestamp independence and combined Display/Services Apply.
+Revision 10 to 14 is consistent with four effective changes. The final
+settings were 12-hour time, dayMonth, Fahrenheit and a 600,000 ms Weather
+update interval.
+
+| Captured state | ETag | Length | Persistence | Restart required |
+| --- | --- | ---: | --- | --- |
+| Group A migrated | `e3bf215a9d84462dd6de2abe045f67cf-1` | 4,572 B | Saved | false |
+| Group B final | `525572239eeadeeaabf5af053f94a055-10` | 4,575 B | Saved | false |
+| Group C final and Group D pre-restart | `525572239eeadeeaabf5af053f94a055-14` | 4,579 B | Saved | false |
+| Group D post-restart, before restoration | `0be56ed2377760c166b5f638f18c275b-1` | 4,579 B | Saved | false |
+
+Group D software restart through the physical Settings menu succeeded.
+PowerShell exact case-sensitive JSON comparison returned True. Sensors were
+valid, NTP synchronized and Weather operational after restart. The user
+reported restoration and final operational checks passed. Supplied REST
+evidence ends at the post-restart state before restoration.
+
+| Resource (B) | A | B | C | D post-restart |
+| --- | ---: | ---: | ---: | ---: |
+| Free heap | 99,596 | 99,192 | 99,184 | 99,560 |
+| Minimum free heap | 32,404 | 1,280 | 1,280 | 32,404 |
+| Largest free block | 90,100 | 57,332 | 57,332 | 90,100 |
+| LittleFS used | 106,496 | 106,496 | 106,496 | 106,496 |
+| Display stack headroom | 1,336 | 1,396 | 1,396 | 1,220 |
+| Weather stack headroom | 3,416 | 3,288 | 3,288 | 3,412 |
+| HTTP stack headroom | 2,628 | 2,556 | 2,556 | 2,936 |
+
+Groups B and C share a boot. Groups A and D are separate boot sessions,
+so their low-water marks measure different sessions. The 1,280 B minimum
+and largest-block observations remain under RES-01 for Step 34.6.
+RES-02 capacity monitoring also remains open. Mounted LittleFS had
+24,576 B available of 131,072 B. Final web assets total 67,556 B, leaving
+6,172 B under the 73,728 B budget.
+
+LOC-01 and CFG-01 are closed within the verified Wokwi Basic scope. Existing
+automated, build, ELF, browser and packaging evidence was retained. The
+normal schema 17 Basic artifacts match their preserved copies, and the
+normal image differs from the isolated migration image. The retained
+normal unpacking matches current assets and schema 17 defaults. No builds,
+tests or packaging were repeated for closure. Physical runtime verification
+including RT-03 and Step 32 restart checks remains open. Step 34.5 is next.

@@ -10,7 +10,7 @@ class TimeView : public View, public EventListener
 public:
     TimeView() = default;
 
-    void configure(const TimeViewConfig& config, uint64_t nowMs = 0);
+    void configure(const TimeViewConfig& config, bool use24HourFormat = true, uint64_t nowMs = 0);
 
     const char* name() const override;
 
@@ -27,6 +27,7 @@ protected:
 
 private:
     TimeViewConfig _config{};
+    bool _use24HourFormat = true;
 
     AppEvents::DateTimePayload _dateTime{};
 };

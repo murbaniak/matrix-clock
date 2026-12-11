@@ -9,7 +9,6 @@ struct TimeViewConfig
 {
     ViewAppearanceConfig appearance;
 
-    bool use24HourFormat = true;
 
     bool blinkColon = true;
     ViewMode mode = ViewMode::Auto;

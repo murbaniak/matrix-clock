@@ -115,6 +115,11 @@ async function check(browser, locale, hour) {
     await services.getByLabel('Timezone (standard UTC offset)').waitFor();
     await services.getByLabel('Country code', { exact: false }).waitFor();
     assert.equal(await services.getByText('Weather', { exact: true }).count(), 1);
+    const term = services.getByLabel('City or postal code', { exact: true });
+    await term.waitFor();
+    assert.equal(await term.getAttribute('maxlength'), '63');
+    assert.equal(await services.getByText('City names are recommended. Postal code availability varies by country.', { exact: true }).count(), 1);
+    assert.ok(await term.evaluate(input => input.getBoundingClientRect().right <= innerWidth));
     assert.doesNotMatch(await services.textContent(), /Resolved location|Location unresolved|Zurich/);
     await page.evaluate(() => { location.hash = '#clock-weather'; });
     await services.getByRole('heading', { name: 'Services', exact: true }).waitFor();
@@ -134,15 +139,15 @@ async function check(browser, locale, hour) {
     if (locale === 'en-US') {
       // Keep a Services draft while the device accepts new locations.
       await servicesLink.click();
-      const postal = services.getByLabel('Postal code', { exact: true });
+      const postal = services.getByLabel('City or postal code', { exact: true });
       await postal.fill('4000');
       await page.locator('nav a[href="#dashboard"]').click();
       await dashboard.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
       await expect('weather-location', 'Zurich');
       let revision = 1;
-      const acceptedLocation = (postalCode, name) => {
+      const acceptedLocation = (searchTerm, name) => {
         Object.assign(config.device.location, {
-          postalCode, name, latitude: name ? 46.95 : null, longitude: name ? 7.45 : null
+          searchTerm, name, latitude: name ? 46.95 : null, longitude: name ? 7.45 : null
         });
         headers.ETag = '"' + 'a'.repeat(32) + '-' + ++revision + '"';
       };

@@ -580,3 +580,10 @@ measurements and begin fresh sampling when enabled. The display task retains
 the existing automatic brightness fallback and PresenceController. Timeout,
 inactive mode and dim level changes are applied against current inactivity
 history. Disabling presence uses the existing active fail-open path.
+
+Schema 17 stores location search input in `device.location.searchTerm`.
+The existing Weather task sends it to Open-Meteo and applies the existing
+configuration epoch and location generation rules. The display task reads
+the top-level time format, date format and temperature unit from the same
+accepted Display snapshot used for view settings. The physical Time Format
+menu uses the relocated boolean through the existing editable settings.

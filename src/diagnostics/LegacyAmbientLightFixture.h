@@ -2,6 +2,18 @@
 
 #include <ArduinoJson.h>
 
+inline void useLegacyRegionalFields(JsonDocument& doc)
+{
+    auto location = doc["device"]["location"];
+    location["postalCode"] = location["searchTerm"].as<JsonVariantConst>();
+    location.remove("searchTerm");
+    auto display = doc["display"];
+    display["views"]["time"]["use24HourFormat"] = display["use24HourFormat"].as<bool>();
+    display["views"]["date"]["format"] = display["dateFormat"].as<JsonVariantConst>();
+    display.remove("use24HourFormat");
+    display.remove("dateFormat");
+}
+
 inline void useLegacyBrightness(JsonDocument& doc)
 {
     auto brightness = doc["display"]["brightness"].as<JsonObject>();

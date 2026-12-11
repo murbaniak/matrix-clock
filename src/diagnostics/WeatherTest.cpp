@@ -57,22 +57,22 @@ namespace
             bool resolved;
         };
         constexpr Case cases[] = {
-            {R"({"countryCode":"CH","postalCode":"001 A-2.3","name":"","latitude":null,"longitude":null})", true, false},
-            {R"({"countryCode":"","postalCode":"","name":"","latitude":0,"longitude":0})", true, true},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"Z\u00fcrich","latitude":-90,"longitude":180})", true, true},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":null,"longitude":8})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":47,"longitude":null})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","longitude":null})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":null})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":"","longitude":""})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":true,"longitude":0})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":[],"longitude":{}})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":91,"longitude":0})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":1e999,"longitude":0})", false, false},
-            {R"({"countryCode":"","postalCode":"8001","name":"","latitude":null,"longitude":null})", false, false},
-            {R"({"countryCode":"CH","postalCode":"","name":"","latitude":null,"longitude":null})", false, false},
-            {R"({"countryCode":"ZZ","postalCode":"8001","name":"","latitude":null,"longitude":null})", false, false},
-            {R"({"countryCode":"CH","postalCode":"8001","name":"","latitude":null,"longitude":null,"resolved":false})", false, false}
+            {R"({"countryCode":"CH","searchTerm":"001 A-2.3","name":"","latitude":null,"longitude":null})", true, false},
+            {R"({"countryCode":"","searchTerm":"","name":"","latitude":0,"longitude":0})", true, true},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"Z\u00fcrich","latitude":-90,"longitude":180})", true, true},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":null,"longitude":8})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":47,"longitude":null})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","longitude":null})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":null})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":"","longitude":""})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":true,"longitude":0})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":[],"longitude":{}})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":91,"longitude":0})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":1e999,"longitude":0})", false, false},
+            {R"({"countryCode":"","searchTerm":"8001","name":"","latitude":null,"longitude":null})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"","name":"","latitude":null,"longitude":null})", false, false},
+            {R"({"countryCode":"ZZ","searchTerm":"8001","name":"","latitude":null,"longitude":null})", false, false},
+            {R"({"countryCode":"CH","searchTerm":"8001","name":"","latitude":null,"longitude":null,"resolved":false})", false, false}
         };
 
         for (const auto& item : cases)
@@ -106,6 +106,7 @@ namespace
         check(!ConfigurationValidator::validate(config, validation), "Invalid stale timeout", passed);
 
         original["schemaVersion"] = 1;
+        useLegacyRegionalFields(original);
         useLegacyAmbientLight(original);
         for (auto entry : original["display"]["sequence"].as<JsonArray>())
             entry["enabled"] = true;
@@ -135,7 +136,7 @@ namespace
         check(ConfigurationSerializer::deserialize(reinterpret_cast<const uint8_t*>(legacy.c_str()),
                   legacy.length(), config, validation, &migrated) && migrated &&
               config.schemaVersion == ConfigurationLimits::SchemaVersion && !config.device.location.resolved &&
-              strcmp(config.device.location.postalCode, "8001") == 0 &&
+              strcmp(config.device.location.searchTerm, "8001") == 0 &&
               strcmp(config.device.name, "Legacy Clock") == 0,
               "Strict v1 migration preserves existing settings and adds defaults", passed);
     }
@@ -150,8 +151,9 @@ namespace
               FetchStatus::Success && result.resolved, "Resolve exact postcode", passed);
         auto results = doc["results"].as<JsonArray>();
         results.add(results[0]);
+        results[1]["name"] = "Second choice";
         check(LocationResolver::select(doc.as<JsonVariantConst>(), query, result) ==
-              FetchStatus::Ambiguous, "Reject ambiguous postcode", passed);
+              FetchStatus::Success && std::strcmp(result.name, "Zurich") == 0, "Take first valid result", passed);
         results.remove(1);
         results[0]["country_code"] = "DE";
         check(LocationResolver::select(doc.as<JsonVariantConst>(), query, result) ==
@@ -159,7 +161,7 @@ namespace
         results[0]["country_code"] = "CH";
         results[0]["postcodes"][0] = "8002";
         check(LocationResolver::select(doc.as<JsonVariantConst>(), query, result) ==
-              FetchStatus::NoMatch, "Reject postcode mismatch", passed);
+              FetchStatus::Success, "Accept provider match without exact postcode tag", passed);
         results[0]["postcodes"][0] = "8001";
         results[0]["latitude"] = true;
         check(LocationResolver::select(doc.as<JsonVariantConst>(), query, result) ==

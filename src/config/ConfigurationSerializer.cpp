@@ -89,7 +89,7 @@ namespace
         object["name"] = config.name;
         auto location = object["location"].to<JsonObject>();
         location["countryCode"] = config.location.countryCode;
-        location["postalCode"] = config.location.postalCode;
+        location["searchTerm"] = config.location.searchTerm;
         location["name"] = config.location.name;
         if (config.location.resolved)
         {
@@ -329,9 +329,6 @@ namespace
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
 
-        object["use24HourFormat"] =
-            config.use24HourFormat;
-
         object["blinkColon"] =
             config.blinkColon;
     }
@@ -344,8 +341,6 @@ namespace
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
 
-        object["format"] =
-            serializeDateFormat(config.format);
     }
 
     void serializeTemperatureView(
@@ -411,6 +406,8 @@ namespace
     {
         object["manualViewTimeoutMs"] = config.manualViewTimeoutMs;
         object["temperatureUnit"] = serializeTemperatureUnit(config.temperatureUnit);
+        object["use24HourFormat"] = config.use24HourFormat;
+        object["dateFormat"] = serializeDateFormat(config.dateFormat);
 
         serializeBrightness(
             object["brightness"].to<JsonObject>(),
@@ -1014,20 +1011,21 @@ namespace
     // Device configuration deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeLocation(JsonVariantConst value, const char* path,
                              LocationConfig& config, ValidationResult& result)
     {
         JsonObjectConst object;
-        constexpr const char* properties[] =
-            {"countryCode", "postalCode", "name", "latitude", "longitude"};
+        constexpr const char* term = Legacy ? "postalCode" : "searchTerm";
+        constexpr const char* properties[] = {"countryCode", term, "name", "latitude", "longitude"};
         if (!readObject(value, path, object, result) ||
             !validateProperties(object, path, properties, result))
             return false;
 
         bool valid = readProperty(object, path, "countryCode", config.countryCode,
                                   result, readString<sizeof(config.countryCode)>);
-        valid &= readProperty(object, path, "postalCode", config.postalCode,
-                              result, readString<sizeof(config.postalCode)>);
+        valid &= readProperty(object, path, term, config.searchTerm,
+                              result, readString<sizeof(config.searchTerm)>);
         valid &= readProperty(object, path, "name", config.name,
                               result, readString<sizeof(config.name)>);
 
@@ -1089,8 +1087,9 @@ namespace
         const char* path,
         DeviceConfig& config,
         ValidationResult& result,
-        bool legacy)
+        uint16_t schemaVersion)
     {
+        const bool legacy = schemaVersion == 1;
         JsonObjectConst object;
 
         if (!readObject(value, path, object, result))
@@ -1118,7 +1117,8 @@ namespace
             readString<sizeof(config.name)>
         );
         if (!legacy)
-            valid &= readProperty(object, path, "location", config.location, result, deserializeLocation);
+            valid &= readProperty(object, path, "location", config.location, result,
+                                  schemaVersion < 17 ? deserializeLocation<true> : deserializeLocation<false>);
         return valid;
     }
 
@@ -2063,72 +2063,46 @@ namespace
     // --------------------------------------------------
 
     template<uint8_t Version>
-    bool deserializeTimeView(
-        JsonVariantConst value,
-        const char* path,
-        TimeViewConfig& config,
-        ValidationResult& result)
+    bool deserializeTimeView(JsonVariantConst value, const char* path,
+                             TimeViewConfig& config, bool& use24HourFormat, ValidationResult& result)
     {
         JsonObjectConst object;
-
         if (!readObject(value, path, object, result))
-        {
             return false;
-        }
 
-        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result,
-                                            "use24HourFormat", "blinkColon"))
+        const auto appearance = [&](auto... properties)
         {
-            return false;
+            return deserializeViewAppearance<Version>(object, path, config.appearance, config.mode,
+                                                      config.duration, result, properties...);
+        };
+        if constexpr (Version < 17)
+        {
+            if (!appearance("use24HourFormat", "blinkColon") ||
+                !readProperty(object, path, "use24HourFormat", use24HourFormat, result, readBoolean))
+                return false;
         }
-
-        bool valid = true;
-
-        valid &= readProperty(
-            object, path, "use24HourFormat",
-            config.use24HourFormat, result, readBoolean
-        );
-
-        valid &= readProperty(
-            object, path, "blinkColon",
-            config.blinkColon, result, readBoolean
-        );
-
-        return valid;
+        else if (!appearance("blinkColon"))
+            return false;
+        return readProperty(object, path, "blinkColon", config.blinkColon, result, readBoolean);
     }
 
-    // --------------------------------------------------
-    // Date view deserialization
-    // --------------------------------------------------
-
     template<uint8_t Version>
-    bool deserializeDateView(
-        JsonVariantConst value,
-        const char* path,
-        DateViewConfig& config,
-        ValidationResult& result)
+    bool deserializeDateView(JsonVariantConst value, const char* path,
+                             DateViewConfig& config, DateFormat& format, ValidationResult& result)
     {
         JsonObjectConst object;
-
         if (!readObject(value, path, object, result))
-        {
             return false;
-        }
 
-        if (!deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration, result,
-                                            "format"))
+        const auto appearance = [&](auto... properties)
         {
-            return false;
-        }
-
-        bool valid = true;
-
-        valid &= readProperty(
-            object, path, "format",
-            config.format, result, readDateFormat
-        );
-
-        return valid;
+            return deserializeViewAppearance<Version>(object, path, config.appearance, config.mode,
+                                                      config.duration, result, properties...);
+        };
+        if constexpr (Version < 17)
+            return appearance("format") && readProperty(object, path, "format", format, result, readDateFormat);
+        else
+            return appearance();
     }
 
     // --------------------------------------------------
@@ -2233,9 +2207,10 @@ namespace
     bool deserializeViews(
         JsonVariantConst value,
         const char* path,
-        ViewsConfig& config,
+        DisplayConfig& display,
         ValidationResult& result)
     {
+        auto& config = display.views;
         JsonObjectConst object;
 
         if (!readObject(value, path, object, result))
@@ -2262,12 +2237,16 @@ namespace
 
         valid &= readProperty(
             object, path, "time",
-            config.time, result, deserializeTimeView<Version>
+            config.time, result,
+            [&](auto input, auto field, auto& output, auto& validation)
+            { return deserializeTimeView<Version>(input, field, output, display.use24HourFormat, validation); }
         );
 
         valid &= readProperty(
             object, path, "date",
-            config.date, result, deserializeDateView<Version>
+            config.date, result,
+            [&](auto input, auto field, auto& output, auto& validation)
+            { return deserializeDateView<Version>(input, field, output, display.dateFormat, validation); }
         );
 
         valid &= readProperty(
@@ -2388,6 +2367,10 @@ namespace
         constexpr const char* globalUnitProperties[] = {
             "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays", "temperatureUnit"
         };
+        constexpr const char* regionalProperties[] = {
+            "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays", "temperatureUnit",
+            "use24HourFormat", "dateFormat"
+        };
         const bool legacyTimeout = schemaVersion < 3;
         const bool legacyMenu = schemaVersion < 7;
         const bool legacyBrightness = schemaVersion < 6;
@@ -2397,7 +2380,8 @@ namespace
               : schemaVersion < 13 ? validateProperties(object, path, menuProperties, result)
               : schemaVersion < 14 ? validateProperties(object, path, sensorProperties, result)
               : schemaVersion < 16 ? validateProperties(object, path, consolidatedProperties, result)
-              : validateProperties(object, path, globalUnitProperties, result)))
+              : schemaVersion < 17 ? validateProperties(object, path, globalUnitProperties, result)
+              : validateProperties(object, path, regionalProperties, result)))
         {
             return false;
         }
@@ -2445,15 +2429,22 @@ namespace
 
         valid &= readProperty(
             object, path, "views",
-            config.views, result,
+            config, result,
             schemaVersion < 4 ? deserializeViews<3> :
             schemaVersion < 5 ? deserializeViews<4> :
             schemaVersion < 8 ? deserializeViews<5> :
             schemaVersion == 8 ? deserializeViews<8> :
             schemaVersion == 9 ? deserializeViews<9> :
             schemaVersion < 14 ? deserializeViews<10> :
-            schemaVersion < 16 ? deserializeViews<14> : deserializeViews<16>
+            schemaVersion < 16 ? deserializeViews<14> :
+            schemaVersion < 17 ? deserializeViews<16> : deserializeViews<17>
         );
+
+        if (schemaVersion >= 17)
+        {
+            valid &= readProperty(object, path, "use24HourFormat", config.use24HourFormat, result, readBoolean);
+            valid &= readProperty(object, path, "dateFormat", config.dateFormat, result, readDateFormat);
+        }
 
         if (schemaVersion >= 16)
             valid &= readProperty(object, path, "temperatureUnit", config.temperatureUnit, result, readTemperatureUnit);
@@ -2545,8 +2536,7 @@ namespace
 
         bool valid = true;
 
-        const bool legacy = schemaVersion == 1;
-        valid &= deserializeDevice(object["device"], "device", config.device, result, legacy);
+        valid &= deserializeDevice(object["device"], "device", config.device, result, schemaVersion);
         valid &= deserializeServices(object["services"], "services", config.services, result,
                                      static_cast<uint16_t>(schemaVersion), config.sensors);
         if (schemaVersion >= 11)

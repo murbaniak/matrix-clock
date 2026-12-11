@@ -10,7 +10,7 @@ class DateView : public View, public EventListener
 public:
     DateView() = default;
 
-    void configure(const DateViewConfig& config, uint64_t nowMs = 0);
+    void configure(const DateViewConfig& config, DateFormat format = DateFormat::DayMonth, uint64_t nowMs = 0);
 
     const char* name() const override;
 
@@ -27,6 +27,7 @@ protected:
 
 private:
     DateViewConfig _config{};
+    DateFormat _format = DateFormat::DayMonth;
 
     AppEvents::DateTimePayload _dateTime{};
 };

@@ -1440,3 +1440,39 @@ records 566 passed manual checks and the supporting automated evidence.
 This documentation-only checkpoint reused the Step 34.4.3.1?34.4.3.3
 records and kept the eight exclusions and deferrals visible. Follow the
 [roadmap](ROADMAP.md) for the remaining Step 34.6 and Step 32 checks.
+
+### Step 34.4.4 targeted manual acceptance
+
+Final Wokwi Basic acceptance passed 87/87. Group A used a prepared,
+strictly validated schema 16 fixture derived from the baseline commit.
+It was never saved by a running schema 16 application. The existing
+schema 17 Basic firmware migrated it in the isolated project.
+See the [acceptance record](PROJECT_STATUS.md#step-3444-final-acceptance).
+
+Use Wokwi Basic with REST enabled. Record the starting configuration and
+ETag and keep an immutable export of any configuration used for migration.
+
+| Group | Procedure and expected result |
+| --- | --- |
+| A. Persisted migration | Use an exported non-default schema 16 configuration or prepare a representative fixture from the checked-in schema 16 defaults, validate it with the baseline decoder and record its provenance. Use resolved coordinates plus non-default regional settings. Follow the isolated image procedure below. On the initial schema 17 boot, check the migration-persisted serial trace, compare all values with the export after applying the three documented key mappings, and confirm location stays resolved without geocoding solely for migration. |
+| B. Location search | Apply CH / 8134, CH / Adliswil, DE / Berlin, PL / Gdynia and GB / London. Stay on Dashboard to observe invalidation and asynchronous resolution. Test an unmatched input and recover with a valid search. Check the latest accepted location, Weather recovery, persistence and no restart requirement. Record DE / 10115 as a provider-dependent observation. |
+| C. Regional preferences | Under Display General, change 12/24-hour format, date order and temperature unit. Check Time and Date views and both temperature views. In the physical Settings menu, verify the existing Time Format and temperature unit controls and confirm web reads reflect the change. Apply a combined Display and Services draft and verify the new REST paths. Browser timestamps continue to follow the browser locale and timezone. |
+| D. Persistence and final diagnostics | With non-default schema 17 settings saved and location resolution settled, capture the configuration response and ETag. Restart once, wait for REST, check the new boot revision, compare exact JSON content if no asynchronous update occurred, and restore normal values. Record final system, sensors, NTP, heap, stack and LittleFS diagnostics. |
+
+**Isolated schema 16 image procedure**
+
+1. Stop the simulator. Save a copy of the schema 16 input JSON and the
+   regular schema 17 LittleFS image outside the flash paths used for the test.
+2. In an isolated copy of the Wokwi project, copy `data_wokwi` to a separate
+   staging directory and replace only its `config.json` with a copy of the
+   validated migration input. Confirm it still declares schema 16 and contains the old
+   paths. Keep the current web assets in staging.
+3. Use PlatformIO's installed `mklittlefs.exe` to build a new image with
+   `-c <staging-directory> -b 4096 -p 256 -s 131072 <migration-image.bin>`.
+   Point only the isolated flash manifest's `0x3D0000` entry at this image.
+   Use the final schema 17 Basic ELF and application binary. Start a fresh
+   simulation in the isolated copy. A fresh boot using the normal schema 17
+   default image does not exercise migration.
+4. Complete Group A, stop that simulation, and use the original workspace
+   and its normal schema 17 Basic image for the remaining groups. Retain
+   the schema 16 input for reproducibility.

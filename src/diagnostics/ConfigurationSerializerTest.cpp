@@ -509,13 +509,13 @@ namespace
         auto& views = config.display.views;
 
         views.time.appearance.foregroundColor = MatrixColor(10, 20, 30, 40);
-        views.time.use24HourFormat = false;
+        config.display.use24HourFormat = false;
         views.time.blinkColon = false;
 
         // Date view
 
         views.date.appearance.foregroundColor = MatrixColor(50, 60, 70, 80);
-        views.date.format = DateFormat::MonthDay;
+        config.display.dateFormat = DateFormat::MonthDay;
 
         // Indoor temperature view
 
@@ -1149,6 +1149,36 @@ namespace
 
         check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
               "Schema 14 round-trips the editing color");
+        useLegacyRegionalFields(legacy);
+        JsonDocument schema16 = legacy;
+        schema16["schemaVersion"] = 16;
+        schema16["device"]["location"]["postalCode"] = "00123";
+        schema16["device"]["location"]["name"] = "Adliswil";
+        schema16["device"]["location"]["latitude"] = 47.30997;
+        schema16["device"]["location"]["longitude"] = 8.52462;
+        schema16["display"]["views"]["time"]["use24HourFormat"] = false;
+        schema16["display"]["views"]["date"]["format"] = "monthDay";
+        fixture.restoredJson.clear();
+        uint16_t schema16Version = 0;
+        check(statistics, serializeJson(schema16, fixture.restoredJson) != 0 &&
+              ConfigurationSerializer::deserialize(
+                  reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
+                  fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema16Version) &&
+              migrated && schema16Version == 16 && fixture.restored.schemaVersion == 17 &&
+              std::strcmp(fixture.restored.device.location.searchTerm, "00123") == 0 &&
+              std::strcmp(fixture.restored.device.location.name, "Adliswil") == 0 &&
+              fixture.restored.device.location.resolved && fixture.restored.device.location.latitude == 47.30997 &&
+              fixture.restored.device.location.longitude == 8.52462 &&
+              !fixture.restored.display.use24HourFormat && fixture.restored.display.dateFormat == DateFormat::MonthDay &&
+              fixture.restored.sensors.presence.inactivityTimeoutMs == 47000,
+              "Migrate schema 16 location and regional settings");
+        JsonDocument canonical;
+        check(statistics, ConfigurationSerializer::buildDocument(fixture.restored, canonical) &&
+              canonical["device"]["location"]["postalCode"].isUnbound() &&
+              canonical["display"]["views"]["time"]["use24HourFormat"].isUnbound() &&
+              canonical["display"]["views"]["date"]["format"].isUnbound(),
+              "Schema 17 serialization removes relocated legacy keys");
+
         const auto useLegacyUnits = [](JsonDocument& document)
         {
             auto display = document["display"];
@@ -1399,7 +1429,7 @@ namespace
               migrated && fixture.restored.schemaVersion == ConfigurationLimits::SchemaVersion &&
               fixture.restored.display.manualViewTimeoutMs == 5000 &&
               fixture.restored.display.sequence.entries[0].durationMs == 3456 &&
-              std::strcmp(fixture.restored.device.location.postalCode, "8002") == 0,
+              std::strcmp(fixture.restored.device.location.searchTerm, "8002") == 0,
               "Schema 2 migration adds timeout and preserves sequence and location");
     }
 
@@ -1878,11 +1908,11 @@ namespace
             "Invalid date format",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["date"]["format"] =
+                doc["display"]["dateFormat"] =
                     "yearMonthDay";
             },
             Code::InvalidEnumValue,
-            "display.views.date.format"
+            "display.dateFormat"
         );
 
         testModifiedJson(
@@ -2464,14 +2494,14 @@ namespace
             statistics,
             config.display.views.time.appearance.foregroundColor ==
                 MatrixColor(10, 20, 30, 40) &&
-            !config.display.views.time.use24HourFormat &&
+            !config.display.use24HourFormat &&
             !config.display.views.time.blinkColon,
             "Time view settings restored"
         );
 
         check(
             statistics,
-            config.display.views.date.format ==
+            config.display.dateFormat ==
                 DateFormat::MonthDay &&
             config.display.views.date.appearance.foregroundColor ==
                 MatrixColor(50, 60, 70, 80),

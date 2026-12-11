@@ -8,7 +8,7 @@ namespace
 {
     constexpr size_t MaxResults = 10;
 
-    void encode(const char* input, char* output)
+    char* encode(const char* input, char* output)
     {
         constexpr char hex[] = "0123456789ABCDEF";
         for (const unsigned char* ch = reinterpret_cast<const unsigned char*>(input); *ch; ++ch)
@@ -26,6 +26,7 @@ namespace
             }
         }
         *output = '\0';
+        return output;
     }
 
     bool equals(JsonString value, const char* expected)
@@ -49,7 +50,6 @@ FetchStatus LocationResolver::select(JsonVariantConst response, const LocationCo
     if (results.isNull() || results.size() > MaxResults)
         return FetchStatus::InvalidResponse;
 
-    unsigned matches = 0;
     bool invalid = false;
     LocationConfig selected = query;
     for (JsonObjectConst candidate : results)
@@ -61,14 +61,6 @@ FetchStatus LocationResolver::select(JsonVariantConst response, const LocationCo
             continue;
         }
         if (!equals(country, query.countryCode))
-            continue;
-
-        // A positive postcode association is required. A name match alone
-        // cannot distinguish incomplete postcode coverage from a fuzzy hit.
-        bool postcodeMatches = false;
-        for (JsonString postcode : candidate["postcodes"].as<JsonArrayConst>())
-            postcodeMatches |= equals(postcode, query.postalCode);
-        if (!postcodeMatches)
             continue;
 
         const auto name = candidate["name"].as<JsonString>();
@@ -87,30 +79,23 @@ FetchStatus LocationResolver::select(JsonVariantConst response, const LocationCo
         selected.longitude = longitude.as<double>();
         std::strcpy(selected.name, name.c_str());
         selected.resolved = true;
-        ++matches;
-        Serial.printf("[LOCATION] Suitable result %u: %s\r\n", matches, selected.name);
+        Serial.printf("[LOCATION] Selected result: %s\r\n", selected.name);
+        location = selected;
+        return FetchStatus::Success;
     }
-    if (matches > 1 || (matches == 1 && results.size() == MaxResults))
-        return FetchStatus::Ambiguous;
-    if (invalid)
-        return FetchStatus::InvalidResponse;
-    if (matches == 0)
-        return FetchStatus::NoMatch;
-    location = selected;
-    return FetchStatus::Success;
+    return invalid ? FetchStatus::InvalidResponse : FetchStatus::NoMatch;
 }
 
 FetchResult LocationResolver::resolve(const LocationConfig& query, uint32_t timeoutMs,
                                       LocationConfig& location)
 {
-    char country[sizeof(query.countryCode) * 3];
-    char postcode[sizeof(query.postalCode) * 3];
-    encode(query.countryCode, country);
-    encode(query.postalCode, postcode);
-    char url[192];
-    std::snprintf(url, sizeof(url),
-        "https://geocoding-api.open-meteo.com/v1/search?name=%s&countryCode=%s&count=%u&language=en&format=json",
-        postcode, country, static_cast<unsigned>(MaxResults));
+    constexpr char prefix[] = "https://geocoding-api.open-meteo.com/v1/search?name=";
+    constexpr char suffix[] = "&countryCode=%s&count=10&language=en&format=json";
+    char url[sizeof(prefix) + ConfigurationLimits::MaxLocationSearchTermLength * 3 +
+             sizeof(suffix) + sizeof(query.countryCode)];
+    std::memcpy(url, prefix, sizeof(prefix) - 1);
+    char* end = encode(query.searchTerm, url + sizeof(prefix) - 1);
+    std::snprintf(end, sizeof(url) - (end - url), suffix, query.countryCode);
 
     JsonDocument response;
     const auto result = fetchOpenMeteoJson(url, timeoutMs, response);

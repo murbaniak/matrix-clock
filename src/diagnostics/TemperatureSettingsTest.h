@@ -102,7 +102,7 @@ namespace TemperatureSettingsTest
         view.receive({0, ConfigurationUpdateResult::Success, values}, 10202);
         return matches("Temperature: 0\xC2\xB0""C", 10202) &&
                deliver({10203, 20.25f, true, true}) && matches("Temperature: 20.25\xC2\xB0""C", 10203) &&
-               !config.display.views.time.use24HourFormat && config.sensors.temperature.sampleIntervalMs == 2000;
+               !config.display.use24HourFormat && config.sensors.temperature.sampleIntervalMs == 2000;
     }
 
     inline bool views()

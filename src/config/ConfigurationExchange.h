@@ -23,7 +23,7 @@ struct ConfigurationSnapshot
     bool restartRequired = false;
 };
 
-// Only the schema 16 groups approved for writing. Other fields stay owner-owned.
+// Only the configuration groups approved for writing. Other fields stay owner-owned.
 struct ConfigurationEdit
 {
     EditableSettings settings;

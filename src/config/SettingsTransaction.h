@@ -30,6 +30,7 @@ struct EditableSettings
     uint32_t manualViewTimeoutMs = 5000;
     bool blinkColon = true;
     bool use24HourFormat = true;
+    DateFormat dateFormat = DateFormat::DayMonth;
     ViewModes viewModes{};
     bool presenceEnabled = true;
     uint32_t presenceInactivityTimeoutMs = PresenceConfig::DefaultInactivityTimeoutMs;

@@ -147,6 +147,7 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        useLegacyRegionalFields(legacy);
         useLegacyAmbientLight(legacy);
         for (auto entry : legacy["display"]["sequence"].as<JsonArray>())
             entry["enabled"] = true;
@@ -219,7 +220,7 @@ namespace
         resolved.resolved = true;
         resolved.latitude = resolved.longitude = 0;
         LocationConfig other = resolved;
-        std::strcpy(other.postalCode, "9999");
+        std::strcpy(other.searchTerm, "9999");
         check(statistics, manager->commitResolvedLocation(other, generation, registry) ==
                           UpdateResult::RevisionConflict,
               "Reject location result for different postcode");
@@ -227,12 +228,12 @@ namespace
                           UpdateResult::RevisionConflict,
               "Reject stale resolution revision");
 
-        std::strcpy(fixture.snapshot.device.location.postalCode, "9999");
+        std::strcpy(fixture.snapshot.device.location.searchTerm, "9999");
         check(statistics, manager->replaceConfiguration(fixture.snapshot, revision, registry, fixture.validation) ==
                               UpdateResult::Success &&
                           manager->getSnapshot(fixture.snapshot, revision),
               "Change lookup inputs during resolution");
-        std::strcpy(fixture.snapshot.device.location.postalCode, resolved.postalCode);
+        std::strcpy(fixture.snapshot.device.location.searchTerm, resolved.searchTerm);
         check(statistics, manager->replaceConfiguration(fixture.snapshot, revision, registry, fixture.validation) ==
                               UpdateResult::Success &&
                           manager->commitResolvedLocation(resolved, generation, registry) == UpdateResult::RevisionConflict,
@@ -345,7 +346,7 @@ namespace
         check(statistics, manager->flushForRestart(11002, registry, {65, 0}) == UpdateResult::Success &&
                           storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
                               ConfigurationStorageResult::Success &&
-                          fixture.snapshot.display.views.time.use24HourFormat != settings.use24HourFormat &&
+                          fixture.snapshot.display.use24HourFormat != settings.use24HourFormat &&
                           fixture.snapshot.display.brightness.manualPercent == 65,
               "Restart flushes confirmed settings and pending brightness before the deadline");
 

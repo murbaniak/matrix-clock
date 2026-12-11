@@ -162,8 +162,8 @@ void applyDisplaySettings()
 
     const auto nowMs = displayEngine.normalPresentationTime();
     const auto& views = displayConfig.views;
-    timeView.configure(views.time, nowMs);
-    dateView.configure(views.date, nowMs);
+    timeView.configure(views.time, displayConfig.use24HourFormat, nowMs);
+    dateView.configure(views.date, displayConfig.dateFormat, nowMs);
     indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, nowMs);
     outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, nowMs);
     scrollingTextView.configure(views.scrolling, nowMs);
@@ -472,8 +472,8 @@ bool initializeApplicationConfiguration()
 
 
     const auto& views = config->display.views;
-    timeView.configure(views.time);
-    dateView.configure(views.date);
+    timeView.configure(views.time, config->display.use24HourFormat);
+    dateView.configure(views.date, config->display.dateFormat);
     indoorTemperatureView.configure(views.indoor, config->display.temperatureUnit);
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
     scrollingTextView.configure(views.scrolling);

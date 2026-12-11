@@ -101,9 +101,12 @@ async function check(browser) {
     await editDuration(21);
     await tab('General');
     await page.getByLabel('Manual view timeout (s)', { exact: true }).fill('9');
+    await page.getByLabel('Time format', { exact: true }).selectOption('false');
+    await page.getByLabel('Date format', { exact: true }).selectOption('monthDay');
     await section('Services');
     await timezone.selectOption('CET-1CEST,M3.5.0,M10.5.0/3');
     await page.getByLabel('Update interval (s)', { exact: true }).fill('601');
+    await page.getByLabel('City or postal code', { exact: true }).fill('Z\u00fcrich Stadt');
     await section('Sensors');
     await apply();
     assert.equal(patches[1].patch.display.sequence[timeIndex].durationMs, 21000);
@@ -111,7 +114,11 @@ async function check(browser) {
     assert.equal(patches[1].patch.services.dateTime.timezone, 'CET-1CEST,M3.5.0,M10.5.0/3');
     assert.equal(patches[1].patch.services.weather.updateIntervalMs, 601000);
     assert.doesNotMatch(await page.locator('#sensors .edit-actions').textContent(), /Restart required/);
-    assert.deepEqual(config.device, unrelated);
+    assert.equal(patches[1].patch.display.use24HourFormat, false);
+    assert.equal(patches[1].patch.display.dateFormat, 'monthDay');
+    assert.equal(patches[1].patch.device.location.searchTerm, 'Z\u00fcrich Stadt');
+    assert.equal(config.schemaVersion, 17);
+    assert.deepEqual(config.device, { ...unrelated, location: { ...unrelated.location, searchTerm: 'Z\u00fcrich Stadt' } });
 
     await section('Services');
     await timezone.selectOption('UTC0');

@@ -126,8 +126,8 @@ Step 34 is ready to begin under the
 | 34.4.3.2 | Complete. Live DateTime configuration and NTP synchronization diagnostics accepted, 208/208. |
 | 34.4.3.3 | Complete. Live Weather and Sensor configuration accepted. All 228 applicable manual checks passed. |
 | 34.4.3.4 | Complete. Integrated live configuration acceptance reconciled from 566 passed manual checks and existing automated evidence. |
-| 34.4.4 | Next. Location and Regional Configuration |
-| 34.5 | System administration and device operations |
+| 34.4.4 | Complete. Location Search and Regional Configuration. All 87 Wokwi Basic manual checks passed. |
+| 34.5 | Next. System administration and device operations |
 | 34.6 | Integration, resource validation and closure, including RES-01 peak heap utilization |
 
 **Step 34.4.2.1**
@@ -155,14 +155,14 @@ Step 34 is ready to begin under the
 
 **Step 34.4.4**
 
-- LOC-01: Resolve locations by city name or postal code. Retain UX-24 check U2 for the unresolved Berlin postcode.
-- CFG-01: Consolidate regional preferences in the configuration schema.
+- LOC-01: Closed within Wokwi Basic scope. City and postal searches and the UX-24 refresh regression passed. DE/10115 remained unresolved and is recorded as a provider limitation.
+- CFG-01: Closed within Wokwi Basic scope. Schema 17 migration and live regional preferences passed.
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
 observed during Step 34.4.2.1, plus the 3,444 B minimum and reduced largest free block observed during Step 34.4.3.1.
 
-Step 34.6 retains RES-01, continued RES-02 monitoring, controlled in-flight
+Step 34.6 retains RES-01, including the 1,280 B heap low-water mark observed in Step 34.4.4, continued RES-02 monitoring, controlled in-flight
 Weather and network interruption checks, maximum-sized configuration
 persistence, interrupted-write recovery and long-duration resource and
 stability verification. Step 32 retains physical resource, interruption

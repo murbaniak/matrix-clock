@@ -19,6 +19,9 @@ struct DisplayConfig
 
     TemperatureUnit temperatureUnit = TemperatureUnit::Celsius;
 
+    bool use24HourFormat = true;
+    DateFormat dateFormat = DateFormat::DayMonth;
+
     BrightnessConfig brightness;
 
     DisplayOverlaysConfig overlays;

@@ -40,7 +40,7 @@ namespace
 
     void changeLocation(const char* postal)
     {
-        std::strcpy(location.location.postalCode, postal);
+        std::strcpy(location.location.searchTerm, postal);
         location.location.resolved = false;
         ++location.generation;
         ++epoch;
@@ -51,7 +51,7 @@ namespace
     {
         FetchResult fetchCurrent(const LocationConfig& resolved, uint32_t timeoutMs, WeatherData& data) override
         {
-            assert(std::strcmp(resolved.postalCode, "8134") == 0);
+            assert(std::strcmp(resolved.searchTerm, "8134") == 0);
             ++calls;
             assert(timeoutMs == (calls < 3 ? 10000 : 12000));
             if (calls == 2)
@@ -104,7 +104,7 @@ FetchResult LocationResolver::resolve(const LocationConfig& query, uint32_t, Loc
 {
     if (++resolutions == 1)
     {
-        assert(std::strcmp(query.postalCode, "8001") == 0);
+        assert(std::strcmp(query.searchTerm, "8001") == 0);
         changeLocation("8134");
     }
     result = query;
@@ -137,7 +137,7 @@ void vTaskDelay(TickType_t)
         {
             WeatherService::Resolution resolved;
             assert(service->takeResolution(resolved) && resolved.generation == location.generation);
-            assert(std::strcmp(resolved.location.postalCode, "8134") == 0);
+            assert(std::strcmp(resolved.location.searchTerm, "8134") == 0);
             assert(calls == 1 && published.status == WeatherStatus::Valid && published.temperatureCelsius == 0);
             auto event = AppEvents::createWeatherChanged(published);
             MeasurementFreshness::Policy policy;

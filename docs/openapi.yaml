@@ -38,7 +38,7 @@ paths:
           "$ref": "#/components/responses/Error503"
   "/config":
     get:
-      summary: "Read coherent non-secret schema 16 configuration"
+      summary: "Read coherent non-secret schema 17 configuration"
       operationId: "getConfig"
       responses:
         "200":
@@ -408,7 +408,7 @@ components:
       required: ["schemaVersion","device","services","sensors","display"]
       properties:
         schemaVersion:
-          const: 16
+          const: 17
         device:
           type: "object"
         services:
@@ -418,11 +418,11 @@ components:
         display:
           type: "object"
       additionalProperties: false
-      description: "The existing configuration serializer is authoritative for nested schema 16 properties. See CONFIGURATION.md. No credentials are serialized."
+      description: "The existing configuration serializer is authoritative for nested schema 17 properties. See CONFIGURATION.md. No credentials are serialized."
     ConfigurationPatch:
       type: "object"
       additionalProperties: false
-      description: "Schema 16 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
+      description: "Schema 17 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
       properties:
         device:
           type: "object"
@@ -436,15 +436,18 @@ components:
                 countryCode:
                   type: "string"
                   pattern: "^([A-Z]{2})?$"
-                postalCode:
+                searchTerm:
                   type: "string"
-                  maxLength: 16
+                  maxLength: 63
+                  description: "Nonblank city or postal code, limited to 63 UTF-8 bytes."
         display:
           type: "object"
           additionalProperties: false
           properties:
             temperatureUnit:
               enum: ["celsius", "fahrenheit"]
+            use24HourFormat: {type: "boolean"}
+            dateFormat: {enum: ["dayMonth", "monthDay"]}
             manualViewTimeoutMs:
               type: "integer"
               minimum: 1
@@ -500,14 +503,11 @@ components:
                   allOf:
                     - $ref: "#/components/schemas/NormalViewPatch"
                     - properties:
-                        use24HourFormat: {type: "boolean"}
                         blinkColon: {type: "boolean"}
                   unevaluatedProperties: false
                 date:
                   allOf:
                     - $ref: "#/components/schemas/NormalViewPatch"
-                    - properties:
-                        format: {enum: ["dayMonth", "monthDay"]}
                   unevaluatedProperties: false
                 indoor:
                   $ref: "#/components/schemas/TemperatureViewPatch"

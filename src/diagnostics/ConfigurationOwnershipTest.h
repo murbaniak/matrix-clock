@@ -99,7 +99,7 @@ namespace ConfigurationOwnershipTest
         if (manager->persistSettings(5200, registry, {}) != Result::Success ||
             !manager->copySnapshot(*snapshot) || snapshot->revision.revision != beforeSave ||
             snapshot->persistence != ConfigurationPersistence::Saved ||
-            snapshot->config.display.views.time.use24HourFormat || snapshot->restartRequired)
+            snapshot->config.display.use24HourFormat || snapshot->restartRequired)
             return false;
 
         const auto beforeBrightness = snapshot->revision;
@@ -244,7 +244,11 @@ namespace ConfigurationOwnershipTest
             R"({"device":{"location":{"resolved":true}}})",
             R"({"device":{"name":"other"}})",
             R"({"device":{"location":{"countryCode":"XX"}}})",
-            R"({"schemaVersion":16})"
+            R"({"schemaVersion":17})",
+            R"({"device":{"location":{"postalCode":"8001"}}})",
+            R"({"display":{"views":{"time":{"use24HourFormat":false}}}})",
+            R"({"display":{"views":{"date":{"format":"monthDay"}}}})",
+            R"({"display":{"dateFormat":"invalid"},"device":{"location":{"searchTerm":"Gdynia"}}})"
         };
         for (const auto* json : invalid)
             if (apply(json, initial, 10) != Result::ValidationFailed || manager->getRevision() != initial.revision)
@@ -259,10 +263,10 @@ namespace ConfigurationOwnershipTest
         constexpr const char* edit = R"({
             "display":{
                 "sequence":[{"id":"date","durationMs":1},{"id":"time","durationMs":4294967295},{"id":"outdoor","durationMs":2},{"id":"time","durationMs":0},{"id":"indoor","durationMs":3}],
-                "views":{"scrolling":{"mode":"manual"},"date":{"format":"monthDay","appearance":{"foregroundColor":"#12345678","backgroundColor":"#11223344","backgroundBrightness":9,"scrollSpeed":30,"scrollGapPixels":0}}},
+                "dateFormat":"monthDay","views":{"scrolling":{"mode":"manual"},"date":{"appearance":{"foregroundColor":"#12345678","backgroundColor":"#11223344","backgroundBrightness":9,"scrollSpeed":30,"scrollGapPixels":0}}},
                 "overlays":{"brightness":{"durationMs":4000,"appearance":{"scrollEndDelayMs":10}},"settings":{"editingForegroundColor":"#01020304","appearance":{"scrollStartDelayMs":0}}}
             },
-            "device":{"location":{"postalCode":"8134"}},
+            "device":{"location":{"searchTerm":"8134"}},
             "services":{"dateTime":{"timezone":"UTC0","ntpServers":["pool.ntp.org"]},"weather":{"requestTimeoutMs":12000}}
         })";
         const auto afterCurve = snapshot->revision;
@@ -276,7 +280,7 @@ namespace ConfigurationOwnershipTest
         if (snapshot->revision.revision != initial.revision + 2 || snapshot->restartRequired ||
             sequence.entryCount != 5 || std::strcmp(sequence.entries[0].id, "date") ||
             std::strcmp(sequence.entries[3].id, "time") || sequence.entries[1].durationMs != UINT32_MAX ||
-            sequence.entries[3].durationMs != 0 || display.views.date.format != DateFormat::MonthDay ||
+            sequence.entries[3].durationMs != 0 || display.dateFormat != DateFormat::MonthDay ||
             display.views.date.appearance.foregroundColor != MatrixColor(0x12, 0x34, 0x56, 0x78) ||
             display.views.date.appearance.backgroundColor != MatrixColor(0x11, 0x22, 0x33, 0x44) ||
             display.views.date.appearance.backgroundBrightness != 9 ||
@@ -285,7 +289,7 @@ namespace ConfigurationOwnershipTest
             display.temperatureUnit != TemperatureUnit::Celsius ||
             std::strcmp(config.services.dateTime.timezone, "UTC0") || config.services.dateTime.ntpServers[1][0] ||
             config.services.weather.requestTimeoutMs != 12000 ||
-            std::strcmp(request.location.postalCode, "8134") || request.location.resolved ||
+            std::strcmp(request.location.searchTerm, "8134") || request.location.resolved ||
             request.generation != location.generation + 1 || request.timeoutMs != 12000 ||
             manager->commitResolvedLocation(location.location, location.generation, registry) != Result::RevisionConflict)
             return false;
@@ -322,7 +326,7 @@ namespace ConfigurationOwnershipTest
                 manager->applyMergePatch(patch, snapshot->revision, now, registry, appended) == Result::Success &&
                 manager->copySnapshot(*snapshot);
         };
-        if (!apply(R"({"display":{"temperatureUnit":"fahrenheit","manualViewTimeoutMs":7000,"brightness":{"mode":"manual","manualPercent":65},"views":{"time":{"use24HourFormat":false,"blinkColon":false},"date":{"format":"monthDay"},"indoor":{"showIcon":false}},"overlays":{"brightness":{"durationMs":8500},"settings":{"inactivityTimeoutMs":9000}}}})", 100) ||
+        if (!apply(R"({"display":{"temperatureUnit":"fahrenheit","manualViewTimeoutMs":7000,"brightness":{"mode":"manual","manualPercent":65},"use24HourFormat":false,"dateFormat":"monthDay","views":{"time":{"blinkColon":false},"indoor":{"showIcon":false}},"overlays":{"brightness":{"durationMs":8500},"settings":{"inactivityTimeoutMs":9000}}}})", 100) ||
             snapshot->restartRequired || snapshot->persistence == ConfigurationPersistence::Saved)
             return false;
         if (!apply(R"({"display":{"overlays":{"brightness":{"durationMs":10000}},"views":{"scrolling":{"text":"LIVE DISPLAY"}}}})", 200))
@@ -332,7 +336,7 @@ namespace ConfigurationOwnershipTest
         return manager->copyDisplayConfig(*display, revision) && revision == snapshot->revision.revision &&
                display->manualViewTimeoutMs == 7000 && display->temperatureUnit == TemperatureUnit::Fahrenheit &&
                display->brightness.mode == BrightnessMode::Manual && display->brightness.manualPercent == 65 &&
-               display->views.date.format == DateFormat::MonthDay && !display->views.time.use24HourFormat &&
+               display->dateFormat == DateFormat::MonthDay && !display->use24HourFormat &&
                !display->views.time.blinkColon && !display->views.indoor.showIcon &&
                std::strcmp(display->views.scrolling.text, "LIVE DISPLAY") == 0 &&
                display->overlays.settings.inactivityTimeoutMs == 9000 &&
@@ -403,8 +407,8 @@ namespace ConfigurationOwnershipTest
                 manager->copySnapshot(*snapshot) && !snapshot->restartRequired;
         };
         const auto initialEpoch = manager->weatherEpoch();
-        constexpr const char* latest = R"({"services":{"dateTime":{"timezone":"UTC0"},"weather":{"enabled":true,"requestTimeoutMs":12000}},"device":{"location":{"postalCode":"8134"}},"display":{"manualViewTimeoutMs":8000},"sensors":{"ambientLight":{"enabled":false},"temperature":{"enabled":false},"presence":{"enabled":false}}})";
-        if (!apply(R"({"services":{"weather":{"enabled":false}},"device":{"location":{"postalCode":"8001"}}})", 100) ||
+        constexpr const char* latest = R"({"services":{"dateTime":{"timezone":"UTC0"},"weather":{"enabled":true,"requestTimeoutMs":12000}},"device":{"location":{"searchTerm":"8134"}},"display":{"manualViewTimeoutMs":8000},"sensors":{"ambientLight":{"enabled":false},"temperature":{"enabled":false},"presence":{"enabled":false}}})";
+        if (!apply(R"({"services":{"weather":{"enabled":false}},"device":{"location":{"searchTerm":"8001"}}})", 100) ||
             !apply(latest, 200))
             return false;
         WeatherConfig weather;
@@ -412,7 +416,7 @@ namespace ConfigurationOwnershipTest
         uint32_t epoch = 0, revision = 0;
         if (!manager->copyWeatherConfig(weather, request, epoch, revision) || epoch != initialEpoch + 2 ||
             !weather.enabled || weather.requestTimeoutMs != 12000 || request.timeoutMs != 12000 ||
-            request.location.resolved || std::strcmp(request.location.postalCode, "8134") ||
+            request.location.resolved || std::strcmp(request.location.searchTerm, "8134") ||
             manager->ambientLightConfig().enabled || manager->temperatureSensorConfig().enabled ||
             manager->presenceConfig().enabled || !apply(latest, 300) ||
             manager->copyWeatherConfig(weather, request, epoch, revision))

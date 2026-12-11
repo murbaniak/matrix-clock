@@ -16,7 +16,6 @@ struct DateViewConfig
 {
     ViewAppearanceConfig appearance;
 
-    DateFormat format = DateFormat::DayMonth;
     ViewMode mode = ViewMode::Auto;
     ViewDurationConfig duration{};
 };

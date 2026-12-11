@@ -5,7 +5,7 @@ EditableSettings EditableSettings::from(const ApplicationConfig& config)
     const auto& presence = config.sensors.presence;
     const auto& ambient = config.sensors.ambientLight;
     return {config.display.brightness.mode, config.display.manualViewTimeoutMs,
-            config.display.views.time.blinkColon, config.display.views.time.use24HourFormat,
+            config.display.views.time.blinkColon, config.display.use24HourFormat, config.display.dateFormat,
             config.display.views.modes(), presence.enabled, presence.inactivityTimeoutMs,
             presence.inactiveMode, presence.dimBrightnessPercent, ambient.enabled, ambient.staleTimeoutMs,
             config.display.temperatureUnit, config.sensors.temperature.enabled,
@@ -136,7 +136,8 @@ void EditableSettings::apply(ApplicationConfig& config) const
     config.display.brightness.mode = brightnessMode;
     config.display.manualViewTimeoutMs = manualViewTimeoutMs;
     config.display.views.time.blinkColon = blinkColon;
-    config.display.views.time.use24HourFormat = use24HourFormat;
+    config.display.use24HourFormat = use24HourFormat;
+    config.display.dateFormat = dateFormat;
     config.display.views.setModes(viewModes);
     auto& presence = config.sensors.presence;
     presence.enabled = presenceEnabled;
@@ -152,7 +153,7 @@ bool EditableSettings::operator==(const EditableSettings& other) const
 {
     return brightnessMode == other.brightnessMode &&
            manualViewTimeoutMs == other.manualViewTimeoutMs && blinkColon == other.blinkColon &&
-           use24HourFormat == other.use24HourFormat && viewModes == other.viewModes &&
+           use24HourFormat == other.use24HourFormat && dateFormat == other.dateFormat && viewModes == other.viewModes &&
            presenceEnabled == other.presenceEnabled && presenceInactivityTimeoutMs == other.presenceInactivityTimeoutMs &&
            presenceInactiveMode == other.presenceInactiveMode && presenceDimBrightnessPercent == other.presenceDimBrightnessPercent &&
            ambientLightEnabled == other.ambientLightEnabled &&

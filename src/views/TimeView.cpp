@@ -3,12 +3,13 @@
 #include "../graphics/Graphics.h"
 
 void TimeView::configure(
-    const TimeViewConfig& config, uint64_t nowMs)
+    const TimeViewConfig& config, bool use24HourFormat, uint64_t nowMs)
 {
     if (!(_config.appearance.presentation == config.appearance.presentation) ||
-        _config.use24HourFormat != config.use24HourFormat)
+        _use24HourFormat != use24HourFormat)
         _scroller.activate(nowMs, true);
     _config = config;
+    _use24HourFormat = use24HourFormat;
 }
 
 const char* TimeView::name() const
@@ -24,7 +25,7 @@ void TimeView::onEvent(const Event& event)
         if (event.getPayload(result))
         {
             _config.blinkColon = result.values.blinkColon;
-            _config.use24HourFormat = result.values.use24HourFormat;
+            _use24HourFormat = result.values.use24HourFormat;
         }
         return;
     }
@@ -63,7 +64,7 @@ void TimeView::render(
         return;
     }
 
-    const uint8_t hour = clockHour(_dateTime.hour, _config.use24HourFormat);
+    const uint8_t hour = clockHour(_dateTime.hour, _use24HourFormat);
     const uint8_t minute = _dateTime.minute;
 
     const char hours[] = {char('0' + hour / 10), char('0' + hour % 10), '\0'};

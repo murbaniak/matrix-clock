@@ -101,7 +101,7 @@ function decode(route, response) {
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
       const ssid = body.services?.wifi?.ssid;
-      if (body.schemaVersion === 16 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
+      if (body.schemaVersion === 17 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
           typeof ssid === 'string' && Array.isArray(body.display.brightness?.curve) &&
           Array.isArray(body.display.sequence) && body.display.views && body.display.overlays &&
@@ -683,8 +683,8 @@ function displayFields(editor, parent) {
   const regional = group(general, 'Regional preferences');
   fields(editor, regional, 'display', [
     ['temperatureUnit', 'Temperature unit', [['celsius', 'Celsius (°C)'], ['fahrenheit', 'Fahrenheit (°F)']]],
-    ['views.time.use24HourFormat', 'Time format', [['true', '24-hour'], ['false', '12-hour']]],
-    ['views.date.format', 'Date format', [['dayMonth', 'Day / Month'], ['monthDay', 'Month / Day']]]
+    ['use24HourFormat', 'Time format', [['true', '24-hour'], ['false', '12-hour']]],
+    ['dateFormat', 'Date format', [['dayMonth', 'Day / Month'], ['monthDay', 'Month / Day']]]
   ]);
   fields(editor, group(general, 'Display behavior'), 'display', [
     ['manualViewTimeoutMs', 'Manual view timeout (s)', seconds(1)]
@@ -810,11 +810,13 @@ function clockFields(editor, parent) {
   const servers = Array.from({ length: 3 }, (_, i) => control(grid, 'NTP server ' + (i + 1),
     slots[i], i === 0 ? { ...line(253), required: '' } : line(253)));
   editor.readers.set(ntp, () => servers.map(input => input.value));
-  fields(editor, group(parent, 'Location'), 'device.location', [
+  const location = group(parent, 'Location');
+  fields(editor, location, 'device.location', [
     ['countryCode', 'Country code (uppercase ISO alpha-2)', { maxlength: 2, pattern: '[A-Z]{2}' }],
-    ['postalCode', 'Postal code', { ...line(16), pattern: '[A-Za-z0-9 .\\-]*[A-Za-z0-9][A-Za-z0-9 .\\-]*',
-      title: 'Use letters or digits with optional spaces, hyphens or periods.' }]
+    ['searchTerm', 'City or postal code', line(63)]
   ]);
+  location.append(element('p', 'City names are recommended. Postal code availability varies by country.'));
+  groupError(editor, 'location', location);
   const weather = enabledGroup(editor, parent, 'Weather', 'services.weather');
   fields(editor, weather, 'services.weather', [
     ['provider', 'Provider', [['openMeteo', 'Open-Meteo']]],
@@ -858,6 +860,11 @@ function groupValidation(editor, patch) {
         errors.sequence ??= name + ': automatic mode requires a positive-duration sequence row.';
     }
     if (!available) errors.sequence = 'Keep one view available.';
+  }
+  if (patch.device?.location) {
+    const term = lookup('device.location.searchTerm');
+    if (!term.trim() || new TextEncoder().encode(term).length > 63)
+      errors.location = 'Enter a city or postal code using up to 63 UTF-8 bytes.';
   }
   if (patch.services?.weather) {
     const update = lookup('services.weather.updateIntervalMs');

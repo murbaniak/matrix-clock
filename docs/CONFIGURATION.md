@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 16 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 17 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -15,7 +15,7 @@ Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config
 
 [ConfigurationStorage](../src/config/ConfigurationStorage.cpp) mounts LittleFS without automatic formatting. It manages `/config.json`, `/config.backup.json` and `/config.tmp.json`. Persistence validates and stages a replacement before rotating and promoting files. Load handles backup recovery. Read the storage implementation before changing failure handling or on-disk names. Saving measures the encoded JSON and allocates its exact byte length, up to 16 KiB. Staged verification reloads and validates the configuration and compares canonical JSON byte for byte using one compact buffer.
 
-[ConfigurationManager](../src/config/ConfigurationManager.cpp) loads persistent configuration or uses validated compiled profile defaults. It attempts to persist defaults on first boot when storage reports a missing configuration. It exposes snapshots with revisions and accepts replacements with an expected revision. Treat this as a stale-update check. Coordinate callers if adding concurrent access. Startup applies the snapshot to the existing views and services. A general live-reconfiguration workflow remains open.
+[ConfigurationManager](../src/config/ConfigurationManager.cpp) loads persistent configuration or uses validated compiled profile defaults. It attempts to persist defaults on first boot when storage reports a missing configuration. It exposes snapshots with revisions and accepts replacements with an expected revision. Treat this as a stale-update check. Coordinate callers if adding concurrent access. Startup applies the snapshot to the existing views and services. Accepted live edits are consumed by their display and service owners.
 
 The primary, backup and staging files are each limited to 16 KiB. Together they require
 at most 48 KiB of file data. The host LittleFS packer successfully stored all three at
@@ -44,19 +44,19 @@ response observed during development. The manually resolved example demonstrates
 a valid coordinate.
 
 ```json
-{"countryCode":"CH","postalCode":"8001","name":"","latitude":null,"longitude":null}
+{"countryCode":"CH","searchTerm":"8001","name":"","latitude":null,"longitude":null}
 ```
 
 ```json
-{"countryCode":"CH","postalCode":"8001","name":"Zurich","latitude":47.36667,"longitude":8.55}
+{"countryCode":"CH","searchTerm":"8001","name":"Zurich","latitude":47.36667,"longitude":8.55}
 ```
 
 ```json
-{"countryCode":"","postalCode":"","name":"","latitude":0,"longitude":0}
+{"countryCode":"","searchTerm":"","name":"","latitude":0,"longitude":0}
 ```
 
 ```json
-{"countryCode":"CH","postalCode":"8134","name":"","latitude":null,"longitude":null}
+{"countryCode":"CH","searchTerm":"8134","name":"","latitude":null,"longitude":null}
 ```
 
 Both coordinate properties are required. Two JSON nulls mean unresolved. Two finite numbers
@@ -64,18 +64,21 @@ mean resolved and must fit latitude [-90, 90] and longitude [-180, 180]. Mixed p
 other JSON types are invalid. The internal `resolved` flag is derived from the pair and is
 rejected as an unknown JSON property. The location name accepts up to 63 UTF-8 bytes without
 ASCII controls. Keep it empty while unresolved. An unresolved location requires an assigned
-uppercase ISO 3166-1 alpha-2 country code and a postcode of up to 16 characters with at least
-one ASCII letter or digit. Spaces, hyphens and periods are allowed. Resolved locations may
-omit metadata values by supplying empty strings. To change a postcode in JSON, clear the name
-and set both coordinates to null. The manager clears the old resolution when the key changes
-through its update API. The timezone setting is independent.
+uppercase ISO 3166-1 alpha-2 country code and a nonblank search term of up
+to 63 UTF-8 bytes with no ASCII controls. City names and postal codes are
+strings, so leading zeroes and international spellings are preserved.
+Resolved locations can retain empty metadata strings. To change the input
+in JSON, clear the name and set both coordinates to null. The configuration
+owner clears old resolution data when inputs change through REST. The timezone setting is independent.
 
 Weather defaults to enabled with provider `openMeteo`. The update interval is 15 minutes
 (allowed 5 minutes to 24 hours). The retry interval is 1 minute (allowed 30 seconds through the
 update interval). The request timeout is 10 seconds (allowed 1 to 30 seconds). Data expires after
 60 minutes by default. Its timeout must exceed the update interval and be at most 48 hours.
-Only a unique exact postcode association in the configured country is resolved automatically.
-For ambiguous or uncovered postcodes, supply resolved coordinates manually.
+Open-Meteo receives the percent-encoded search term and country restriction.
+The resolver accepts the first result in provider order with matching country,
+a valid name and finite coordinates. No match leaves the location unresolved.
+Postal code coverage varies by country. [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api)
 
 Resolved location data is applied only for the current location lookup generation.
 Changing a location away and back creates a new generation. Unrelated settings
@@ -349,7 +352,7 @@ Schema 7 configurations written before the editing color was added use the defau
 
 Display editors select MANUAL or AUTO brightness and adjust the manual view timeout.
 The timeout editor shows seconds and adjusts by one second. The configuration stores
-an integer from 1 to 4,294,967,295 milliseconds. Time edits the existing `display.views.time.use24HourFormat` flag. The default
+an integer from 1 to 4,294,967,295 milliseconds. Time edits the existing `display.use24HourFormat` flag. The default
 is 24-hour presentation. Both formats show zero-padded hours and minutes using the
 same stationary layout and animated separator. 12-hour format shows 12 at midnight
 and noon. Both formats use the same timekeeping data.
@@ -410,8 +413,12 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 15 migrate to schema 16 through the existing validated save
-path. Schema 16 consolidates per-view units into `display.temperatureUnit`.
+Versions 1 through 16 migrate to schema 17 through the existing validated
+save path. Schema 17 copies `device.location.postalCode` exactly to
+`device.location.searchTerm`, including leading zeroes, while preserving
+resolved name and coordinates. It reads legacy nested regional fields into
+`display.use24HourFormat` and `display.dateFormat`. The saved schema 17
+document contains the relocated paths. Schema 16 consolidates per-view units into `display.temperatureUnit`.
 The indoor preference takes precedence if the old units differ. Migration
 from schema 14 to 15 adds default `sensors.temperature` settings and retains
 existing values. Schema 13 flat view appearance moves into each view's
@@ -487,10 +494,10 @@ shows up to two decimal places without trailing zeros and includes ?C or ?F.
 Measurements and events remain in Celsius. Production, Wokwi and both compiled
 factory profiles use the same unit and temperature acquisition defaults.
 The existing clock preference
-remains at `display.views.time.use24HourFormat`, edited through **Format ? Time Format**.
+remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 16 or its JSON projection. Factory reset erases and verifies absence
+schema 17 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -499,12 +506,12 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 16 codec. The owner
+of required fields before decoding with the schema 17 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
 NTP replacement through PATCH accepts one to three entries and replaces
-the entire array. Empty trailing slots keep the persisted schema 16
+the entire array. Empty trailing slots keep the persisted schema 17
 three-slot representation and do not retain servers from the old array.
 The primary server remains required.
 
@@ -521,12 +528,19 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The existing schema 16 paths and validation constraints apply.
+The existing schema 17 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
-DateTime, Weather, country and postal code, ambient light enablement,
+DateTime, Weather, country and location search, ambient light enablement,
 indoor temperature enablement, and the four editable presence policies
 apply live. The provider remains Open-Meteo. Advanced sensor sampling,
 retry, stale and failure-threshold fields remain outside REST PATCH.
 Startup-only Wi-Fi configuration retains restart-required classification.
 LittleFS persistence remains deferred.
+
+
+The Display Regional preferences group edits `display.temperatureUnit`,
+`display.use24HourFormat` and `display.dateFormat` live. Time and Date view
+objects retain their appearance, duration and other view-specific options.
+Date format accepts `dayMonth` or `monthDay`. Browser status timestamps
+continue to use browser locale and timezone.

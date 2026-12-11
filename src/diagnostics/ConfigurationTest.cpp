@@ -1033,7 +1033,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.time.use24HourFormat = false;
+    config.display.use24HourFormat = false;
     views.time.blinkColon = false;
 
     expect("Alternative time format", valid());
@@ -1042,7 +1042,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.date.format = DateFormat::MonthDay;
+    config.display.dateFormat = DateFormat::MonthDay;
 
     expect("Alternative date format", valid());
 
@@ -1050,13 +1050,13 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.date.format =
+    config.display.dateFormat =
         static_cast<DateFormat>(255);
 
     expect(
         "Invalid date format",
         invalid(
-            "display.views.date.format",
+            "display.dateFormat",
             ValidationErrorCode::InvalidEnumValue
         )
     );
@@ -1303,7 +1303,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.date.format =
+    config.display.dateFormat =
         static_cast<DateFormat>(255);
 
     config.display.temperatureUnit =

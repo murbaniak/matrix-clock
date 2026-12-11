@@ -374,3 +374,10 @@ Use a Weather epoch to invalidate observations on location input or
 enablement changes, while retaining the location generation for geocoding
 persistence. Use existing completion timestamps for dynamic request
 intervals. Reuse the sensor and display policy handoffs.
+
+### Step 34.4.4 schema 17
+
+Use a bounded 63-byte UTF-8 location search term and the first valid
+country-matching result in Open-Meteo provider order. Migrate existing
+postal code bytes and retain accepted coordinates. Store regional display
+formatting on DisplayConfig and retain timezone on DateTimeConfig.

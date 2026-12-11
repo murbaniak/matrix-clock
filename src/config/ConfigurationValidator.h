@@ -97,10 +97,6 @@ private:
         ValidationResult& result
     );
 
-    static void validateDateView(
-        const DateViewConfig& config,
-        ValidationResult& result
-    );
 
     static void validateScrollingTextView(
         const ScrollingTextViewConfig& config,

@@ -227,24 +227,14 @@ void ConfigurationValidator::validateDevice(
                             "Expected an assigned uppercase ISO 3166-1 alpha-2 code");
     }
 
-    if (validateString(location.postalCode, sizeof(location.postalCode),
-                       !location.resolved, "device.location.postalCode", result) &&
-        location.postalCode[0])
+    if (validateString(location.searchTerm, sizeof(location.searchTerm),
+                       !location.resolved, "device.location.searchTerm", result) &&
+        location.searchTerm[0])
     {
-        bool valid = true;
-        bool hasAlnum = false;
-        for (const unsigned char ch : location.postalCode)
-        {
-            if (!ch)
-                break;
-            const bool alnum = (ch >= '0' && ch <= '9') ||
-                (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
-            hasAlnum |= alnum;
-            valid &= alnum || ch == ' ' || ch == '-' || ch == '.';
-        }
-        if (!valid || !hasAlnum)
-            result.addError(ValidationErrorCode::InvalidString, "device.location.postalCode",
-                            "Expected letters or digits with optional spaces, hyphens or periods");
+        if (!validLocationName(location.searchTerm) ||
+            location.searchTerm[std::strspn(location.searchTerm, " ")] == '\0')
+            result.addError(ValidationErrorCode::InvalidString, "device.location.searchTerm",
+                            "Expected a nonblank city name or postal code in valid UTF-8");
     }
 
     if (validateString(location.name, sizeof(location.name), false, "device.location.name", result) &&
@@ -679,31 +669,10 @@ void ConfigurationValidator::validateViews(
 
     // Every byte value is valid for appearance channels and brightness.
     // The JSON reader checks those bounds before narrowing.
-    validateDateView(
-        config.date,
-        result
-    );
-
     validateScrollingTextView(
         config.scrolling,
         result
     );
-}
-
-void ConfigurationValidator::validateDateView(
-    const DateViewConfig& config,
-    ValidationResult& result
-)
-{
-    if (config.format != DateFormat::DayMonth &&
-        config.format != DateFormat::MonthDay)
-    {
-        result.addError(
-            ValidationErrorCode::InvalidEnumValue,
-            "display.views.date.format",
-            "Unsupported date format"
-        );
-    }
 }
 
 void ConfigurationValidator::validateScrollingTextView(
@@ -851,6 +820,16 @@ void ConfigurationValidator::validateDisplay(
     validateAppearance(config.overlays.settings.appearance, "display.overlays.settings.appearance", result);
     validatePositive(config.overlays.brightness.durationMs, "display.overlays.brightness.durationMs", result);
     validateAppearance(config.overlays.brightness.appearance, "display.overlays.brightness.appearance", result);
+
+    if (config.dateFormat != DateFormat::DayMonth &&
+        config.dateFormat != DateFormat::MonthDay)
+    {
+        result.addError(
+            ValidationErrorCode::InvalidEnumValue,
+            "display.dateFormat",
+            "Unsupported date format"
+        );
+    }
 
     validateDisplayBrightness(
         config.brightness,

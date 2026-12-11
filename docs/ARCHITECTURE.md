@@ -522,3 +522,37 @@ from the old position with wraparound. Appearance and duration updates
 preserve unrelated dwell and presentation state. Settings overlay changes
 preserve the menu session. The active brightness overlay recalculates
 its duration and scroll endpoint. Color-only edits preserve scrolling.
+
+
+### Live DateTime configuration
+
+The DateTime task reads the latest accepted revision from the configuration
+owner's existing snapshot lock on its one-second publication cadence. Timezone
+changes update the process POSIX timezone and are reflected in the next
+`DateTimeChanged` event, including local date rollover. The event uses the ESP32
+UTC clock in NTP mode. Persistence proceeds independently on its existing schedule.
+
+Native SNTP uses immediate system time correction. The ESP-IDF interval setter
+only updates the delay used when lwIP schedules its next successful poll.
+An active server or interval change stops native polling before replacing the
+server buffers and restarts it once with both latest settings. Reconfiguration
+waits for connectivity. Network interruptions without a configuration change
+leave native polling and its existing retry timers in place. Neither a timezone
+change nor an overdue diagnostic triggers an SNTP restart.
+
+The native callback captures UTC seconds, monotonic time and a success count
+under a short critical section. Readers take a coherent snapshot of those values
+and the active interval. Overdue status leaves valid clock and date rendering
+active, including subsequent forward and backward corrections.
+See [ESP-IDF SNTP](https://github.com/espressif/esp-idf/blob/v5.5.5/components/lwip/apps/sntp/sntp.c#L27-L119)
+and [lwIP poll and retry scheduling](https://github.com/espressif/esp-lwip/blob/fd432e4ee2cfb7f7f1c7eb7227e0173412e7b84e/src/apps/sntp/sntp.c#L478-L553).
+
+The DateTime task also logs its initial synchronization status and subsequent
+transitions from the same snapshot used by diagnostics. The callback, existing
+retry schedule and overdue threshold are unchanged.
+
+The Dashboard reads operational weather from Sensors and NTP state from
+Diagnostics through the existing serialized, page-scoped poller. System
+uses that response for technical device diagnostics. The NTP fields remain
+available through REST. Services exposes DateTime, location and weather
+configuration, and Dashboard displays the resolved weather location.

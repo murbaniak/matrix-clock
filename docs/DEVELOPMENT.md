@@ -1083,7 +1083,7 @@ Developer Tools, filter Network to `/api/v1/` to exclude static assets.
 | --- | --- |
 | A — Startup and dashboard | Verify native auth and initial System, Config, Display and Sensors requests. Compare fields with response bodies and config headers. Confirm view changes appear. Check desktop and narrow layouts, Console errors and external requests. |
 | B — Dynamic data | Change ambient light, presence and indoor temperature. Exercise both brightness modes and physical view selection. Toggle available sensor faults and restore them. Verify valid zero handling, status labels, Celsius/Fahrenheit conversion after a config refresh and effective brightness scaling. |
-| C — Polling | On Dashboard expect Display at 2 s and Sensors at 5 s. On Sensors expect only Sensors and on System only Diagnostics at 10 s. Display and Clock & Weather do not poll. Outside boot, recovery or Refresh status, Config polls only while pending on Dashboard. Navigate during a slow request and check that late results for the old page are ignored. Hide and show the browser document and verify no backlog or concurrent requests. |
+| C — Polling | On Dashboard expect Display at 2 s and Sensors at 5 s. On Sensors expect only Sensors and on System only Diagnostics at 10 s. At that baseline, Display and the former Clock & Weather page do not poll. Outside boot, recovery or Refresh status, Config polls only while pending on Dashboard. Navigate during a slow request and check that late results for the old page are ignored. Hide and show the browser document and verify no backlog or concurrent requests. |
 | D — Recovery | Interrupt browser transport to the Wokwi forward, then restore it. Check backoff, last-known labels and System/Config refresh. Where practical, check that 401 pauses polling and 429 honors Retry-After. Use the physical menu to restart with the page open. Verify a changed config boot ID clears previous-boot samples. If the pre-POST stall recurs, retain serial evidence and report before closure. |
 | E — Resources | Capture settled diagnostics, observe about five minutes of Dashboard polling and capture a final settled sample. Include weather retrieval if observable in the same boot. Check free heap, largest block, HTTP/display/weather headroom, LittleFS use and display FPS. Record allocation or filesystem errors, unexpected resets and any progressive resource losses. |
 
@@ -1223,7 +1223,7 @@ the existing REST acceptance results and target changes introduced by the editor
 | D. Sequence | Add a second entry for an existing view with a distinct duration. Reorder and remove rows. Check the configured duration sum, complete-array PATCH, AUTO eligibility feedback and restart-required status. |
 | E. Views and overlays | Edit a view-specific option and duration policy. Enter `#12345678`, change only RGB with the picker, and confirm the white byte survives. Set an overlay delay to zero and verify untouched colors are absent from the request. |
 | F. Sensors | Apply a false enable flag and presence policy settings. Use 30 seconds or more for presence inactivity (for example, 45 seconds). Keep the live status visible and confirm the runtime reports the configured sensor change. |
-| G. Clock and weather | Set POSIX timezone and NTP slots, change the postal code and an allowed weather interval. Check the read-only resolved data clears and later refreshes. Confirm date/time and weather service settings show restart required. |
+| G. Clock and weather | Set POSIX timezone and NTP slots, change the postal code and an allowed weather interval. Check the read-only resolved data clears and later refreshes. At the Step 34.4.2 baseline, date/time and weather service settings show restart required. For live DateTime verification, use the Step 34.4.3.2 groups below. |
 | H. Conflicts and recovery | With a dirty page, make an external edit and check the preserved draft and reload confirmation. To exercise 412, submit before the external revision is polled. Try an invalid value and check feedback and draft retention. Interrupt a request or connectivity and verify recovery reads, no automatic PATCH replay, and explicit reload after an unknown outcome. |
 | I. Durability | Observe pending then saved. Use the existing controlled restart procedure for restart-only edits and verify the new boot ETag, retained settings, runtime behavior and cleared restart flag. Record diagnostics for heap, largest free block, task stack headroom and LittleFS used/total. Capture serial checkpoints if a restart stalls before POST. |
 
@@ -1292,3 +1292,98 @@ view or overlay stays selected, the card remains expanded, and Apply and
 pending-to-saved status updates preserve scroll. Change a value and
 Discard, then verify the confirmed value and expansion state. Explicitly
 collapse the card, Apply an unrelated setting, and confirm it stays closed.
+
+
+### Step 34.4.3.2 manual acceptance
+
+Final acceptance passed 208/208. This checklist remains available for
+regression testing. See the [final acceptance record](PROJECT_STATUS.md#step-34432-final-acceptance)
+for the checks and evidence captured on Wokwi.
+
+Start from Wokwi Basic with REST enabled and an image containing the matching
+web assets. See the [manual Extended and Basic restoration commands](#manual-extended-diagnostics).
+Record the original settings and restore them after testing.
+
+| Group | Procedure and expected results |
+| --- | --- |
+| A. Live DateTime | Record current UTC from diagnostics, enable both Time and Date views, then change the POSIX timezone across a local date boundary. Confirm both views update on the next DateTime publication and no SNTP restart is logged. Change the server list and shorten a long interval to 15 s. Confirm one native reconfiguration per observed set of NTP changes and the latest server and interval in use. Repeat an identical edit and make an unrelated Display edit. Confirm no NTP restart. |
+| B. NTP diagnostics | From a cold start with the network delayed, verify waiting, zero successes and null last-sync timestamp and age. Enable connectivity. Verify a real callback advances the count and records UTC and a small monotonic age. Check the count advances again with the 15 s interval. Disconnect long enough to exceed twice the interval. Verify overdue status and continuing Time and Date rendering. Observe recovery after reconnect and record timing. |
+| C. Browser timestamps | Use browser locales with 12-hour and 24-hour defaults and a browser timezone different from the clock's configured timezone. Compare status footers and the last NTP sync on System. Change matrix time format and timezone and confirm those browser timestamps still follow browser preferences. |
+| D. Persistence and integration | Observe the DateTime change taking effect while persistence is pending. Check the ETag changes for the edit and stays stable for a no-op. Mix DateTime and Weather edits and confirm DateTime applies while restart-required remains true. Change DateTime while disconnected through a test path with access to the configuration owner, where available. Check that the latest desired server and interval are applied on reconnect. After persistence is saved, restart and check revision reset, settings restored and diagnostic history cleared. |
+| E. Resources | Record heap, minimum heap, largest free block, LittleFS usage, and task stack headroom after acceptance. Run a representative normal UI session and capture peak resource usage under RES-01. Keep Step 32 cold-start, restart and physical drift checks open. |
+
+For the focused browser regression, run `node test/web-datetime.browser.cjs` with
+Playwright available to Node. Set `MATRIX_CLOCK_BROWSER` if using a locally
+installed Chromium browser. The test serves mocked REST responses and checks the
+real page in en-US, en-GB and de-CH with the Europe/Berlin browser timezone.
+
+Run python test/run-date-time-host.py from a Visual Studio Developer Command
+Prompt after building Wokwi Basic. The fixture runs the DateTime task with
+deterministic substitutes for Wi-Fi, system time, FreeRTOS and native SNTP.
+Device network recovery timing remains in manual group B.
+
+Build Production Basic with pio run -e esp32dev. Compile Extended and restore
+Basic with the commands in [manual Extended diagnostics](#manual-extended-diagnostics).
+Rebuild Wokwi LittleFS with pio run -e esp32dev_wokwi -t buildfs once the web assets
+meet the combined 73,728 B budget. The Wokwi pre-build script reports each
+web asset and rejects a combined total above the limit. Run
+`python test/web-asset-budget.test.py` for the budget boundary checks.
+Unpack the image and compare all files to `data_wokwi` byte-for-byte before
+acceptance. The LittleFS partition remains 131,072 B.
+
+For groups D and E, record mounted used and total bytes from System or
+`GET /api/v1/diagnostics` before editing, after successive representative
+saves and after restart. Confirm persistence reaches saved and the latest
+configuration returns after restart, with no storage errors. Repeat with a
+representative large valid configuration and check recovery using the
+existing isolated storage diagnostics or a backed-up test image. Restore
+the original configuration after acceptance. The raw web total and
+non-erased blocks in the packaged image are separate from mounted
+allocation and transient save/recovery requirements.
+
+#### Focused UX-23, DIAG-01 and UX-22 retest
+
+- Check the Dashboard at desktop and mobile widths. Verify card order,
+  desktop columns, narrow stacking, readable icons and text, operational
+  NTP and Weather information, and existing Display, Network and
+  Configuration status. Open Services from navigation and from the old
+  #clock-weather fragment. Check DateTime, location and weather controls,
+  and confirm location status appears on Dashboard. Check System device
+  diagnostics and confirm NTP counters remain in the diagnostics REST
+  response. Apply and discard a Services draft and check persistence.
+- Observe the initial NTP status and one trace for each transition while
+  switching to invalid servers and restoring the working list. Confirm
+  repeated polls do not duplicate transition lines and the clock continues
+  running. Finish Group B8 and B26-B31.
+- Check browser day/month order, hour cycle and local timezone on Dashboard
+  and System. For a mismatch, compare the browser's effective locale and
+  hour cycle with its configured languages. Change matrix timezone and
+  time format and confirm the web timestamp format stays browser-local.
+- Complete Groups D and E, including mounted LittleFS use and representative
+  save, restart and recovery checks under Group E.
+
+#### CFG-02 focused Group D retest
+
+1. Start with Services timezone CET-1CEST,M3.5.0,M10.5.0/3, NTP interval
+   60 s, weather update interval 600 s, and Display Time sequence duration
+   15 s. Record the current ETag and wait for Saved on device.
+2. Select UTC in Services, then edit the Time duration to 20 s in Display
+   Sequence. Navigate directly back to Services from the focused input and
+   Apply. Check one PATCH contains UTC0 and the complete sequence array,
+   with 20,000 ms for the edited row. Verify the returned ETag is used and
+   Display reads 20 s without an external change message.
+3. Reverse the edit order, edit a second Display section, and change the
+   Weather update interval. Apply from a third editor. Confirm one PATCH
+   includes all changed fields, the restart-required indicator reflects
+   Weather, and unrelated settings are preserved.
+4. Apply another edit while persistence is pending. Check the PATCH uses the
+   latest ETag and wait for Saved on device. With an unsaved draft, change
+   the revision through another authorized session. Verify Apply blocks the
+   stale draft, then use Discard and Reload to reconcile the affected page.
+5. Restore original settings and complete Group E mounted capacity,
+   persistence and recovery checks.
+
+Run `node --test test/web-configuration.test.cjs` and
+`node test/web-shared-draft.browser.cjs` with Playwright available to Node.
+The browser fixture verifies requests and responses against a mocked
+configuration endpoint. The manual retest covers the running firmware.

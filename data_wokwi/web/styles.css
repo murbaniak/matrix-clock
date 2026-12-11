@@ -101,9 +101,27 @@ h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
 .notice { color: var(--error); }
 .dashboard {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
 }
+@media (max-width: 700px) {
+  .dashboard { grid-template-columns: 1fr; }
+}
+.icon-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+.icon {
+  width: 1em;
+  height: 1em;
+  display: inline-block;
+  vertical-align: -.12em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.status-icon { color: var(--muted); }
+.status-icon:has([href="#icon-success"]) { color: var(--accent); }
+.status-icon:has([href="#icon-warning"]) { color: var(--error); }
 .metrics { margin: .4rem 0 0; }
 .metrics div {
   display: flex;

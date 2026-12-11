@@ -122,8 +122,8 @@ Step 34 is ready to begin under the
 | 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
 | 34.4.2.1 | Complete. Web interface UX refinements and final horizontal layout accepted. |
 | 34.4.3.1 | Live Display and Overlay configuration (RT-01). Complete. 130/130 manual checks passed. |
-| 34.4.3.2 | Live DateTime configuration and NTP synchronization diagnostics |
-| 34.4.3.3 | Live Weather and Sensor configuration |
+| 34.4.3.2 | Complete. Live DateTime configuration and NTP synchronization diagnostics accepted, 208/208. |
+| 34.4.3.3 | Next. Live Weather and Sensor configuration |
 | 34.4.3.4 | Integration and acceptance |
 | 34.4.4 | Location and Regional Configuration |
 | 34.5 | System administration and device operations |
@@ -144,9 +144,10 @@ Step 34 is ready to begin under the
 
 - RT-01: Closed in Step 34.4.3.1.
 - UX-21: Closed after targeted manual retest.
-- UX-22: Correct status timestamps that show 12-hour formatting despite local regional preferences. Use consistent browser-local formatting across pages in Step 34.4.3.2, independently of matrix time format.
-- RT-02: Apply DateTime settings in Step 34.4.3.2 and Weather and Sensor settings in Step 34.4.3.3.
-- Step 34.4.3.2 retains NTP synchronization diagnostics improvements.
+- UX-22: Closed as expected browser behaviour. The reported browser confirmed en-US, Europe/Berlin and h12.
+- UX-23, DIAG-01 and CFG-02: Closed after targeted manual acceptance.
+- RT-02: Live DateTime accepted in Step 34.4.3.2. Live Weather and Sensor settings remain next in Step 34.4.3.3.
+- RES-02: Addressed for Step 34.4.3.2 by the combined 72 KiB asset guardrail. Group E observed 24,576 B of mounted LittleFS headroom. Continue asset and filesystem capacity monitoring.
 - RT-03: Investigate recurring Wokwi clock drift and verify periodic synchronization
   and drift correction during physical hardware testing in Step 32.
 
@@ -159,8 +160,7 @@ RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
 observed during Step 34.4.2.1, plus the 3,444 B minimum and reduced largest free block observed during Step 34.4.3.1.
 
-RES-02 tracks the 5 B JavaScript budget headroom. Review it before
-substantial web interface expansion.
+Track combined web asset size and LittleFS headroom before substantial web interface expansion.
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited

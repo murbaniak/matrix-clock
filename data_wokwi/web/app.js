@@ -9,7 +9,7 @@ const meter = document.getElementById('brightness-meter');
 const values = [...document.querySelectorAll('[data-value]')];
 
 const intervals = { display: 2000, sensors: 5000, diagnostics: 10000, config: 2000 };
-const pageRoutes = { dashboard: ['display', 'sensors'], display: ['display'], sensors: ['sensors'], 'clock-weather': ['sensors'], system: ['diagnostics'] };
+const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['diagnostics'] };
 const viewNames = new Map([
   ['time', 'Time'], ['date', 'Date'], ['indoor', 'Indoor temperature'],
   ['outdoor', 'Outdoor temperature'], ['scrolling', 'Scrolling text']
@@ -141,7 +141,8 @@ function reading(sample, format) {
 }
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const elapsed = ms => ms >= 3600000 ? number.format(ms / 3600000) + ' h' :
+const localTime = ms => new Date(ms).toLocaleString();
+const elapsed = ms => !isCount(ms) ? '—' : ms >= 3600000 ? number.format(ms / 3600000) + ' h' :
   ms >= 60000 ? number.format(ms / 60000) + ' min' : number.format(ms / 1000) + ' s';
 const bytes = count => isCount(count) ? number.format(count) + ' B' : '—';
 
@@ -151,6 +152,10 @@ function render() {
   const display = snapshots.display?.data;
   const sensors = snapshots.sensors?.data;
   const diagnostics = snapshots.diagnostics?.data;
+  const ntp = diagnostics?.ntp;
+  const weather = sensors?.weather;
+  const location = config?.body.device?.location;
+  const statuses = { ntp: ntp?.status, weather: weather?.status };
   const fahrenheit = config?.unit === 'fahrenheit';
   const temperature = ({ celsius }) =>
     number.format(fahrenheit ? celsius * 9 / 5 + 32 : celsius) + (fahrenheit ? ' °F' : ' °C');
@@ -160,7 +165,7 @@ function render() {
     const stale = mode !== 'connected' || confirmingBoot || errors[route] ||
       ((route === 'config' ? config.persistence === 'pending' : intervals[route]) &&
         Date.now() - snapshot.at > intervals[route] * 2);
-    const time = new Date(snapshot.at).toLocaleTimeString();
+    const time = localTime(snapshot.at);
     if (stale) return 'Last known · ' + time;
     return (route === 'config' && config.persistence !== 'pending' ? 'Config snapshot · ' : 'Last checked · ') + time;
   };
@@ -171,12 +176,18 @@ function render() {
     'brightness-mode': display ? label(display.brightnessMode) : '—',
     brightness: display ? Math.round(display.outputBrightness * 100 / 255) + '%' : '—',
     indoor: reading(sensors?.indoorTemperature, temperature),
-    outdoor: reading(sensors?.weather, temperature),
+    outdoor: weather?.status === 'valid' ? temperature(weather) : '—',
+    'weather-location': location?.latitude != null && location.longitude != null ? location.name || '—' : '—',
+    weather: weather ? label(weather.status) : 'Unavailable',
+    'outdoor-age': elapsed(weather?.ageMs),
     light: reading(sensors?.ambientLight, value => number.format(value.lux) + ' lx'),
     presence: reading(sensors?.presence, value =>
       value.moving && value.stationary ? 'Moving and stationary' :
         value.moving ? 'Moving' : value.stationary ? 'Stationary' : 'No presence'),
-    uptime: isCount(system?.uptimeMs) ? elapsed(system.uptimeMs) : '—',
+    uptime: elapsed(system?.uptimeMs),
+    ntp: ntp ? label(ntp.status) : '—',
+    'ntp-time': ntp?.lastSuccessfulSyncUtc == null ? '—' : localTime(ntp.lastSuccessfulSyncUtc * 1000),
+    'ntp-age': elapsed(ntp?.syncAgeMs),
     wifi: system ? (system.wifi.connected ? 'Connected' : 'Disconnected') : '—',
     ssid: config?.ssid || '—',
     ip: system?.wifi.ipv4 || '—',
@@ -193,12 +204,19 @@ function render() {
   };
   for (const route of ['system', 'config', 'display', 'sensors', 'diagnostics'])
     text[route + '-time'] = sampled(route);
-  for (const [id, sample] of [['indoor', sensors?.indoorTemperature], ['outdoor', sensors?.weather],
+  for (const [id, sample] of [['indoor', sensors?.indoorTemperature],
     ['light', sensors?.ambientLight], ['presence', sensors?.presence]])
     text[id + '-age'] = isCount(sample?.ageMs) ? 'Sample age ' + elapsed(sample.ageMs) : '';
   for (const node of values) {
     const next = text[node.dataset.value];
     if (node.textContent !== next) node.textContent = next;
+  }
+  for (const icon of document.querySelectorAll('[data-status-icon]')) {
+    const state = statuses[icon.dataset.statusIcon];
+    const glyph = ['synchronized', 'valid'].includes(state) ? 'success' :
+      ['overdue', 'stale', 'invalid'].includes(state) ? 'warning' : 'unavailable';
+    const href = '#icon-' + glyph;
+    if (icon.getAttribute('href') !== href) icon.setAttribute('href', href);
   }
   meter.hidden = !display;
   if (display) meter.value = display.outputBrightness;
@@ -317,7 +335,7 @@ function showPage(focusHeading) {
     return;
   }
 
-  const requested = hash.slice(1) || 'dashboard';
+  const requested = hash === '#clock-weather' ? 'services' : hash.slice(1) || 'dashboard';
   const page = pages.find(section => section.id === requested);
   const active = page || pages[0];
   pageId = active.id;
@@ -766,7 +784,7 @@ const timezones = [
 ];
 
 function clockFields(editor, parent) {
-  const date = group(parent, 'Date and time (restart required)');
+  const date = group(parent, 'Date and time');
   const path = 'services.dateTime.timezone';
   const tz = at(editor.base.body, path);
   let preset = timezones.some(([value]) => value === tz) ? tz : '';
@@ -897,11 +915,12 @@ function dirty(editor) {
 function observeConfig(config, edit, reloads = []) {
   for (const editor of Object.values(editors)) {
     const reload = reloads.includes(editor);
-    if (edit?.editor === editor || reload || (!editor.block && !dirty(editor))) {
+    const applied = edit && (edit.editor === editor || edit.editors?.includes(editor));
+    if (edit || reload || (!editor.block && !dirty(editor))) {
       if (reload) editor.reload = false;
       editor.block = '';
-      if (edit?.editor === editor) editor.notice = 'Configuration accepted.';
-      if (reload || edit?.editor === editor || !editor.base ||
+      if (applied) editor.notice = 'Configuration accepted.';
+      if (reload || applied || !editor.base ||
           [...editor.readers.keys(), 'display.brightness.automaticCorrectionPercent']
             .some(path => !same(at(editor.base.body, path), at(config.body, path)))) {
         populate(editor, config);
@@ -912,7 +931,7 @@ function observeConfig(config, edit, reloads = []) {
     }
     if (editor.base.tag !== config.tag && !editor.block) {
       editor.block = 'Configuration changed externally.';
-      if (mutation?.editor === editor && !edit) mutation = null;
+      mutation = null;
     }
   }
 }
@@ -920,11 +939,11 @@ function observeConfig(config, edit, reloads = []) {
 function mutationFailed(edit, error) {
   const editor = edit.editor;
   if (error.status === 412) {
-    editor.block = 'Configuration changed externally.';
+    for (const participant of edit.editors ?? [editor]) participant.block = 'Configuration changed externally.';
     urgent.add('config');
   } else if (error.kind !== 'http' || error.detail?.code === 'outcome_unknown' ||
       (error.status >= 500 && !['busy', 'request_canceled'].includes(error.detail?.code))) {
-    editor.block = 'Mutation outcome unknown. Reload to apply.';
+    for (const participant of edit.editors ?? [editor]) participant.block = 'Mutation outcome unknown. Reload to apply.';
     urgent.add('config');
   } else {
     editor.notice = (error.status === 422 ? 'Validation failed. ' : '') +
@@ -932,13 +951,15 @@ function mutationFailed(edit, error) {
   }
 }
 
+function configurationDrafts(reveal = false) {
+  return Object.values(editors).map(editor => {
+    const patch = editor.base ? pagePatch(editor) : {};
+    return { editor, patch, changed: Object.keys(patch).length > 0,
+      invalid: editor.base && validateEditor(editor, patch, reveal) };
+  });
+}
+
 function renderEditors(config) {
-  const location = config?.body.device?.location;
-  const resolved = document.getElementById('resolved-location');
-  const locationText = location?.latitude != null && location.longitude != null
-    ? 'Resolved location: ' + (location.name || '') + ' (' + location.latitude + ', ' + location.longitude + ')'
-    : config ? 'Location unresolved' : '';
-  if (resolved.textContent !== locationText) resolved.textContent = locationText;
   const display = editors.display.effective;
   if (display) {
     const output = snapshots.display?.data.outputBrightness;
@@ -946,31 +967,30 @@ function renderEditors(config) {
       (mode === 'connected' && !confirmingBoot && !errors.display ? '' : ' (last known)') : 'Output unavailable';
     if (display.textContent !== value) display.textContent = value;
   }
-  let unsaved = Boolean(mutation);
-  for (const editor of Object.values(editors)) {
-    const patch = editor.base ? pagePatch(editor) : {};
-    const changed = Object.keys(patch).length > 0;
-    const invalid = editor.base && validateEditor(editor, patch);
-    unsaved ||= changed;
-    const busy = mutation?.editor === editor || editor.reload;
+  const drafts = configurationDrafts();
+  const pending = drafts.filter(draft => draft.changed);
+  const block = pending.find(({ editor }) => editor.block)?.editor.block;
+  const invalid = pending.some(draft => draft.invalid);
+  const busy = Boolean(mutation || drafts.some(({ editor }) => editor.reload));
+  for (const { editor, changed } of drafts) {
     const words = [
-      mutation?.editor === editor ? 'Applying configuration' : editor.reload ? 'Reloading configuration' :
-        changed ? 'Unsaved browser edits' : '',
+      mutation ? 'Applying configuration' : editor.reload ? 'Reloading configuration' :
+        pending.length ? 'Unsaved browser edits' : '',
       config && { saved: 'Saved on device', pending: 'Accepted, awaiting persistence',
         failed: 'Device persistence failed' }[config.persistence],
-      config?.restart && 'Restart required', editor.block, editor.notice,
+      config?.restart && 'Restart required', block || editor.block, editor.notice,
       invalid && 'Check invalid settings',
-      changed && mode !== 'connected' && 'Apply unavailable offline'
+      pending.length && mode !== 'connected' && 'Apply unavailable offline'
     ].filter(Boolean).join(' · ');
     if (editor.status.textContent !== words) editor.status.textContent = words;
-    editor.content.disabled = Boolean(busy);
-    editor.apply.disabled = !changed || invalid || Boolean(mutation || busy || editor.block ||
+    editor.content.disabled = Boolean(mutation || editor.reload);
+    editor.apply.disabled = !pending.length || invalid || busy || Boolean(block ||
       confirmingBoot || mode !== 'connected' || !config);
-    editor.discard.disabled = !changed || Boolean(busy);
+    editor.discard.disabled = !changed || Boolean(mutation || editor.reload);
     editor.load.disabled = Boolean(mutation || editor.reload || mode === 'auth');
   }
   sizeActionBar();
-  if (unsaved) window.addEventListener('beforeunload', warnBeforeLeaving);
+  if (mutation || pending.length) window.addEventListener('beforeunload', warnBeforeLeaving);
   else window.removeEventListener('beforeunload', warnBeforeLeaving);
 }
 
@@ -1023,14 +1043,16 @@ function addEditor(id, build) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (editor.apply.disabled) return;
-    const patch = pagePatch(editor);
-    if (!Object.keys(patch).length || validateEditor(editor, patch, true)) {
+    const drafts = configurationDrafts(true).filter(draft => draft.changed);
+    const tag = snapshots.config?.data.tag;
+    if (!drafts.length || drafts.some(({ editor, invalid }) => invalid || editor.block || editor.base.tag !== tag)) {
       render();
       return;
     }
-    const body = JSON.stringify(patch);
+    // Editors own disjoint top-level configuration keys.
+    const body = JSON.stringify(Object.assign({}, ...drafts.map(draft => draft.patch)));
     editor.notice = new TextEncoder().encode(body).length > 4096 ? 'PATCH over 4,096 B.' : '';
-    if (!editor.notice) mutation = { editor, tag: editor.base.tag, body };
+    if (!editor.notice) mutation = { editor, editors: drafts.map(draft => draft.editor), tag, body };
     render();
     schedule();
   });
@@ -1042,5 +1064,5 @@ document.body.append(colorNames);
 
 addEditor('display', displayFields);
 addEditor('sensors', sensorFields);
-addEditor('clock-weather', clockFields);
+addEditor('services', clockFields);
 showPage(false);

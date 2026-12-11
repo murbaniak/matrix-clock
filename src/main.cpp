@@ -77,7 +77,7 @@ EventDispatcher eventDispatcher(eventQueue);
 // Application services
 // --------------------------------------------------
 
-DateTimeService dateTimeService(eventQueue);
+DateTimeService dateTimeService(eventQueue, configurationManager);
 
 WiFiService wifiService;
 OpenMeteoProvider weatherProvider;
@@ -501,7 +501,7 @@ bool initializeApplicationConfiguration()
     }
 
 #if MATRIX_CLOCK_READ_ONLY_HTTP
-    restDevelopmentServer.initialize(*config, credentialStorage, configurationManager);
+    restDevelopmentServer.initialize(*config, credentialStorage, configurationManager, dateTimeService);
 #endif
     if (!initializeServices(config->services))
     {

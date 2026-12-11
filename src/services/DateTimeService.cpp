@@ -6,15 +6,16 @@
 
 #include <time.h>
 #include <cstdlib>
+#include <cstring>
 
 #include "../app/AppEvents.h"
+#include "../config/ConfigurationManager.h"
 
-std::atomic<bool>
-    DateTimeService::_syncReceived{false};
+DateTimeService* DateTimeService::_callbackTarget = nullptr;
 
 DateTimeService::DateTimeService(
-    EventQueue& eventQueue)
-    : _eventQueue(eventQueue)
+    EventQueue& eventQueue, const ConfigurationManager& configuration)
+    : _eventQueue(eventQueue), _configuration(configuration)
 {
 }
 
@@ -74,7 +75,25 @@ DateTimeMode DateTimeService::getMode() const
 
 bool DateTimeService::hasSynchronized() const
 {
-    return _hasSynchronized.load(std::memory_order_relaxed);
+    portENTER_CRITICAL(&_syncLock);
+    const bool synchronized = _syncCount != 0;
+    portEXIT_CRITICAL(&_syncLock);
+    return synchronized;
+}
+
+DateTimeService::Synchronization DateTimeService::synchronization() const
+{
+    portENTER_CRITICAL(&_syncLock);
+    Synchronization result{"waiting", _lastUtc, 0, _syncCount, _intervalMs};
+    if (result.count)
+        result.ageMs = monotonicMs() - _lastSyncMs;
+    portEXIT_CRITICAL(&_syncLock);
+
+    if (_runtimeConfig.mode == DateTimeMode::Simulated)
+        result.status = "simulated";
+    else if (result.count)
+        result.status = result.ageMs > 2ULL * result.intervalMs ? "overdue" : "synchronized";
+    return result;
 }
 
 void DateTimeService::taskEntry(void* parameter)
@@ -92,72 +111,44 @@ uint64_t DateTimeService::monotonicMs()
     ) / 1000ULL;
 }
 
-void DateTimeService::onTimeSynchronized(
-    struct timeval* /* timeValue */)
+void DateTimeService::onTimeSynchronized(struct timeval* timeValue)
 {
-    _syncReceived.store(
-        true,
-        std::memory_order_relaxed
-    );
+    auto& service = *_callbackTarget;
+    portENTER_CRITICAL(&service._syncLock);
+    service._lastSyncMs = monotonicMs();
+    service._lastUtc = timeValue->tv_sec;
+    if (service._syncCount != UINT32_MAX)
+        ++service._syncCount;
+    portEXIT_CRITICAL(&service._syncLock);
 }
 
 void DateTimeService::updateNtp()
 {
-    if (!_ntpStarted && WiFi.status() == WL_CONNECTED)
+    bool changed = _intervalMs != _config.syncIntervalMs;
+    for (size_t i = 0; i < ConfigurationLimits::MaxNtpServers; ++i)
+        changed |= std::strcmp(_activeServers[i], _config.ntpServers[i]) != 0;
+
+    if (changed && WiFi.status() == WL_CONNECTED)
     {
-        Serial.println("[DATETIME] Starting NTP synchronization");
-
-        Serial.printf(
-            "[DATETIME] Primary NTP server: %s\r\n",
-            _config.ntpServers[0]
-        );
-
-        sntp_set_time_sync_notification_cb(
-            onTimeSynchronized
-        );
-
-        sntp_set_sync_interval(
-            _config.syncIntervalMs
-        );
-
-        configTzTime(
-            _config.timezone,
-            _config.ntpServers[0],
-            _config.ntpServers[1][0] != '\0'
-                ? _config.ntpServers[1] : nullptr,
-            _config.ntpServers[2][0] != '\0'
-                ? _config.ntpServers[2] : nullptr
-        );
-
-        _ntpStarted = true;
-    }
-
-    if (_syncReceived.exchange(
-            false,
-            std::memory_order_relaxed))
-    {
-        _hasSynchronized.store(true, std::memory_order_relaxed);
-
-        const time_t now = time(nullptr);
-
-        struct tm localTime{};
-
-        if (localtime_r(&now, &localTime) != nullptr)
+        if (_intervalMs)
+            esp_sntp_stop();
+        else
         {
-            char text[64]{};
-
-            strftime(
-                text,
-                sizeof(text),
-                "%Y-%m-%d %H:%M:%S %Z",
-                &localTime
-            );
-
-            Serial.printf(
-                "[DATETIME] NTP synchronized: %s\r\n",
-                text
-            );
+            _callbackTarget = this;
+            sntp_set_time_sync_notification_cb(onTimeSynchronized);
         }
+
+        std::memcpy(_activeServers, _config.ntpServers, sizeof(_activeServers));
+        // The setter does not reschedule a poll that lwIP has already queued.
+        sntp_set_sync_interval(_config.syncIntervalMs);
+        portENTER_CRITICAL(&_syncLock);
+        _intervalMs = _config.syncIntervalMs;
+        portEXIT_CRITICAL(&_syncLock);
+        configTzTime(_config.timezone, _activeServers[0],
+            _activeServers[1][0] ? _activeServers[1] : nullptr,
+            _activeServers[2][0] ? _activeServers[2] : nullptr);
+        Serial.printf("[DATETIME] NTP polling: %s (%lu ms)\r\n",
+            _activeServers[0], static_cast<unsigned long>(_intervalMs));
     }
 }
 
@@ -274,14 +265,38 @@ void DateTimeService::run()
     setenv("TZ", _config.timezone, 1);
     tzset();
 
+    const char* previousStatus = nullptr;
     TickType_t lastWakeTime = xTaskGetTickCount();
 
     for (;;)
     {
+        if (_configuration.copyDateTimeConfig(_config, _revision))
+        {
+            const char* timezone = std::getenv("TZ");
+            if (!timezone || std::strcmp(timezone, _config.timezone))
+            {
+                setenv("TZ", _config.timezone, 1);
+                tzset();
+            }
+        }
+
         if (_runtimeConfig.mode == DateTimeMode::Ntp)
         {
             updateNtp();
         }
+
+        const auto sync = synchronization();
+        if (sync.count != _loggedCount)
+        {
+            _loggedCount = sync.count;
+            Serial.printf("[DATETIME] NTP synchronized: UTC %lld (%lu responses)\r\n",
+                static_cast<long long>(sync.lastUtc), static_cast<unsigned long>(sync.count));
+        }
+        if (!previousStatus)
+            Serial.printf("[DATETIME] NTP status: %s\r\n", sync.status);
+        else if (std::strcmp(previousStatus, sync.status))
+            Serial.printf("[DATETIME] NTP status: %s -> %s\r\n", previousStatus, sync.status);
+        previousStatus = sync.status;
 
         publishDateTime();
 

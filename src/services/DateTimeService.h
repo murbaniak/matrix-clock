@@ -1,7 +1,6 @@
 #pragma once
 
 #include <Arduino.h>
-#include <atomic>
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -10,10 +9,12 @@
 #include "../config/DateTimeConfig.h"
 #include "../config/DateTimeRuntimeConfig.h"
 
+class ConfigurationManager;
+
 class DateTimeService
 {
 public:
-    explicit DateTimeService(EventQueue& eventQueue);
+    DateTimeService(EventQueue& eventQueue, const ConfigurationManager& configuration);
 
     DateTimeService(const DateTimeService&) = delete;
     DateTimeService& operator=(const DateTimeService&) = delete;
@@ -23,6 +24,16 @@ public:
         const DateTimeRuntimeConfig& runtimeConfig = {}
     );
 
+    struct Synchronization
+    {
+        const char* status;
+        int64_t lastUtc;
+        uint64_t ageMs;
+        uint32_t count;
+        uint32_t intervalMs;
+    };
+
+    Synchronization synchronization() const;
     DateTimeMode getMode() const;
     bool hasSynchronized() const;
 
@@ -34,6 +45,8 @@ private:
     static constexpr uint32_t PublishIntervalMs = 1000;
 
     EventQueue& _eventQueue;
+    const ConfigurationManager& _configuration;
+    uint32_t _revision = 0;
 
     DateTimeConfig _config{};
     DateTimeRuntimeConfig _runtimeConfig{};
@@ -42,10 +55,16 @@ private:
 
     uint64_t _startMs = 0;
 
-    bool _ntpStarted = false;
-    std::atomic<bool> _hasSynchronized{false};
+    // lwIP retains pointers to these names until SNTP is stopped.
+    decltype(DateTimeConfig::ntpServers) _activeServers{};
+    mutable portMUX_TYPE _syncLock = portMUX_INITIALIZER_UNLOCKED;
+    uint32_t _intervalMs = 0;
+    uint32_t _syncCount = 0;
+    uint32_t _loggedCount = 0;
+    int64_t _lastUtc = 0;
+    uint64_t _lastSyncMs = 0;
 
-    static std::atomic<bool> _syncReceived;
+    static DateTimeService* _callbackTarget;
 
     static void taskEntry(void* parameter);
     static void onTimeSynchronized(struct timeval* tv);

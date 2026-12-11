@@ -160,7 +160,7 @@ namespace ConfigurationOwnershipTest
             snapshot->config.display.temperatureUnit == TemperatureUnit::Fahrenheit &&
             !snapshot->config.display.views.time.blinkColon &&
             std::strcmp(snapshot->config.services.dateTime.ntpServers[2], "c.example") == 0 &&
-            snapshot->restartRequired &&
+            !snapshot->restartRequired &&
             apply("{}", initial, 200) == Result::RevisionConflict &&
             apply("{}", snapshot->revision, 200) == Result::Success &&
             !manager->settingsSaveReady(5099) && manager->settingsSaveReady(5100) &&
@@ -202,7 +202,7 @@ namespace ConfigurationOwnershipTest
             std::strcmp(snapshot->config.display.views.scrolling.text, "REST API TEST") == 0 &&
             snapshot->config.display.views.scrolling.appearance.foregroundColor == MatrixColor(255, 0, 0) &&
             apply(R"({"services":{"dateTime":{"ntpServers":["pool.ntp.org","time.google.com"]}}})", 1) &&
-            snapshot->restartRequired && !snapshot->config.services.dateTime.ntpServers[2][0] &&
+            !snapshot->restartRequired && !snapshot->config.services.dateTime.ntpServers[2][0] &&
             apply(original, 1) && apply(original, 0) && !snapshot->restartRequired;
     }
 
@@ -340,7 +340,47 @@ namespace ConfigurationOwnershipTest
                !manager->copyDisplayConfig(*display, revision) && !manager->settingsSaveReady(5199) &&
                !snapshot->restartRequired &&
                apply(R"({"services":{"dateTime":{"timezone":"UTC0"}},"display":{"manualViewTimeoutMs":8000}})", 300) &&
-               snapshot->restartRequired;
+               !snapshot->restartRequired;
+    }
+
+    inline bool dateTimeHandoff(const ViewRegistry& registry)
+    {
+        using Result = ConfigurationUpdateResult;
+        auto manager = std::unique_ptr<ConfigurationManager>(new (std::nothrow) ConfigurationManager);
+        auto snapshot = std::unique_ptr<ConfigurationSnapshot>(new (std::nothrow) ConfigurationSnapshot);
+        auto errors = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult);
+        if (!manager || !snapshot || !errors)
+            return false;
+
+        manager->setBootId({6});
+        if (!manager->begin(ConfigurationProfile::Wokwi, registry, *errors) || !manager->copySnapshot(*snapshot))
+            return false;
+
+        const auto apply = [&](const char* text, uint64_t now)
+        {
+            JsonDocument patch;
+            uint8_t appended = 0;
+            return !deserializeJson(patch, text) &&
+                manager->applyMergePatch(patch, snapshot->revision, now, registry, appended) == Result::Success &&
+                manager->copySnapshot(*snapshot);
+        };
+
+        constexpr const char* latest =
+            R"({"services":{"dateTime":{"timezone":"UTC-12","syncIntervalMs":15000,"ntpServers":["latest.example"]}}})";
+        if (!apply(R"({"services":{"dateTime":{"syncIntervalMs":30000,"ntpServers":["old.example"]}}})", 100) ||
+            snapshot->restartRequired || !apply(latest, 200) || snapshot->restartRequired ||
+            !manager->settingsSaveReady(5200) || manager->settingsSaveReady(5199))
+            return false;
+
+        DateTimeConfig runtime;
+        uint32_t revision = 0;
+        return manager->copyDateTimeConfig(runtime, revision) && revision == snapshot->revision.revision &&
+               std::strcmp(runtime.timezone, "UTC-12") == 0 && runtime.syncIntervalMs == 15000 &&
+               std::strcmp(runtime.ntpServers[0], "latest.example") == 0 && !runtime.ntpServers[1][0] &&
+               apply(latest, 300) && !manager->copyDateTimeConfig(runtime, revision) &&
+               apply(R"({"services":{"dateTime":{"timezone":"UTC0"},"weather":{"requestTimeoutMs":12000}}})", 400) &&
+               snapshot->restartRequired && manager->copyDateTimeConfig(runtime, revision) &&
+               std::strcmp(runtime.timezone, "UTC0") == 0 && runtime.syncIntervalMs == 15000;
     }
 
 }

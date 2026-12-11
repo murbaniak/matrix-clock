@@ -9,13 +9,14 @@
 #include <esp_http_server.h>
 
 class CredentialStorage;
+class DateTimeService;
 class ConfigurationManager;
 
 class RestDevelopmentServer
 {
 public:
     void initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
-                    const ConfigurationManager& configuration);
+                    const ConfigurationManager& configuration, const DateTimeService& dateTime);
     void permit(bool permitted) { _permitted.store(permitted); }
     void updateNetwork(uint32_t address, uint64_t now);
     bool needsRuntime() const { return _serving.load(); }
@@ -33,6 +34,7 @@ private:
     esp_err_t respondSnapshot(httpd_req_t* request, ConfigurationMailbox::Request snapshot);
     esp_err_t exchange(httpd_req_t* request, ConfigurationMailbox::Request command, bool password = false);
 
+    const DateTimeService* _dateTime = nullptr;
     const ConfigurationManager* _configuration = nullptr;
     const CredentialStorage* _credentials = nullptr; // Published before listener startup.
     unsigned _consecutiveFailures = 0; // HTTP task only.

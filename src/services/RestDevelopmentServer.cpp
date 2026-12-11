@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include "DateTimeService.h"
 #include "RestBasicAuth.h"
 #include "RestRuntimeCommand.h"
 #include "WebAssets.h"
@@ -333,8 +334,9 @@ namespace
 }
 
 void RestDevelopmentServer::initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
-                                       const ConfigurationManager& configuration)
+                                       const ConfigurationManager& configuration, const DateTimeService& dateTime)
 {
+    _dateTime = &dateTime;
     _credentials = &credentials;
     _configuration = &configuration;
     std::strcpy(_deviceName, config.device.name);
@@ -803,6 +805,25 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
             RestReadModel::diagnostics(root, heap_caps_get_free_size(InternalHeap),
                 heap_caps_get_minimum_free_size(InternalHeap), heap_caps_get_largest_free_block(InternalHeap),
                 total, used, _displayStack.load(), _weatherStack.load(), uxTaskGetStackHighWaterMark(nullptr));
+            const auto sync = _dateTime->synchronization();
+            auto ntp = root["ntp"].to<JsonObject>();
+            ntp["status"] = sync.status;
+            ntp["hasSynchronized"] = sync.count != 0;
+            ntp["successfulSyncCount"] = sync.count;
+            if (sync.count)
+            {
+                ntp["lastSuccessfulSyncUtc"] = sync.lastUtc;
+                ntp["syncAgeMs"] = sync.ageMs;
+            }
+            else
+            {
+                ntp["lastSuccessfulSyncUtc"] = nullptr;
+                ntp["syncAgeMs"] = nullptr;
+            }
+            if (sync.intervalMs)
+                ntp["activeSyncIntervalMs"] = sync.intervalMs;
+            else
+                ntp["activeSyncIntervalMs"] = nullptr;
             break;
         }
         default:

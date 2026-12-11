@@ -715,7 +715,7 @@ components:
       additionalProperties: false
     Diagnostics:
       type: "object"
-      required: ["freeHeapBytes","minimumFreeHeapBytes","largestFreeBlockBytes","littleFs","taskStackHeadroomBytes"]
+      required: ["freeHeapBytes","minimumFreeHeapBytes","largestFreeBlockBytes","littleFs","taskStackHeadroomBytes","ntp"]
       properties:
         freeHeapBytes:
           type: "integer"
@@ -742,6 +742,30 @@ components:
           additionalProperties:
             type: ["integer","null"]
             minimum: 0
+        ntp:
+          type: "object"
+          required: ["status","hasSynchronized","lastSuccessfulSyncUtc","syncAgeMs","successfulSyncCount","activeSyncIntervalMs"]
+          properties:
+            status:
+              enum: ["waiting","synchronized","overdue","simulated"]
+            hasSynchronized:
+              type: "boolean"
+            lastSuccessfulSyncUtc:
+              description: "UTC Unix epoch seconds captured from the successful native SNTP callback."
+              type: ["integer","null"]
+            syncAgeMs:
+              description: "Monotonic milliseconds elapsed since the last successful callback."
+              type: ["integer","null"]
+              minimum: 0
+            successfulSyncCount:
+              type: "integer"
+              minimum: 0
+              maximum: 4294967295
+            activeSyncIntervalMs:
+              type: ["integer","null"]
+              minimum: 15000
+              maximum: 4294967295
+          additionalProperties: false
       additionalProperties: false
     Accepted:
       type: "object"

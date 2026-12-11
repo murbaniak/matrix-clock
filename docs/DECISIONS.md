@@ -355,3 +355,14 @@ to deliver Display changes. The display task reads the latest revision into
 one static scratch configuration and mutates views and sequence outside the
 lock. The existing brightness policy and manual adjustment paths remain
 separate. Service restart metadata still compares against startup services.
+
+### Step 34.4.3.2 DateTime and web capacity
+
+The DateTime task consumes the latest accepted DateTime settings using the
+existing configuration snapshot lock. Timezone edits leave native SNTP
+running. Effective server and interval edits restart native polling once
+when connected so an already queued poll cannot retain the previous delay.
+
+The Wokwi pre-build check enforces a combined 72 KiB web asset budget and
+reports each file's size. This replaces per-file caps and leaves the
+128 KiB LittleFS partition and configuration storage safety checks in place.

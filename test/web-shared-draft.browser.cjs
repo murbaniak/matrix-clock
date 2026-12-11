@@ -1,0 +1,161 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+
+function merge(target, patch) {
+  for (const [key, value] of Object.entries(patch)) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) merge(target[key], value);
+    else target[key] = value;
+  }
+}
+
+async function check(browser) {
+  const config = JSON.parse(fs.readFileSync('data_wokwi/config.json', 'utf8').replace(/^\uFEFF/, ''));
+  const timeIndex = config.display.sequence.findIndex(row => row.id === 'time');
+  config.display.sequence[timeIndex].durationMs = 15000;
+  config.services.dateTime.syncIntervalMs = 60000;
+  config.services.weather.updateIntervalMs = 600000;
+  let revision = 1, persistence = 'saved', restart = false;
+  const tag = () => '"' + 'a'.repeat(32) + '-' + revision + '"';
+  const patches = [], errors = [];
+  let heldRead;
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
+  await page.route('http://clock.test/**', async route => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname === '/') return route.fulfill({ path: 'data_wokwi/web/index.html' });
+    if (pathname.startsWith('/web/')) return route.fulfill({ path: 'data_wokwi' + pathname });
+    if (pathname.endsWith('/config')) {
+      if (request.method() === 'PATCH') {
+        const patch = request.postDataJSON(), match = request.headers()['if-match'];
+        patches.push({ patch, match });
+        if (match !== tag()) return route.fulfill({ status: 412, json: {} });
+        merge(config, patch);
+        restart ||= Boolean(patch.services?.weather);
+        revision++;
+        persistence = 'pending';
+      }
+      if (request.method() === 'GET' && heldRead) {
+        const held = heldRead;
+        heldRead = null;
+        held.started();
+        await held.release;
+      }
+      return route.fulfill({ json: config, headers: {
+        ETag: tag(), 'X-Config-Persistence': persistence, 'X-Config-Restart-Required': String(restart)
+      } });
+    }
+    if (pathname.endsWith('/system')) return route.fulfill({ json: {
+      deviceName: 'Clock', wifi: { connected: true, ipv4: '10.0.0.1' }
+    } });
+    return route.abort();
+  });
+  try {
+    await page.goto('http://clock.test/#services');
+    const section = async name => {
+      await page.getByRole('navigation', { name: 'Clock settings' }).getByRole('link', { name, exact: true }).click();
+      await page.getByRole('heading', { name, level: 1, exact: true }).waitFor();
+    };
+    const tab = name => page.getByRole('navigation', { name: 'Display section' }).getByRole('button', { name, exact: true }).click();
+    const button = name => page.getByRole('button', { name, exact: true });
+    const timezone = page.getByLabel('Timezone (standard UTC offset)', { exact: true });
+    const duration = () => page.getByLabel('Duration (s)', { exact: true }).nth(timeIndex);
+    const status = text => page.locator('section:not([hidden]) .edit-actions [role=status]').filter({ hasText: text }).waitFor();
+    const editDuration = async seconds => {
+      await section('Display');
+      await tab('Sequence');
+      await duration().fill(String(seconds));
+    };
+    const apply = async (releaseRead = () => {}) => {
+      const expected = tag();
+      assert.deepEqual(errors, []);
+      const accepted = page.waitForResponse(response =>
+        response.url().endsWith('/config') && response.request().method() === 'PATCH');
+      await button('Apply').click();
+      releaseRead();
+      const response = await accepted;
+      assert.equal(response.status(), 200);
+      assert.equal(response.headers().etag, tag());
+      assert.deepEqual(await response.json(), config);
+      await status('Configuration accepted.');
+      assert.equal(patches.at(-1).match, expected);
+      assert.equal(await button('Apply').isDisabled(), true);
+    };
+
+    const unrelated = structuredClone(config.device);
+    await timezone.selectOption('UTC0');
+    await editDuration(20);
+    await section('Services');
+    await apply();
+    assert.equal(patches[0].patch.services.dateTime.timezone, 'UTC0');
+    assert.equal(patches[0].patch.display?.sequence[timeIndex].durationMs, 20000, 'Services Apply must send the Display sequence');
+    assert.equal(config.display.sequence[timeIndex].durationMs, 20000);
+    await section('Display');
+    assert.equal(await duration().inputValue(), '20');
+    assert.doesNotMatch(await page.locator('#display .edit-actions').textContent(), /externally|Unsaved/);
+
+    await editDuration(21);
+    await tab('General');
+    await page.getByLabel('Manual view timeout (s)', { exact: true }).fill('9');
+    await section('Services');
+    await timezone.selectOption('CET-1CEST,M3.5.0,M10.5.0/3');
+    await page.getByLabel('Update interval (s)', { exact: true }).fill('601');
+    await section('Sensors');
+    await apply();
+    assert.equal(patches[1].patch.display.sequence[timeIndex].durationMs, 21000);
+    assert.equal(patches[1].patch.display.manualViewTimeoutMs, 9000);
+    assert.equal(patches[1].patch.services.dateTime.timezone, 'CET-1CEST,M3.5.0,M10.5.0/3');
+    assert.equal(patches[1].patch.services.weather.updateIntervalMs, 601000);
+    await status('Restart required');
+    assert.deepEqual(config.device, unrelated);
+
+    await section('Services');
+    await timezone.selectOption('UTC0');
+    let releaseRead;
+    const started = new Promise(resolve => {
+      heldRead = { started: resolve, release: new Promise(release => { releaseRead = release; }) };
+    });
+    await button('Refresh status').click();
+    await started;
+    await apply(() => {
+      assert.equal(patches.length, 2, 'PATCH must wait for the outstanding GET');
+      releaseRead();
+    });
+    persistence = 'saved';
+    await status('Saved on device');
+
+    await editDuration(22);
+    await section('Services');
+    revision++;
+    config.display.sequence[timeIndex].durationMs = 23000;
+    await button('Refresh status').click();
+    await status('Configuration changed externally.');
+    assert.equal(await button('Apply').isDisabled(), true);
+    await section('Display');
+    assert.equal(await duration().inputValue(), '22');
+    await button('Discard').click();
+    await button('Reload configuration').click();
+    await status('Saved on device');
+    await page.waitForFunction(index => document.querySelectorAll('#display ol.edit-array input')[index]?.value === '23', timeIndex);
+    assert.equal(patches.length, 3);
+    assert.equal(await button('Apply').isDisabled(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.MATRIX_CLOCK_BROWSER || undefined, headless: true });
+  try {
+    await check(browser);
+    console.log('PASS cross-page PATCH, persistence, external conflict, Discard and Reload');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

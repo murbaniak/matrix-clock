@@ -61,6 +61,7 @@ public:
     void setBootId(const ConfigurationBootId& id) { _bootId = id; }
     ConfigurationUpdateResult applyMergePatch(JsonDocument& patch, const ConfigurationRevision& expected,
         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
+    bool copyDateTimeConfig(DateTimeConfig& config, uint32_t& revision) const;
     bool copyDisplayConfig(DisplayConfig& display, uint32_t& revision) const;
     bool copySnapshot(ConfigurationSnapshot& snapshot) const;
     ConfigurationUpdateResult applyEdit(const ConfigurationEdit& edit, const ConfigurationRevision& expected,

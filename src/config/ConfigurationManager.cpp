@@ -12,18 +12,23 @@
 
 namespace
 {
-    bool sameServices(const ServicesConfig& a, const ServicesConfig& b)
+    bool sameServices(const ServicesConfig& a, const ServicesConfig& b, bool includeDateTime = true)
     {
         const auto& x = a.wifi;
         const auto& y = b.wifi;
         if (x.enabled != y.enabled || std::strncmp(x.ssid, y.ssid, sizeof(x.ssid)) || x.channel != y.channel ||
             x.connectionTimeoutMs != y.connectionTimeoutMs || x.reconnectDelayMs != y.reconnectDelayMs ||
-            x.pollIntervalMs != y.pollIntervalMs || std::strncmp(a.dateTime.timezone, b.dateTime.timezone, sizeof(a.dateTime.timezone)) ||
-            a.dateTime.syncIntervalMs != b.dateTime.syncIntervalMs)
+            x.pollIntervalMs != y.pollIntervalMs)
             return false;
-        for (size_t i = 0; i < ConfigurationLimits::MaxNtpServers; ++i)
-            if (std::strncmp(a.dateTime.ntpServers[i], b.dateTime.ntpServers[i], sizeof(a.dateTime.ntpServers[i])))
+        if (includeDateTime)
+        {
+            if (std::strcmp(a.dateTime.timezone, b.dateTime.timezone) ||
+                a.dateTime.syncIntervalMs != b.dateTime.syncIntervalMs)
                 return false;
+            for (size_t i = 0; i < ConfigurationLimits::MaxNtpServers; ++i)
+                if (std::strcmp(a.dateTime.ntpServers[i], b.dateTime.ntpServers[i]))
+                    return false;
+        }
         const auto& u = a.weather;
         const auto& v = b.weather;
         return u.enabled == v.enabled && u.provider == v.provider && u.updateIntervalMs == v.updateIntervalMs &&
@@ -391,6 +396,19 @@ bool ConfigurationManager::copyDisplayConfig(DisplayConfig& display, uint32_t& r
     return changed;
 }
 
+bool ConfigurationManager::copyDateTimeConfig(DateTimeConfig& config, uint32_t& revision) const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const bool changed = _initialized && !_resetLocked && _revision != revision;
+    if (changed)
+    {
+        config = _config.services.dateTime;
+        revision = _revision;
+    }
+    portEXIT_CRITICAL(&_snapshotLock);
+    return changed;
+}
+
 bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
 {
     portENTER_CRITICAL(&_snapshotLock);
@@ -402,7 +420,7 @@ bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
         snapshot.persistence = _saveFailed ? ConfigurationPersistence::Failed :
             _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
         snapshot.runtime = _runtime;
-        snapshot.restartRequired = !sameServices(_config.services, _startupServices);
+        snapshot.restartRequired = !sameServices(_config.services, _startupServices, false);
     }
     portEXIT_CRITICAL(&_snapshotLock);
     return ready;

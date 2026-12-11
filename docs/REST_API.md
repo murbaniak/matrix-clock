@@ -115,7 +115,7 @@ All API responses use `Cache-Control: no-store`. [OpenAPI 3.1 contract](openapi.
 | POST `/api/v1/system/password` | 204 after the new administrator verifier is persisted and selected. |
 | GET `/api/v1/display` | 200. Active normal view ID or null, mode, brightness mode, effective output brightness (0?255), presence restriction and brightness overlay flag. |
 | GET `/api/v1/sensors` | 200. Indoor Celsius, weather Celsius, lux and presence flags with effective status and monotonic sample age. |
-| GET `/api/v1/diagnostics` | 200. Free/minimum internal heap, largest free block, LittleFS usage and available task stack headroom. Unavailable metrics are null. No raw logs or credentials. |
+| GET `/api/v1/diagnostics` | 200. Free/minimum internal heap, largest free block, LittleFS usage, available task stack headroom and NTP status. Unavailable metrics are null. No raw logs or credentials. |
 | POST `/api/v1/display/navigation` | 200. Body `{"action":"next"}`, followed by the resulting display snapshot. 409 while settings or brightness feedback blocks navigation, when the display is blanked by presence policy, or when no different eligible view exists. No synthetic button or presence renewal. |
 | POST `/api/v1/system/restart` | 202. Body `{"confirm":"restart"}`. The owner flushes confirmed settings and brightness before accepting. A failed flush keeps the device running. |
 | POST `/api/v1/system/factory-reset` | 202. Body `{"confirm":"factory-reset"}`. Start the existing journaled reset on the owner and clear Wi-Fi and administrator credentials. Preserve unrelated storage. |
@@ -177,7 +177,7 @@ are read-only. Validate the resulting full candidate, including ranges and
 cross-field constraints, before changing anything. Reject the entire patch
 on failure. Apply a changed candidate as one authoritative revision and send
 the accepted settings to existing task owners at their scheduling boundaries.
-A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime and Weather service edits retain restart-required behavior. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 16 reference](CONFIGURATION.md)
+A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather service edits retain restart-required behavior. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 16 reference](CONFIGURATION.md)
 
 ### Configuration PATCH properties
 
@@ -198,7 +198,7 @@ for the full accepted values and relationships.
 | `display.views.{time,date,indoor,outdoor,scrolling}.appearance`, `display.overlays.{brightness,settings}.appearance` | Only the leaves listed here are writable, live | `foregroundColor` and `backgroundColor` take palette names or `#RRGGBBWW`. `foregroundBrightness` and `backgroundBrightness` are 0–255. `alignment`, `overflow`, and `scrollMode` use the [schema enums](CONFIGURATION.md#view-and-overlay-appearance). `scrollSpeed` is 1–65,535 px/s, `scrollGapPixels` is 0–65,535 px, and `scrollStartDelayMs` and `scrollEndDelayMs` are uint32 milliseconds. |
 | `display.overlays.brightness.durationMs`, `display.overlays.settings.{inactivityTimeoutMs,editingForegroundColor}` | Writable, live | Positive uint32 milliseconds and palette or RGBW color. |
 | `sensors.{ambientLight,temperature,presence}.enabled`, `sensors.presence.{inactivityTimeoutMs,inactiveMode,dimBrightnessPercent}` | Writable, live | Boolean enable flags, 30,000–1,800,000 ms timeout, `dimmed` or `off`, and 5–100% dim brightness. |
-| `services.dateTime.{timezone,ntpServers,syncIntervalMs}` | Writable, restart | POSIX timezone, one to three server slots replaced together, and 15,000–4,294,967,295 ms. The first server is required. The response pads omitted trailing server slots with empty strings. |
+| `services.dateTime.{timezone,ntpServers,syncIntervalMs}` | Writable, live | POSIX timezone, one to three server slots replaced together, and 15,000–4,294,967,295 ms. The first server is required. The response pads omitted trailing server slots with empty strings. |
 | `services.weather.{enabled,provider,updateIntervalMs,retryIntervalMs,requestTimeoutMs,staleTimeoutMs}` | Writable, restart | Boolean, `openMeteo`, update 5 min–24 h, retry 30 s through the update interval, request 1–30 s, stale greater than update and at most 48 h. |
 | `device.location.{countryCode,postalCode}` | Writable, live through the weather owner | Assigned uppercase ISO 3166-1 alpha-2 code and up to 16 ASCII letters, digits, spaces, hyphens or periods with at least one alphanumeric character for nonempty input. Empty inputs leave the location unresolved. An input change clears the resolved name and coordinates and supersedes the old resolution generation. Weather resolves usable inputs asynchronously and publishes its result separately. |
 | `device.name`, `device.location.{name,latitude,longitude}`, `schemaVersion`, `services.wifi.*` | Read-only | Wi-Fi writes are deferred to Step 35. Credentials, internal flags and runtime state are outside PATCH. |
@@ -396,3 +396,20 @@ A GET during saving can still return pending. Subsequent GETs observe saved
 or failed once the owner publishes that state. Resource-unavailable responses
 remain possible if the request-local snapshot cannot be allocated or the
 listener is stopping. PATCH and password changes retain the mailbox deadline.
+
+
+### NTP diagnostics
+
+`GET /api/v1/diagnostics` includes an `ntp` object in the existing response.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `waiting` until the first successful callback, `synchronized` through twice the active interval, `overdue` beyond twice the interval, or `simulated` in explicit simulation mode. |
+| `hasSynchronized` | Whether native SNTP reported a success this boot. Remains true through disconnects, reconfiguration and overdue status. |
+| `lastSuccessfulSyncUtc` | UTC Unix epoch seconds from the last successful native callback, or null before the first success. |
+| `syncAgeMs` | Monotonic milliseconds since that callback, or null before the first success. |
+| `successfulSyncCount` | Successful native callbacks this boot, saturating at the maximum unsigned 32-bit value. |
+| `activeSyncIntervalMs` | Interval applied to native polling, or null before polling has started or in simulated mode. An offline edit to the server list or interval becomes active after reconnection. |
+
+An overdue reading is informational. Display time continues to use the ESP32 system clock.
+The System page renders timestamps in the browser's default locale and local timezone.

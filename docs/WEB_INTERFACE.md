@@ -68,7 +68,7 @@ values. The firmware remains the authoritative validator.
 | Display → Brightness and sequence | **Live** brightness mode, manual percentage, manual view timeout, curve and sequence array. | Advanced brightness policy fields are read-only. |
 | Display → Views and overlays | **Live** view modes, appearance, duration policies, date format, icons, scrolling text and overlay settings. | Place duration and content tuning in collapsed advanced sections. Regional presentation controls are in Display General. |
 | Sensors | **Live** ambient and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. **Read** live values, validity and age via Sensors GET. | Sensor sampling, retry, staleness and failure tuning are configuration reads only. Preserve unavailable and disabled values as distinct states. |
-| Clock & Weather | **Live** temperature unit, 12/24-hour format, colon blink and country/postal inputs. **Restart** timezone, NTP servers, sync interval and weather settings. **Read** resolved name and coordinates. | One to three NTP slots are accepted and three are returned. Resolution is asynchronous. |
+| Services | **Live** temperature unit, 12/24-hour format, colon blink and country/postal inputs. **Live** timezone, NTP servers and sync interval. **Restart** weather settings. | One to three NTP slots are accepted and three are returned. Resolution is asynchronous. |
 | Network | **Read** connection and IPv4 from System GET and configured Wi-Fi parameters from Config GET. | Wi-Fi configuration stays read-only until Step 35. Label the SSID as configured. Passwords, provisioning and recovery stay in Step 35. |
 | System | **Read** device configuration, identity and firmware, heap, largest free block, LittleFS usage and available task stack headroom. Use password, restart and factory-reset POSTs. | Device name has no REST write path. Use explicit confirmations for restart and reset, with reset explaining loss of settings, Wi-Fi credentials and administrator password. Diagnostics can report unavailable values. |
 
@@ -178,8 +178,8 @@ via the config ETag. Use no WebSockets or Server-Sent Events.
 | System | Initial load and reconnect |
 | Configuration | Initial load, explicit reload, when editing requires it |
 | Display | Every 2 s on Dashboard |
-| Sensors | Every 5 s on Dashboard or Sensors |
-| Diagnostics | Every 10 s on System |
+| Sensors | Every 5 s on Dashboard |
+| Diagnostics | Every 10 s on Dashboard or System |
 | Configuration persistence | Every 2 s while the displayed Dashboard snapshot is pending |
 
 Step 34.3 uses one timer and one in-flight GET, coalesces requested refreshes
@@ -216,10 +216,14 @@ reconciliation before retry. [HTTP authentication and cached credentials](https:
 Step 33.5 observed 102,624 B settled free heap, a 47,092 B settled
 largest block, a 6,684 B minimum and 2,732 B HTTP stack headroom.
 LittleFS capacity is 131,072 B, with 24,576 B used in the settled sample.
-The initial target was 40 KiB of uncompressed assets. The revised approved
-budgets are 8,192 B HTML, 10,240 B CSS, 47,104 B JavaScript and 65,536 B
-combined. Step 34.4.2 uses 50,269 B combined. The stream buffer is roughly 1 KiB. Allow for LittleFS block allocation, primary,
-backup and temporary settings, and reset staging. Measure incremental
+The initial target was 40 KiB of uncompressed assets. Step 34.4.3.2
+adopts a single enforced budget of 73,728 B (72 KiB) for all files in
+`data_wokwi/web`. The Wokwi pre-build script reports each file's size.
+The former individual limits created artificial constraints when an
+incremental change needed more space in one file. The combined guardrail
+keeps total asset growth measurable. The stream buffer is roughly 1 KiB.
+LittleFS remains 131,072 B. Block allocation, metadata, primary, backup and
+temporary configuration, and reset staging require separate capacity checks. Measure incremental
 flash/filesystem use, heap, largest block and task high-water marks with
 REST, asset streaming, persistence and weather overlap in Step 34.6.
 Defer compression, minification and partition changes unless measurements
@@ -247,18 +251,19 @@ The filesystem figure includes allocation and other files. See the
 
 ### Step 34.4.2 field mapping and editing behavior
 
-The three editor pages share Apply, Discard and Reload configuration. Each
-retains its in-memory draft and original ETag across navigation. The REST payload uses firmware units. The browser displays time controls in seconds. Apply sends a minimal PATCH for
-the current page with the original If-Match, replacing changed arrays in
-full. A successful response establishes the new baseline. Discard restores
-the page baseline without sending a request. Reload requests current device
-values and asks before discarding edits.
+The three editor pages retain draft values and their baseline ETag across
+navigation. Apply sends a single minimal merge PATCH for all pending edits
+with If-Match, replacing arrays in full when edited. The accepted response
+establishes the new baseline across all editors. Discard restores the page
+baseline without a request. Reload requests current device values and asks
+before discarding that page's edits. REST uses firmware units, and the
+browser displays time controls in seconds.
 
 | Page | Controls |
 | --- | --- |
 | Display | Temperature unit, manual view timeout, brightness mode and manual percentage, curve, sequence, five view modes and duration policies, time format and colon blink, date format, temperature icons, scrolling text, and all appearance fields for views and overlays. Overlay-specific controls cover brightness duration, settings inactivity and editing foreground color. |
 | Sensors | Ambient light and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. Live readings remain visible. |
-| Clock & Weather | POSIX timezone, three NTP slots and sync interval, country and postal code, weather enable, provider and update/retry/request/stale intervals. Open-Meteo is the sole provider. Resolved name and coordinates are read-only. |
+| Services | POSIX timezone, three NTP slots and sync interval, country and postal code, weather enable, provider and update/retry/request/stale intervals. Open-Meteo is the sole provider. The Dashboard shows the resolved location. |
 | Read-only and protected | Effective output is a live reading. Configured automatic correction is read-only. Remaining brightness and sensor acquisition tuning are omitted. Wi-Fi remains read-only. Schema metadata, derived fields, device name and credentials are outside PATCH. |
 
 The [REST property mapping](REST_API.md#configuration-patch-properties)
@@ -338,3 +343,23 @@ browser limits are unchanged.
 | NTP sync interval | 15 to 4,294,967.295 s | 15 to 86,400 s |
 | Scroll speed and gap | 1 to 65,535 px/s and 0 to 65,535 px | 1 to 200 px/s and 0 to 256 px |
 | Brightness curve illumination | Nonnegative finite float, strictly increasing | 0 to 100,000 lx, subject to sensor and installation review |
+
+### Step 34.4.3.2 page layout and timestamps
+
+The Dashboard shows Date & Time, Weather, Display, Sensors, Network and
+Configuration in two columns on desktop and one column on narrow screens.
+NTP status, last success, age and resolved weather location appear on Dashboard.
+System shows technical device diagnostics. The full NTP diagnostics remain
+available through REST. Services groups DateTime, location and weather controls.
+Existing #clock-weather bookmarks still open Services.
+Decorative outline icons use embedded SVG symbols and text identifies
+each status.
+
+Status timestamps share the browser-default date and time formatter. Edge
+reported h12 for en-US and h23 for en-GB and de-CH in browser tests.
+The reported browser confirmed en-US, Europe/Berlin and h12, producing
+12/11/2026, 6:36:19 AM natively. Browser locale preferences can differ from
+operating system regional settings. UX-22 is closed as expected browser behaviour. Compare the affected browser's
+`navigator.language` and
+`new Intl.DateTimeFormat(undefined, {timeStyle: 'medium'}).resolvedOptions()`
+with the expected preferences. Matrix timezone and clock format are independent.

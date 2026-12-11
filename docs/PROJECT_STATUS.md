@@ -2817,3 +2817,242 @@ of matrix time format. Existing Step 32 findings remain open.
 
 Closure retained the host, browser, build, ELF, filesystem and
 firmware hash evidence without repeating tests or builds.
+
+### Step 34.4.3.2 implementation and automated verification
+
+Verified on main based on cfd021f44c3a11445159686edb781a87014726e9.
+DateTime consumes the latest accepted owner snapshot on its existing task.
+Timezone edits update the next local publication. An effective NTP server
+or interval change reinitializes native SNTP once while connected, replacing
+the pending polling schedule and preserving UTC and synchronization history.
+Unchanged reconnections use existing native polling and retry behavior.
+See the [REST contract](REST_API.md#ntp-diagnostics) and
+[manual acceptance groups](DEVELOPMENT.md#step-34432-manual-acceptance).
+
+| Profile | Static RAM | Flash |
+| --- | ---: | ---: |
+| Production Basic | 73,964 B (+368 B) | 1,253,878 B (-12,656 B) |
+| Wokwi Basic with REST | 73,148 B (+368 B) | 1,300,590 B (-11,972 B) |
+| Wokwi Extended, compile-only | 61,064 B (+800 B) | 1,036,610 B (+3,124 B) |
+
+Deltas compare PlatformIO totals against the recorded Step 34.4.3.1 builds.
+The three builds and REST/web and Extended-only marker ELF gates passed.
+The focused host DateTime and configuration-owner checks passed. The web
+host suite passed 11/11, and headless Edge verified diagnostics polling and
+browser-local timestamps in en-US and en-GB.
+
+| Web asset | Packaged bytes |
+| --- | ---: |
+| HTML | 7,543 B |
+| CSS | 8,215 B |
+| JavaScript | 47,487 B |
+| Combined | 63,245 B |
+| Combined budget | 73,728 B |
+| Combined headroom | 10,483 B |
+
+RES-02 is addressed for the current implementation, subject to manual
+filesystem capacity verification. The Wokwi pre-build check enforces the
+combined 72 KiB budget and reports individual sizes. The former per-file
+limits created artificial constraints for incremental development. The
+combined guardrail leaves filesystem capacity and configuration storage
+safety as independent constraints. The two budget boundary tests passed.
+
+Wokwi Basic LittleFS packaging passed with the original 131,072 B partition.
+All unpacked files matched the source bytes, including schema 16 defaults.
+The firmware binary, ELF, map, bootloader, boot app and partition table had
+identical SHA-256 hashes before and after packaging. The existing build logs
+establish net flash reductions for both Basic profiles. The current maps put
+the DateTimeService object at 1,744 B in both Wokwi profiles and show that
+the profiles retain different startup and diagnostic sections. The retained
+maps provide no Step 34.4.3.1 symbol-level comparison to attribute either
+the Basic flash reductions or the 432 B difference between the RAM deltas.
+
+The pristine image had 22 of 32 non-erased blocks (90,112 B). An offline
+packing check with all assets and three default-sized configuration copies
+(7,218 B each) fit in 26 of 32 non-erased blocks. With three 16 KiB copies,
+the packer ran out of space. These are image observations. The last accepted
+runtime use was 102,400 B for Step 34.4.3.1. Confirm mounted use and
+save/recovery headroom with the new image during manual acceptance.
+
+RES-01 remains open. RT-03 retains periodic synchronization confirmation and
+Step 32 physical drift investigation. The intermittent software restart hang
+remains not recently reproducible, pending physical hardware verification.
+Startup checkpoints, cold-start and software restart checks remain in Step 32.
+
+#### UX-23, DIAG-01 and UX-22 acceptance follow-up
+
+Group A passed 28/28. Group B confirmed the 15-second periodic sync,
+live NTP reconfiguration, overdue status and continued clock operation
+with invalid servers, retained history and recovery without restarting.
+The recorded normal, failure and recovery samples were respectively
+34 callbacks at 12,358 ms, 48 at 219,272 ms and 51 at about 390 ms.
+B8 and B26-B31 remain pending.
+
+UX-23 places operational NTP and weather on Dashboard and technical NTP
+counters on System. Clock & Weather retains resolved coordinates.
+DIAG-01 logs initial status and each change once on the DateTime task.
+The host test asserts the exact trace sequence. Browser tests passed
+desktop and mobile layout, information placement, SVG accessibility,
+automatic refresh, unavailable states and en-US, en-GB and de-CH formatting.
+The 11 web host regressions, Apply/Discard and persistence browser regression,
+budget tests, three builds and ELF gates passed. Extended was compile-only.
+
+For UX-22, the effective Edge hour cycles in the locale tests were h12
+(en-US), h23 (en-GB) and h23 (de-CH), while the test host used HH:mm.
+This reproduces the formatting difference through browser preferences.
+The affected user's browser profile was not inspected.
+
+| Profile | Static RAM | Flash | Flash change from pre-follow-up |
+| --- | ---: | ---: | ---: |
+| Production Basic | 73,964 B | 1,253,982 B | +104 B |
+| Wokwi Basic with REST | 73,148 B | 1,300,714 B | +124 B |
+| Wokwi Extended | 61,064 B | 1,036,610 B | 0 B |
+
+Static RAM deltas for the follow-up are 0 B in all three profiles.
+Final HTML is 10,535 B (+2,992 B), CSS 8,734 B (+519 B) and JavaScript
+48,202 B (+715 B). Combined size is 67,471 B (+4,226 B), with 6,257 B
+headroom under the 73,728 B cap. Final LittleFS packaging and byte
+comparisons passed for all assets and schema 16 defaults. Firmware and
+flash artifact hashes were unchanged by packaging. The pristine image
+has 23 non-erased blocks and the offline three-default-copy fixture
+has 27 of 32. Group E retains mounted capacity and recovery verification.
+
+RES-01 remains open. RES-02 remains addressed subject to Group E.
+Physical RT-03 verification and Step 32 restart checks remain open.
+Step 34.4.3.3 retains Weather and Sensor runtime changes.
+
+#### Final web refinements and acceptance through Group C
+
+Group A passed 28/28, Group B 31/31, targeted DIAG-01 and UX-23 regression
+10/10, and Group C 33/33. Subtotal 102/102 at that checkpoint.
+
+Services replaces Clock & Weather and the old #clock-weather fragment still
+opens it. Services retains DateTime, location and weather controls. Dashboard
+retains resolved location and operational synchronization. System displays
+technical device diagnostics. All existing REST NTP fields remain available.
+
+UX-22 is closed as expected browser behaviour. The user's console showed
+navigator.language and effective locale en-US, Europe/Berlin, h12, preferred
+languages en-US, en, pl, de, es, and native output 12/11/2026, 6:36:19 AM.
+Browser locale preferences may differ from operating system regional settings.
+
+| Runtime metric | Latest observation |
+| --- | ---: |
+| Free heap | 97,900 B |
+| Minimum free heap | 6,068 B |
+| Largest free block | 90,100 B |
+| LittleFS | 106,496 / 131,072 B |
+| HTTP stack headroom | 2,528 B |
+| Display stack headroom | 1,240 B |
+| Weather stack headroom | 3,352 B |
+
+Final web assets are 10,162 B HTML, 8,734 B CSS and 47,640 B JavaScript.
+The 66,536 B total leaves 7,192 B under the 73,728 B combined budget.
+Focused host and browser checks passed. The Basic LittleFS image was rebuilt
+and the assets and schema 16 defaults matched their source bytes. Firmware
+and flash artifact hashes matched before and after packaging. Prior build and
+ELF evidence remains applicable. RES-01 and Group E mounted capacity and
+configuration recovery checks remain open.
+
+#### CFG-02 cross-page Apply correction
+
+The browser reproduced the Group D failure on main at baseline cfd021f.
+Services Apply sent UTC0 while omitting the edited Display sequence. The
+sequence input handler had updated the array draft, including when the
+duration field was focused immediately before navigation. Apply serialized
+only the active editor. The response refreshed only that editor and any
+clean editors. The unsent Display draft retained its older ETag and was
+then labelled as an external conflict when compared with the revision from
+the browser's own PATCH. These are two effects of the same page-scoped
+transaction. Automatic location resolution was not needed to reproduce it.
+
+The web editor now validates all pending page drafts and sends their
+changed fields in one merge PATCH with the accepted ETag. The authoritative
+response updates every editor's baseline. The serialized poller and If-Match
+conflict protection still apply. Discard and Reload configuration remain
+scoped to the selected editor. The new headless browser regression exercises
+cross-page Apply, a focused numeric edit, multiple Display sections, mixed
+Weather changes, ETags, persistence polling, and external conflict recovery.
+The existing web host tests and browser regressions cover editor appearance,
+Dashboard and Services behaviour.
+
+Final assets are 10,162 B HTML, 8,734 B CSS and 48,378 B JavaScript.
+The 67,274 B total leaves 6,454 B under the 73,728 B combined guardrail.
+Packaging uses the existing 131,072 B LittleFS partition and schema 16
+defaults. Firmware and flash artifact hashes are preserved.
+
+Group A-C, DIAG-01 and UX-23 acceptance remain recorded. Group D24 passed in
+isolation and D27-D38 restart tests were reported passed. Combined Apply was subsequently verified in final acceptance below.
+RES-01 records a minimum free heap of 1,620 B and
+a largest free block decrease from 47,092 B to 40,948 B while current free
+heap stayed at approximately 98,444 B.
+
+### Step 34.4.3.2 final acceptance
+
+Completed on 11 December 2026 on main, based on cfd021f.
+
+| Manual group | Passed |
+| --- | ---: |
+| A | 28/28 |
+| B | 31/31 |
+| DIAG-01 and UX-23 targeted regression | 10/10 |
+| C | 33/33 |
+| Final UX-23 retest | 7/7 |
+| D | 38/38 |
+| CFG-02 targeted regression | 28/28 |
+| E | 33/33 |
+| **Total** | **208/208** |
+
+Live DateTime configuration is accepted. UX-22, UX-23, DIAG-01 and CFG-02
+are closed. Against the running Wokwi REST implementation, cross-page
+Apply sent one combined merge PATCH with all pending changes and refreshed
+every editor from the accepted result. The user's own revision no longer
+triggered a false conflict. Genuine external revisions still blocked stale
+Apply. The REST contract and legacy #clock-weather bookmark are preserved.
+
+| Group E measurement (B) | Initial | Six saves | Restored before restart | After restart |
+| --- | ---: | ---: | ---: | ---: |
+| Free heap | 98,348 | 97,048 | 98,344 | 98,664 |
+| Minimum free heap | 1,808 | 1,808 | 1,808 | 25,396 |
+| Largest free block | 86,004 | 86,004 | 86,004 | 90,100 |
+| LittleFS used | 106,496 | 106,496 | 106,496 | 106,496 |
+| LittleFS capacity | 131,072 | 131,072 | 131,072 | 131,072 |
+| Display stack headroom | 1,352 | 1,352 | 1,352 | 1,364 |
+| Weather stack headroom | 3,352 | 3,352 | 3,352 | 3,348 |
+| HTTP stack headroom | 2,612 | 2,612 | 2,612 | 2,916 |
+
+| Checkpoint | ETag | Persistence | Restart required | Active NTP interval (ms) | Successful syncs |
+| --- | --- | --- | --- | ---: | ---: |
+| Initial | `"840dc8eab99fc64cd872edeab92e4448-5"` | Saved | true | 15,000 | 7 |
+| Six saves | `"840dc8eab99fc64cd872edeab92e4448-11"` | Saved | true | 60,000 | 15 |
+| Restored before restart | `"840dc8eab99fc64cd872edeab92e4448-12"` | Saved | false | 3,600,000 | 17 |
+| After restart | `"51e9921962da1facf5a1fba3b2dbe62f-1"` | Saved | false | 3,600,000 | 1 |
+
+NTP was synchronized at all checkpoints. Restoring the original Weather
+interval cleared restart-required. The boot identifier changed and the
+revision reset to 1. Both the pre- and post-restart configuration responses
+were 4,562 B, and the user confirmed all restored values were retained.
+
+| Web asset | Final size |
+| --- | ---: |
+| HTML | 10,162 B |
+| CSS | 8,734 B |
+| JavaScript | 48,378 B |
+| Combined | 67,274 B |
+| Combined budget | 73,728 B |
+| Budget headroom | 6,454 B |
+| Mounted LittleFS remaining | 24,576 B |
+
+RES-02 is addressed for this implementation. Continue monitoring asset and
+filesystem capacity. Group E observed no progressive heap loss, persistent
+LittleFS growth, allocation failures or watchdog resets. Its recovery
+evidence covers the restored configuration and successful restart.
+Maximum-sized configuration recovery and interrupted-write recovery were
+outside that manual run. Existing isolated storage evidence and outstanding
+checks are retained.
+
+RES-01 remains open, including the earlier 1,620 B minimum and largest
+block decrease from 47,092 B to 40,948 B. Physical RT-03 verification and
+Step 32 cold-start and software restart validation remain open. Existing
+automated test, build, ELF, browser and LittleFS packaging evidence is
+retained. Step 34.4.3.3 live Weather and Sensor configuration is next.

@@ -121,11 +121,12 @@ Step 34 is ready to begin under the
 | 34.4.1 | Complete. REST PATCH coverage and all five Wokwi Basic acceptance stages passed. |
 | 34.4.2 | Complete. Browser configuration editors accepted in Wokwi Basic (193/193 checks). |
 | 34.4.2.1 | Complete. Web interface UX refinements and final horizontal layout accepted. |
+| 34.4.3 | Complete. Live Configuration Application accepted within the verified Wokwi scope. |
 | 34.4.3.1 | Live Display and Overlay configuration (RT-01). Complete. 130/130 manual checks passed. |
 | 34.4.3.2 | Complete. Live DateTime configuration and NTP synchronization diagnostics accepted, 208/208. |
 | 34.4.3.3 | Complete. Live Weather and Sensor configuration accepted. All 228 applicable manual checks passed. |
-| 34.4.3.4 | Next. Integrated live configuration acceptance |
-| 34.4.4 | Location and Regional Configuration |
+| 34.4.3.4 | Complete. Integrated live configuration acceptance reconciled from 566 passed manual checks and existing automated evidence. |
+| 34.4.4 | Next. Location and Regional Configuration |
 | 34.5 | System administration and device operations |
 | 34.6 | Integration, resource validation and closure, including RES-01 peak heap utilization |
 
@@ -147,7 +148,7 @@ Step 34 is ready to begin under the
 - UX-22: Closed as expected browser behaviour. The reported browser confirmed en-US, Europe/Berlin and h12.
 - UX-23, DIAG-01 and CFG-02: Closed after targeted manual acceptance.
 - UX-24: Closed. Dashboard refresh accepted, with the provider-dependent Berlin postcode check deferred under LOC-01.
-- RT-02: Live DateTime accepted in Step 34.4.3.2. Live Weather and Sensor configuration accepted in Step 34.4.3.3.
+- RT-02: Resolved within the verified Wokwi Basic scope. Live DateTime, Weather and Sensor configuration accepted.
 - RES-02: Addressed for Step 34.4.3.2 by the combined 72 KiB asset guardrail. Group E observed 24,576 B of mounted LittleFS headroom. Continue asset and filesystem capacity monitoring.
 - RT-03: Investigate recurring Wokwi clock drift and verify periodic synchronization
   and drift correction during physical hardware testing in Step 32.
@@ -161,7 +162,12 @@ RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
 observed during Step 34.4.2.1, plus the 3,444 B minimum and reduced largest free block observed during Step 34.4.3.1.
 
-Track combined web asset size and LittleFS headroom before substantial web interface expansion.
+Step 34.6 retains RES-01, continued RES-02 monitoring, controlled in-flight
+Weather and network interruption checks, maximum-sized configuration
+persistence, interrupted-write recovery and long-duration resource and
+stability verification. Step 32 retains physical resource, interruption
+and stability checks where applicable, plus RT-03, sensor, cold-start and
+software restart verification.
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited

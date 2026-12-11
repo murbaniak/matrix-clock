@@ -1432,3 +1432,11 @@ It also runs the Weather task against controlled time, Wi-Fi and request timing.
 
 The mocked browser regression is in `test/web-datetime.browser.cjs`.
 UX-24 is closed. Targeted acceptance passed 12/13, with the Berlin postcode check deferred under LOC-01.
+
+### Step 34.4.3.4 integration acceptance closure
+
+The [integration reconciliation](PROJECT_STATUS.md#step-34434-integrated-live-configuration-acceptance)
+records 566 passed manual checks and the supporting automated evidence.
+This documentation-only checkpoint reused the Step 34.4.3.1?34.4.3.3
+records and kept the eight exclusions and deferrals visible. Follow the
+[roadmap](ROADMAP.md) for the remaining Step 34.6 and Step 32 checks.

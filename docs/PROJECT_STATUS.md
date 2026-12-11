@@ -3228,8 +3228,48 @@ web host, browser, standard build and ELF checks are retained. The Wokwi
 Basic image matched the assets and schema 16 default configuration
 byte-for-byte, and packaging preserved the firmware artifact hashes.
 
-Step 34.4.3.4 is next. LOC-01, CFG-01, RES-01, ongoing RES-02 monitoring,
+At Step 34.4.3.3 closure, LOC-01, CFG-01, RES-01, ongoing RES-02 monitoring,
 controlled Weather and network interruption, maximum-sized configuration
 persistence, interrupted-write recovery, RT-03 and Step 32 physical
 cold-start and software restart verification remain open, along with
 long-duration resource and stability verification.
+
+### Step 34.4.3.4 integrated live configuration acceptance
+
+Completed as a documentation-only checkpoint on main from baseline
+92a2e39ec20e573c1f0db66ca18fc5cb721da72b. The existing records cover the
+integration criteria for the supported live configuration scope. The
+checkpoint and parent Step 34.4.3 are complete. RT-02 is resolved for
+the accepted Wokwi Basic scope.
+
+| Step | Passed manual checks | Evidence record |
+| --- | ---: | --- |
+| 34.4.3.1 | 130 | [Display and Overlay acceptance](#final-manual-acceptance) |
+| 34.4.3.2 | 208 | [DateTime and web acceptance](#step-34432-final-acceptance) |
+| 34.4.3.3 | 228 | [Weather and Sensor acceptance](#step-34433-final-acceptance), eight excluded or deferred |
+| **Total** | **566** | Existing automated verification is separate |
+
+| Integration criterion | Reconciled evidence |
+| --- | --- |
+| Configuration ownership and validation | Architecture and owner regressions establish a single accepted configuration and task-owned runtime handoffs. Step 34.4.3.3 Group E REST responses corroborate atomic validation, HTTP 200 for a no-op and HTTP 422 for an invalid combined candidate. |
+| Combined cross-domain changes | Group E PATCH and restoration responses corroborate all eight requested Display, DateTime, Weather and Sensor changes. Revision 31 to 33 corroborates two effective changes. E16?E20 and E27?E30 remain manually reported for the consecutive Apply and physical menu scenarios. |
+| Runtime application and service interactions | Display and Overlay changes were accepted while restart-required remained true for a startup-only service change at the time. DateTime/NTP changes, Weather and location updates, sensor fallback/recovery and presence behaviour were accepted in the later steps. UX-24 verifies Dashboard convergence after asynchronous location resolution. Deterministic host coverage supplements the manual evidence for obsolete results and policy changes. |
+| Persistence and restart | All three steps recorded accepted saves and restart. Steps 34.4.3.1 and 34.4.3.2 did not establish byte-for-byte equality from their restart records. Step 34.4.3.3 Group F recorded exact case-sensitive equality of pre- and post-restart JSON response strings and verified the nine modified Weather and Sensor settings. |
+| ETag and restart classification | The running REST CFG-02 retest verified global Apply, accepted revision adoption and stale Apply protection. Group E31?E37 were excluded because Wi-Fi writes fall outside REST permissions. Retained automated owner verification covers startup-only Wi-Fi classification and clearing when restored to the boot value. |
+
+The eight exclusions and deferrals are the seven Group E REST-restricted
+checks and UX-24 U2. U2 remains under LOC-01 because the provider did not
+resolve the Berlin postcode. Existing host, browser, build, ELF and
+LittleFS evidence was reused. No tests or builds were repeated at closure.
+
+| Outstanding verification or work | Roadmap assignment |
+| --- | --- |
+| LOC-01 location search, including U2, and CFG-01 regional schema restructuring | Step 34.4.4, next |
+| RES-01 transient heap pressure and continued RES-02 capacity monitoring | Step 34.6, with physical resource checks in Step 32 as appropriate |
+| Controlled in-flight Weather requests and network interruption | Step 34.6, with corresponding physical checks in Step 32 where applicable |
+| Maximum-sized configuration persistence and interrupted-write recovery | Step 34.6 |
+| Long-duration stability and resource measurements | Steps 34.6 and 32 |
+| Physical RT-03, sensor verification, cold start and software restart | Step 32 |
+
+These checks remain open. No material integration gap requires an additional
+checkpoint before Step 34.4.4.

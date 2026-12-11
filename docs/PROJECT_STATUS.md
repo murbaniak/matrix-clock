@@ -3056,3 +3056,180 @@ block decrease from 47,092 B to 40,948 B. Physical RT-03 verification and
 Step 32 cold-start and software restart validation remain open. Existing
 automated test, build, ELF, browser and LittleFS packaging evidence is
 retained. Step 34.4.3.3 live Weather and Sensor configuration is next.
+
+### Step 34.4.3.3 implementation and automated verification
+
+Implemented on main from clean baseline 38b6e52. Manual acceptance remains
+pending. Weather and Location consume the latest accepted owner snapshot
+without waiting for persistence. The Weather task rechecks the configuration
+epoch after blocking work, and display freshness rejects observations from
+obsolete epochs. Geocoding continues to use the location generation and
+existing persistence path. Disabling defers further retrieval and lookup
+until reenablement. Update and retry intervals are measured from request
+completion, with Retry-After as a floor. Request timeout affects subsequent
+requests and stale timeout reevaluates the current observation.
+
+Ambient light, indoor temperature and presence use the existing live
+sensor and display policy paths. Presence reevaluates inactivity with its
+existing activity history and fail-open rules. Weather, Location and the
+supported sensor settings apply without requiring restart. Startup Wi-Fi
+comparison remains in place. Schema 16 and the REST write surface are
+unchanged.
+
+| Profile | Static RAM | Flash |
+| --- | ---: | ---: |
+| Production Basic | 72,860 B (-1,104 B) | 1,253,826 B (-156 B) |
+| Wokwi Basic with REST | 72,036 B (-1,112 B) | 1,300,222 B (-492 B) |
+| Wokwi Extended, compile-only | 59,968 B (-1,096 B) | 1,038,642 B (+2,032 B) |
+
+Deltas are against the accepted Step 34.4.3.2 builds. The three builds,
+ELF REST/web and Extended profile gates, deterministic service checks,
+configuration-owner host checks, 11 web host tests and focused browser
+regressions passed. Wokwi Basic LittleFS packaging passed an exact byte
+comparison with current web assets and schema 16 defaults.
+
+Final assets are 10,162 B HTML, 8,734 B CSS and 48,359 B JavaScript.
+The 67,255 B total leaves 6,473 B under the combined budget.
+LittleFS remains 131,072 B. The previous mounted measurement was
+106,496 B. The new mounted measurement is pending Group F.
+
+The [manual acceptance groups](DEVELOPMENT.md#step-34433-manual-acceptance)
+distinguish Wokwi checks, controlled network cases and physical work.
+RES-01, continued RES-02 monitoring, physical RT-03 and Step 32 physical
+restart validation remain open.
+
+#### UX-24 Dashboard location refresh
+
+On main based on 38b6e52, Group A passed 36/36 and Group B was
+reported 34/34, with UX-24 requiring a targeted retest. Runtime location
+resolution, weather retrieval, persistence and restart classification
+passed manual testing.
+
+Dashboard rendered resolved location from the accepted configuration
+snapshot. Once persistence was Saved, Dashboard stopped polling that
+snapshot even though asynchronous resolution could still change it.
+Entering a configuration editor triggered a read. The browser regression
+reproduced the stale Zurich label while Dashboard stayed visible.
+
+Dashboard now participates in the existing serialized configuration poll
+every two seconds. The existing renderer clears the label for unresolved
+snapshots and shows the latest accepted resolved location. Configuration
+observation continues to protect unsaved drafts and detect genuine ETag
+changes. The regression covers invalid location, Disabled weather, recovery
+and successive accepted locations while Dashboard remains visible.
+
+| Resource (B) | Final Group A | Final Group B |
+| --- | ---: | ---: |
+| Free heap | 99,080 | 99,596 |
+| Minimum free heap | 2,428 | 2,428 |
+| Largest free block | 90,100 | 90,100 |
+| LittleFS used | 106,496 | 106,496 |
+| Display stack headroom | 1,328 | 1,328 |
+| Weather stack headroom | 3,456 | 3,456 |
+| HTTP stack headroom | 2,640 | 2,608 |
+
+Final Group B returned ETag `"369594f3f03cdc33902908bcaa539cab-20"`
+and configuration length 4,562 B at schema 16. CH 8001 resolved to
+Zurich. Weather was enabled at 900,000 ms. Persistence was Saved and
+Restart Required was false. All four readings were valid. NTP was
+synchronized with an active interval of 3,600,000 ms.
+
+Final assets are 10,162 B HTML, 8,734 B CSS and 48,385 B JavaScript.
+The 67,281 B total leaves 6,447 B under the 73,728 B guardrail.
+RES-01, continued RES-02 monitoring, controlled interruption and physical
+verification remain open. Include the Dashboard configuration polling
+overlap in the resource checks.
+
+All 11 web host tests and the focused Dashboard and cross-page Apply
+browser regressions passed. The rebuilt Wokwi Basic LittleFS image matched
+the source assets and schema 16 defaults byte-for-byte. The firmware,
+ELF, map, bootloader, boot app and partition table SHA-256 hashes matched
+before and after packaging. The applicable build and ELF evidence was
+retained and git diff --check passed.
+
+### Step 34.4.3.3 final acceptance
+
+Wokwi Basic acceptance complete on main from baseline 38b6e52.
+
+| Group | Passed | Excluded or deferred |
+| --- | ---: | ---: |
+| A. Live Weather | 36/36 | 0 |
+| B. Live location, manually reported | 34/34 | 0 |
+| UX-24 targeted | 12/13 | 1 |
+| C. Ambient light and indoor temperature | 36/36 | 0 |
+| D. Presence and inactivity | 39/39 | 0 |
+| E. Combined configuration | 35/35 applicable | 7 |
+| F. Persistence, restart and resources | 36/36 | 0 |
+| **Total** | **228/236** | **8** |
+
+UX-24 is closed. Continuous Dashboard configuration polling showed
+asynchronous location invalidation, resolution and recovery after Saved.
+The provider did not resolve the Berlin postcode in U2. That
+provider-dependent check remains under LOC-01 for Step 34.4.4.
+
+The Group E merge PATCH and restoration responses directly confirmed all
+eight requested Display, DateTime, Weather and Sensor changes. CFG-02
+remains closed. The no-op returned HTTP 200 and the invalid combined PATCH
+returned HTTP 422 with `validation_failed`. E31-E37 were excluded because
+`services.wifi.connectionTimeoutMs` is outside the writable REST surface.
+The combined candidate was rejected atomically. Existing automated
+startup-only restart classification evidence is retained. Revision 31 to
+33 directly supports two effective changes. E16-E20 and E27-E30 remain
+manually reported, including the consecutive Apply and physical menu checks.
+
+| Group F checkpoint | Boot identifier | Revision | JSON length | Persistence | Restart required |
+| --- | --- | ---: | ---: | --- | --- |
+| Before restart | `59778b4d15ce2938b58d4adf3c252aba` | 34 | 4,565 B | Saved | false |
+| After restart | `df2a155065f30191eb820e443c527b66` | 1 | 4,565 B | Saved | false |
+
+PowerShell exact case-sensitive JSON string comparison returned True for
+`$beforeRestart.Content -ceq $afterRestart.Content`. All nine modified
+Weather and Sensor fields survived restart. The user verified persisted
+disabled sensors, automatic brightness fallback and presence OFF.
+
+Normal operation was restored and saved at revision 2 of the new boot,
+with 4,567 B of configuration JSON. CH 8134 resolved to Adliswil.
+Weather was enabled with update 900,000 ms, retry 60,000 ms, request
+timeout 10,000 ms and stale timeout 3,600,000 ms. Ambient light, indoor
+temperature and presence were enabled. Presence used 30,000 ms, dimmed
+mode and 10% dim brightness. Automatic brightness was active, all sensors
+were valid, the display was ACTIVE, persistence was Saved, restart required
+was false, and NTP was synchronized at 3,600,000 ms.
+
+| Resource (B) | Pre-restart | Post-restart observation start | Final |
+| --- | ---: | ---: | ---: |
+| Free heap | 99,460 | 99,508 | 99,780 |
+| Minimum free heap | 4,384 | 21,544 | 21,544 |
+| Largest free block | 38,900 | 49,140 | 49,140 |
+| LittleFS used | 106,496 | 106,496 | 106,496 |
+| LittleFS total | 131,072 | 131,072 | 131,072 |
+| Display stack headroom | 1,328 | 1,228 | 1,228 |
+| Weather stack headroom | 3,360 | 3,372 | 3,372 |
+| HTTP stack headroom | 2,616 | 2,612 | 2,612 |
+
+Approximately five minutes of continuous Dashboard operation showed no
+progressive heap deterioration, filesystem growth, allocation failures,
+watchdogs or unexpected resets. Minimum free heap is a boot-session
+low-water mark. The post-restart low-water mark belongs to the new boot.
+RES-01 remains open, including the earlier 2,428 B minimum and largest
+contiguous block observations. Long-duration stability remains unverified.
+
+The final ELF DWARF sizes attribute the bulk of the static RAM reduction to
+replacing the 964 B startup ServicesConfig with a 48 B WiFiConfig, and
+removing the Weather request queue control block (92 B), payload buffer
+(128 B) and pointer (4 B). These removals explain 1,140 B before offsets
+from new fields, padding and other build-wide changes. Recorded net
+reductions were 1,104 B, 1,112 B and 1,096 B across the three profiles.
+
+Final assets are 10,162 B HTML, 8,734 B CSS and 48,385 B JavaScript.
+The 67,281 B total leaves 6,447 B under the 73,728 B budget. Mounted
+LittleFS had 24,576 B available. Existing automated service and owner,
+web host, browser, standard build and ELF checks are retained. The Wokwi
+Basic image matched the assets and schema 16 default configuration
+byte-for-byte, and packaging preserved the firmware artifact hashes.
+
+Step 34.4.3.4 is next. LOC-01, CFG-01, RES-01, ongoing RES-02 monitoring,
+controlled Weather and network interruption, maximum-sized configuration
+persistence, interrupted-write recovery, RT-03 and Step 32 physical
+cold-start and software restart verification remain open, along with
+long-duration resource and stability verification.

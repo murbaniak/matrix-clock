@@ -114,7 +114,7 @@ async function check(browser, locale, hour) {
     assert.equal(await servicesLink.getAttribute('aria-current'), 'page');
     await services.getByLabel('Timezone (standard UTC offset)').waitFor();
     await services.getByLabel('Country code', { exact: false }).waitFor();
-    assert.equal(await services.getByText('Weather (restart required)', { exact: true }).count(), 1);
+    assert.equal(await services.getByText('Weather', { exact: true }).count(), 1);
     assert.doesNotMatch(await services.textContent(), /Resolved location|Location unresolved|Zurich/);
     await page.evaluate(() => { location.hash = '#clock-weather'; });
     await services.getByRole('heading', { name: 'Services', exact: true }).waitFor();
@@ -131,6 +131,50 @@ async function check(browser, locale, hour) {
     await page.clock.runFor(11000);
     await expect('ntp', 'Simulated');
     assert.equal(await value('ntp-time').textContent(), '\u2014');
+    if (locale === 'en-US') {
+      // Keep a Services draft while the device accepts new locations.
+      await servicesLink.click();
+      const postal = services.getByLabel('Postal code', { exact: true });
+      await postal.fill('4000');
+      await page.locator('nav a[href="#dashboard"]').click();
+      await dashboard.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
+      await expect('weather-location', 'Zurich');
+      let revision = 1;
+      const acceptedLocation = (postalCode, name) => {
+        Object.assign(config.device.location, {
+          postalCode, name, latitude: name ? 46.95 : null, longitude: name ? 7.45 : null
+        });
+        headers.ETag = '"' + 'a'.repeat(32) + '-' + ++revision + '"';
+      };
+      acceptedLocation('9999', '');
+      sensors.weather.status = 'unavailable';
+      await page.clock.runFor(6500);
+      await expect('weather-location', '\u2014');
+      await expect('weather', 'Unavailable');
+      acceptedLocation('3000', '');
+      config.services.weather.enabled = false;
+      sensors.weather.status = 'disabled';
+      await page.clock.runFor(6500);
+      await expect('weather', 'Disabled');
+      await expect('weather-location', '\u2014');
+      config.services.weather.enabled = true;
+      acceptedLocation('3000', 'Bern');
+      Object.assign(sensors.weather, { status: 'valid', celsius: 8, ageMs: 500 });
+      await page.clock.runFor(6500);
+      await expect('weather-location', 'Bern');
+      acceptedLocation('1003', '');
+      await page.clock.runFor(6500);
+      await expect('weather-location', '\u2014');
+      acceptedLocation('1003', 'Lausanne');
+      await page.clock.runFor(6500);
+      await expect('weather-location', 'Lausanne');
+      assert.equal(new URL(page.url()).hash, '#dashboard');
+      await servicesLink.click();
+      assert.equal(await postal.inputValue(), '4000');
+      await services.locator('.edit-actions [role=status]').filter({ hasText: 'Configuration changed externally.' }).waitFor();
+      assert.equal(await services.getByRole('button', { name: 'Apply', exact: true }).isDisabled(), true);
+      console.log('PASS Dashboard location refresh and external ETag draft protection');
+    }
     assert.deepEqual(errors, []);
     console.log('PASS diagnostics polling and browser-local timestamps in ' + locale);
   } finally {

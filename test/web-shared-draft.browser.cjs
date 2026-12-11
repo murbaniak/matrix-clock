@@ -17,7 +17,7 @@ async function check(browser) {
   config.display.sequence[timeIndex].durationMs = 15000;
   config.services.dateTime.syncIntervalMs = 60000;
   config.services.weather.updateIntervalMs = 600000;
-  let revision = 1, persistence = 'saved', restart = false;
+  let revision = 1, persistence = 'saved';
   const tag = () => '"' + 'a'.repeat(32) + '-' + revision + '"';
   const patches = [], errors = [];
   let heldRead;
@@ -36,7 +36,6 @@ async function check(browser) {
         patches.push({ patch, match });
         if (match !== tag()) return route.fulfill({ status: 412, json: {} });
         merge(config, patch);
-        restart ||= Boolean(patch.services?.weather);
         revision++;
         persistence = 'pending';
       }
@@ -47,7 +46,7 @@ async function check(browser) {
         await held.release;
       }
       return route.fulfill({ json: config, headers: {
-        ETag: tag(), 'X-Config-Persistence': persistence, 'X-Config-Restart-Required': String(restart)
+        ETag: tag(), 'X-Config-Persistence': persistence, 'X-Config-Restart-Required': 'false'
       } });
     }
     if (pathname.endsWith('/system')) return route.fulfill({ json: {
@@ -111,7 +110,7 @@ async function check(browser) {
     assert.equal(patches[1].patch.display.manualViewTimeoutMs, 9000);
     assert.equal(patches[1].patch.services.dateTime.timezone, 'CET-1CEST,M3.5.0,M10.5.0/3');
     assert.equal(patches[1].patch.services.weather.updateIntervalMs, 601000);
-    await status('Restart required');
+    assert.doesNotMatch(await page.locator('#sensors .edit-actions').textContent(), /Restart required/);
     assert.deepEqual(config.device, unrelated);
 
     await section('Services');

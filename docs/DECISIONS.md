@@ -366,3 +366,11 @@ when connected so an already queued poll cannot retain the previous delay.
 The Wokwi pre-build check enforces a combined 72 KiB web asset budget and
 reports each file's size. This replaces per-file caps and leaves the
 128 KiB LittleFS partition and configuration storage safety checks in place.
+
+### Step 34.4.3.3 live Weather and Sensor policy
+
+Read Weather policy and location together from the configuration owner.
+Use a Weather epoch to invalidate observations on location input or
+enablement changes, while retaining the location generation for geocoding
+persistence. Use existing completion timestamps for dynamic request
+intervals. Reuse the sensor and display policy handoffs.

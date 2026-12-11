@@ -177,7 +177,7 @@ are read-only. Validate the resulting full candidate, including ranges and
 cross-field constraints, before changing anything. Reject the entire patch
 on failure. Apply a changed candidate as one authoritative revision and send
 the accepted settings to existing task owners at their scheduling boundaries.
-A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather service edits retain restart-required behavior. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 16 reference](CONFIGURATION.md)
+A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather, location and supported sensor edits apply live. The restart-required header continues to represent startup-only Wi-Fi settings. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 16 reference](CONFIGURATION.md)
 
 ### Configuration PATCH properties
 
@@ -199,7 +199,7 @@ for the full accepted values and relationships.
 | `display.overlays.brightness.durationMs`, `display.overlays.settings.{inactivityTimeoutMs,editingForegroundColor}` | Writable, live | Positive uint32 milliseconds and palette or RGBW color. |
 | `sensors.{ambientLight,temperature,presence}.enabled`, `sensors.presence.{inactivityTimeoutMs,inactiveMode,dimBrightnessPercent}` | Writable, live | Boolean enable flags, 30,000–1,800,000 ms timeout, `dimmed` or `off`, and 5–100% dim brightness. |
 | `services.dateTime.{timezone,ntpServers,syncIntervalMs}` | Writable, live | POSIX timezone, one to three server slots replaced together, and 15,000–4,294,967,295 ms. The first server is required. The response pads omitted trailing server slots with empty strings. |
-| `services.weather.{enabled,provider,updateIntervalMs,retryIntervalMs,requestTimeoutMs,staleTimeoutMs}` | Writable, restart | Boolean, `openMeteo`, update 5 min–24 h, retry 30 s through the update interval, request 1–30 s, stale greater than update and at most 48 h. |
+| `services.weather.{enabled,provider,updateIntervalMs,retryIntervalMs,requestTimeoutMs,staleTimeoutMs}` | Writable, live | Boolean, `openMeteo`, update 5 min–24 h, retry 30 s through the update interval, request 1–30 s, stale greater than update and at most 48 h. |
 | `device.location.{countryCode,postalCode}` | Writable, live through the weather owner | Assigned uppercase ISO 3166-1 alpha-2 code and up to 16 ASCII letters, digits, spaces, hyphens or periods with at least one alphanumeric character for nonempty input. Empty inputs leave the location unresolved. An input change clears the resolved name and coordinates and supersedes the old resolution generation. Weather resolves usable inputs asynchronously and publishes its result separately. |
 | `device.name`, `device.location.{name,latitude,longitude}`, `schemaVersion`, `services.wifi.*` | Read-only | Wi-Fi writes are deferred to Step 35. Credentials, internal flags and runtime state are outside PATCH. |
 | Other brightness policy and sensor acquisition settings | Read-only | Includes automatic correction, brightness limits, fallback, filter, hysteresis and transition, and sensor sampling, retry, staleness and failure tuning. |

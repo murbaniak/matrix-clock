@@ -233,7 +233,7 @@ function scopedRoutes() {
 }
 
 function pollRoutes() {
-  return editors[pageId] || ['pending', 'failed'].includes(snapshots.config?.data.persistence)
+  return pageId === 'dashboard' || editors[pageId] || ['pending', 'failed'].includes(snapshots.config?.data.persistence)
     ? ['config', ...scopedRoutes()] : scopedRoutes();
 }
 
@@ -815,7 +815,7 @@ function clockFields(editor, parent) {
     ['postalCode', 'Postal code', { ...line(16), pattern: '[A-Za-z0-9 .\\-]*[A-Za-z0-9][A-Za-z0-9 .\\-]*',
       title: 'Use letters or digits with optional spaces, hyphens or periods.' }]
   ]);
-  const weather = enabledGroup(editor, parent, 'Weather (restart required)', 'services.weather');
+  const weather = enabledGroup(editor, parent, 'Weather', 'services.weather');
   fields(editor, weather, 'services.weather', [
     ['provider', 'Provider', [['openMeteo', 'Open-Meteo']]],
     ['updateIntervalMs', 'Update interval (s)', seconds(300000, 86400000)],

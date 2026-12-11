@@ -21,6 +21,10 @@ inline struct {
     }
     void println(const char*) {}
 } Serial;
+inline struct {
+    unsigned getFreeHeap() const { return 0; }
+    unsigned getMinFreeHeap() const { return 0; }
+} ESP;
 """,
     "freertos/FreeRTOS.h": """#pragma once
 #include <mutex>
@@ -46,6 +50,32 @@ inline int xPortGetCoreID() { return 0; }
 inline TickType_t xTaskGetTickCount() { return 0; }
 inline TickType_t pdMS_TO_TICKS(TickType_t ms) { return ms; }
 void vTaskDelayUntil(TickType_t*, TickType_t);
+void vTaskDelay(TickType_t);
+inline unsigned uxTaskGetStackHighWaterMark(void*) { return 0; }
+constexpr unsigned tskIDLE_PRIORITY = 0;
+constexpr int pdTRUE = 1;
+""",
+    "freertos/queue.h": """#pragma once
+#include <cstring>
+#include <cstdint>
+#include <freertos/task.h>
+struct StaticQueue_t { uint8_t* data; size_t size; bool ready; };
+using QueueHandle_t = StaticQueue_t*;
+inline QueueHandle_t xQueueCreateStatic(unsigned, size_t size, uint8_t* bytes, StaticQueue_t* storage) {
+    *storage = {bytes, size, false};
+    return storage;
+}
+inline int xQueueOverwrite(QueueHandle_t queue, const void* value) {
+    std::memcpy(queue->data, value, queue->size);
+    queue->ready = true;
+    return pdPASS;
+}
+inline int xQueueReceive(QueueHandle_t queue, void* value, unsigned) {
+    if (!queue->ready) return 0;
+    std::memcpy(value, queue->data, queue->size);
+    queue->ready = false;
+    return pdTRUE;
+}
 """,
     "WiFi.h": """#pragma once
 constexpr int WL_CONNECTED = 1;
@@ -78,13 +108,14 @@ def main():
             shim = work / name
             shim.parent.mkdir(parents=True, exist_ok=True)
             shim.write_text(source, encoding="ascii")
-        exe = work / "check.exe"
-        subprocess.run([
-            "cl", "/nologo", "/std:c++17", "/EHsc", "/DDIAGNOSTICS_LEVEL=1",
-            f"/I{ROOT}", f"/I{ROOT / 'include'}", f"/I{work}", f"/I{ARDUINO_JSON}",
-            f"/Fe:{exe}", str(ROOT / "test/date-time-service-host.cpp")
-        ], cwd=work, check=True)
-        subprocess.run([str(exe)], cwd=work, check=True)
+        for fixture in ("date-time-service-host", "weather-service-host"):
+            exe = work / (fixture + ".exe")
+            subprocess.run([
+                "cl", "/nologo", "/std:c++17", "/EHsc", "/DDIAGNOSTICS_LEVEL=1",
+                f"/I{ROOT}", f"/I{ROOT / 'include'}", f"/I{work}", f"/I{ARDUINO_JSON}",
+                f"/Fe:{exe}", str(ROOT / "test" / (fixture + ".cpp"))
+            ], cwd=work, check=True)
+            subprocess.run([str(exe)], cwd=work, check=True)
 
 
 if __name__ == "__main__":

@@ -1387,3 +1387,48 @@ Run `node --test test/web-configuration.test.cjs` and
 `node test/web-shared-draft.browser.cjs` with Playwright available to Node.
 The browser fixture verifies requests and responses against a mocked
 configuration endpoint. The manual retest covers the running firmware.
+
+### Step 34.4.3.3 manual acceptance
+
+Step 34.4.3.3 is complete. The [final acceptance record](PROJECT_STATUS.md#step-34433-final-acceptance) records the Group E REST restrictions and the U2 geocoding deferral. This checklist remains available for regression testing.
+
+Use Wokwi Basic with REST enabled and the packaged schema 16 defaults.
+Record the original configuration and ETag, confirm Wi-Fi and NTP are
+ready, and capture an initial Diagnostics sample. Restore original values
+through normal Apply, wait for Saved, then verify them after restart.
+Use the [Extended and Basic restoration commands](#manual-extended-diagnostics)
+when switching diagnostic profiles.
+
+| Group | Initial conditions and checks |
+| --- | --- |
+| A. Live Weather | With a valid outdoor observation, turn Weather off. Confirm Dashboard shows Disabled and the outdoor view becomes unavailable. Change update from 900 to 300 s and back while waiting. Compare the next retrieval to the previous request completion. Reenable and verify a fresh observation without reconnection. Shorten and lengthen retry between 30 and 60 s during controlled failure. Try request timeouts of 1 and 12 s against a delayed request, and shorten stale timeout to just above the update interval once the sample is old enough. |
+| B. Location and weather recovery | Switch between two known postal codes and confirm resolved location clears and then settles on the latest. Repeat while Weather is disabled or Wi-Fi is offline. Reenable or reconnect and confirm weather for the latest postal code. Use a controlled delayed or failed HTTP request to validate obsolete geocoding and weather rejection; the deterministic host fixture covers the timing paths without depending on public endpoints. |
+| C. Ambient and indoor | In Wokwi, use the modeled light and thermocouple inputs. Disable each sensor, verify its Dashboard state and indoor unavailable indication, then reenable and check for fresh data including a valid zero reading. Repeat in manual and automatic brightness modes and verify automatic fallback and recovery. Hardware is required for physical sensor fault and bus-recovery checks beyond the modeled inputs. |
+| D. Presence and inactivity | With no motion and the display active, shorten inactivity from 30 to 10 s after at least 10 s of absence. Check DIMMED, change dim level from 10 to 25 percent, then switch between OFF and DIMMED. Disable presence from each inactive state and verify normal active output. Check reenable, physical button wake and overlays. Use hardware to verify radar field behaviour and unavailable-device fail-open if the Wokwi model cannot exercise it. |
+| E. Combined configuration and web | Edit Services, Sensors and Display before one Apply. Check runtime results before persistence, one combined PATCH, the returned ETag and no restart-required for those changes. A startup-only Wi-Fi replacement requires the existing supported configuration path. Confirm it flags restart, then restore its boot value and confirm the flag clears. Verify Discard and accepted legacy Services navigation. |
+| F. Persistence and resources | Save representative changes, restore originals, restart, and check the restored settings and initial readings. Record free and minimum heap, largest block, stack headroom and mounted LittleFS use before and after saves and restart. Repeat after representative weather and storage overlap under RES-01. Retain Step 32 physical cold-start, restart and RT-03 verification. |
+
+Run the Windows deterministic service regression with
+`python test/run-date-time-host.py` from a Visual Studio Developer Command Prompt.
+It also runs the Weather task against controlled time, Wi-Fi and request timing.
+
+#### UX-24 targeted retest
+
+1. With Weather enabled and Zurich visible on Dashboard, submit a new
+   postal code in Services. Return to Dashboard while resolution is pending.
+   Keep Dashboard visible and avoid manual refresh or navigation until the
+   new location appears. Verify the old name clears while the accepted
+   configuration is unresolved.
+2. Repeat with an invalid postal code, then restore a valid location. Check
+   that unresolved and failed lookups leave the location unavailable.
+   With Weather disabled, make a location edit and verify the old name
+   clears. Reenable and check the latest accepted location appears.
+3. Submit consecutive postal code edits, then leave Dashboard visible.
+   Verify the label tracks the latest accepted configuration. Repeat while
+   an editor has an unsaved draft and a separate session changes the ETag.
+   Confirm the draft is preserved and stale Apply is blocked.
+4. Restore CH 8001, wait for Zurich and Saved, and record heap and mounted
+   LittleFS during Dashboard polling and weather retrieval overlap.
+
+The mocked browser regression is in `test/web-datetime.browser.cjs`.
+UX-24 is closed. Targeted acceptance passed 12/13, with the Berlin postcode check deferred under LOC-01.

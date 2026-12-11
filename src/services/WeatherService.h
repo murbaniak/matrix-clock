@@ -10,6 +10,7 @@
 #include "../events/EventQueue.h"
 
 class DateTimeService;
+class ConfigurationManager;
 
 class WeatherService
 {
@@ -20,11 +21,11 @@ public:
         uint64_t generation = 0;
     };
 
-    WeatherService(EventQueue& events, const DateTimeService& clock, IWeatherProvider& provider)
-        : _events(events), _clock(clock), _provider(provider) {}
+    WeatherService(EventQueue& events, const DateTimeService& clock, IWeatherProvider& provider,
+                   const ConfigurationManager& configuration)
+        : _events(events), _clock(clock), _provider(provider), _configuration(configuration) {}
 
-    bool begin(const WeatherConfig& config, const LocationResolutionRequest& request);
-    bool submitLocation(const LocationResolutionRequest& request);
+    bool begin();
     bool takeResolution(Resolution& resolution);
     void reportHealth() const;
     uint32_t stackHeadroom() const { return _stackFree.load(); }
@@ -40,16 +41,16 @@ private:
     EventQueue& _events;
     const DateTimeService& _clock;
     IWeatherProvider& _provider;
+    const ConfigurationManager& _configuration;
     WeatherConfig _config{};
+    uint32_t _revision = 0;
+    uint32_t _epoch = 0;
     LocationConfig _location{};
     uint64_t _generation = 0;
-    uint32_t _resolutionTimeoutMs = 0;
+    uint32_t _sampleAgeMs = 0;
     WeatherData _latest{};
     bool _pendingEvent = false;
 
-    StaticQueue_t _requestStorage{};
-    uint8_t _requestBuffer[sizeof(LocationResolutionRequest)]{};
-    QueueHandle_t _requestQueue = nullptr;
     StaticQueue_t _resolutionStorage{};
     uint8_t _resolutionBuffer[sizeof(Resolution)]{};
     QueueHandle_t _resolutionQueue = nullptr;

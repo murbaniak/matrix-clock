@@ -524,5 +524,9 @@ normal presentation stays paused while an overlay or modal is active.
 The existing schema 16 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
-DateTime and Weather services retain the existing startup application and
-restart-required classification. LittleFS persistence remains deferred.
+DateTime, Weather, country and postal code, ambient light enablement,
+indoor temperature enablement, and the four editable presence policies
+apply live. The provider remains Open-Meteo. Advanced sensor sampling,
+retry, stale and failure-threshold fields remain outside REST PATCH.
+Startup-only Wi-Fi configuration retains restart-required classification.
+LittleFS persistence remains deferred.

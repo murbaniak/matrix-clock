@@ -19,6 +19,8 @@ public:
         StreamPolicy indoor{true, TemperatureSensorConfig{}.staleTimeoutMs};
         StreamPolicy ambient{true, AmbientLightConfig{}.staleTimeoutMs};
         StreamPolicy presence{true, PresenceConfig{}.staleTimeoutMs};
+        bool weatherEnabled = true;
+        uint32_t weatherEpoch = 0;
     };
 
     explicit MeasurementFreshness(uint64_t (*clock)()) : _clock(clock) {}

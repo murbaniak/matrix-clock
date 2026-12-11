@@ -122,6 +122,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Web editor merge patches", assertionResult(ConfigurationOwnershipTest::editorPatches(registry)));
     reportResult(totals, "Live display snapshot", assertionResult(ConfigurationOwnershipTest::displayHandoff(registry)));
     reportResult(totals, "Live DateTime snapshot", assertionResult(ConfigurationOwnershipTest::dateTimeHandoff(registry)));
+    reportResult(totals, "Live Weather snapshot", assertionResult(ConfigurationOwnershipTest::weatherHandoff(registry)));
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
 
     reportResult(totals, "Weather and location", runWeatherTests());

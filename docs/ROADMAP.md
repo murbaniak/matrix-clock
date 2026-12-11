@@ -123,8 +123,8 @@ Step 34 is ready to begin under the
 | 34.4.2.1 | Complete. Web interface UX refinements and final horizontal layout accepted. |
 | 34.4.3.1 | Live Display and Overlay configuration (RT-01). Complete. 130/130 manual checks passed. |
 | 34.4.3.2 | Complete. Live DateTime configuration and NTP synchronization diagnostics accepted, 208/208. |
-| 34.4.3.3 | Next. Live Weather and Sensor configuration |
-| 34.4.3.4 | Integration and acceptance |
+| 34.4.3.3 | Complete. Live Weather and Sensor configuration accepted. All 228 applicable manual checks passed. |
+| 34.4.3.4 | Next. Integrated live configuration acceptance |
 | 34.4.4 | Location and Regional Configuration |
 | 34.5 | System administration and device operations |
 | 34.6 | Integration, resource validation and closure, including RES-01 peak heap utilization |
@@ -146,14 +146,15 @@ Step 34 is ready to begin under the
 - UX-21: Closed after targeted manual retest.
 - UX-22: Closed as expected browser behaviour. The reported browser confirmed en-US, Europe/Berlin and h12.
 - UX-23, DIAG-01 and CFG-02: Closed after targeted manual acceptance.
-- RT-02: Live DateTime accepted in Step 34.4.3.2. Live Weather and Sensor settings remain next in Step 34.4.3.3.
+- UX-24: Closed. Dashboard refresh accepted, with the provider-dependent Berlin postcode check deferred under LOC-01.
+- RT-02: Live DateTime accepted in Step 34.4.3.2. Live Weather and Sensor configuration accepted in Step 34.4.3.3.
 - RES-02: Addressed for Step 34.4.3.2 by the combined 72 KiB asset guardrail. Group E observed 24,576 B of mounted LittleFS headroom. Continue asset and filesystem capacity monitoring.
 - RT-03: Investigate recurring Wokwi clock drift and verify periodic synchronization
   and drift correction during physical hardware testing in Step 32.
 
 **Step 34.4.4**
 
-- LOC-01: Resolve locations by city name or postal code.
+- LOC-01: Resolve locations by city name or postal code. Retain UX-24 check U2 for the unresolved Berlin postcode.
 - CFG-01: Consolidate regional preferences in the configuration schema.
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B

@@ -189,7 +189,7 @@ the icon-disabled layout.
 
 ## Weather and location
 
-WeatherService starts only when enabled and waits for Wi-Fi and successful NTP synchronization.
+WeatherService keeps its existing task and waits for enablement, Wi-Fi and successful NTP synchronization.
 The task shares idle priority on core 0 so certificate verification can run without starving the idle watchdog in Wokwi. It calls LocationResolver once a suitable unresolved lookup is due, then uses an
 `IWeatherProvider` with a resolved location snapshot. OpenMeteoProvider translates the remote
 response into a bounded, provider-independent WeatherData payload. WeatherChanged uses
@@ -556,3 +556,27 @@ Diagnostics through the existing serialized, page-scoped poller. System
 uses that response for technical device diagnostics. The NTP fields remain
 available through REST. Services exposes DateTime, location and weather
 configuration, and Dashboard displays the resolved weather location.
+
+### Live Weather, Location and Sensor configuration
+
+The Weather task reads the accepted weather policy and location request
+together under the existing configuration snapshot lock. It checks this
+snapshot before work and again after blocking network calls. An epoch
+changes when location inputs or Weather enablement change, so an older
+response cannot publish a valid observation for the new settings. The
+display freshness policy invalidates retained observations from older
+epochs. The configuration owner still validates asynchronous geocoding
+results by location generation and persists accepted coordinates.
+
+Update and retry deadlines use elapsed time from the last request
+completion and the latest interval. Retry-After remains a minimum delay.
+Request timeout applies to the next request. Sample age at reception plus
+monotonic time determines how live stale-timeout changes affect freshness.
+Disabled weather suspends retrieval and geocoding until enabled.
+
+The application owner submits accepted sensor policies to the existing
+service tasks and display task. Disabled sensor streams publish unavailable
+measurements and begin fresh sampling when enabled. The display task retains
+the existing automatic brightness fallback and PresenceController. Timeout,
+inactive mode and dim level changes are applied against current inactivity
+history. Disabling presence uses the existing active fail-open path.

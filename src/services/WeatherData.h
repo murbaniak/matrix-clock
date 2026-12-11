@@ -24,6 +24,7 @@ struct WeatherData
     WeatherCondition condition = WeatherCondition::Unknown;
     WeatherStatus status = WeatherStatus::Unavailable;
     bool isDay = false;
+    uint32_t configurationEpoch = 0;
     uint32_t freshnessMs = 0; // Remaining provider lifetime at receivedMs.
 };
 

@@ -81,8 +81,8 @@ namespace ConfigurationOwnershipTest
             snapshot->config.display.temperatureUnit != TemperatureUnit::Fahrenheit ||
             snapshot->config.display.manualViewTimeoutMs != 7000 ||
             snapshot->config.services.weather.requestTimeoutMs != 11000 ||
-            manager->locationResolutionRequest().timeoutMs == 11000 ||
-            !snapshot->restartRequired || snapshot->runtime != ConfigurationRuntime::PendingHandoff ||
+            manager->locationResolutionRequest().timeoutMs != 11000 ||
+            snapshot->restartRequired || snapshot->runtime != ConfigurationRuntime::PendingHandoff ||
             manager->settingsSaveReady(5099))
             return false;
 
@@ -99,7 +99,7 @@ namespace ConfigurationOwnershipTest
         if (manager->persistSettings(5200, registry, {}) != Result::Success ||
             !manager->copySnapshot(*snapshot) || snapshot->revision.revision != beforeSave ||
             snapshot->persistence != ConfigurationPersistence::Saved ||
-            snapshot->config.display.views.time.use24HourFormat || !snapshot->restartRequired)
+            snapshot->config.display.views.time.use24HourFormat || snapshot->restartRequired)
             return false;
 
         const auto beforeBrightness = snapshot->revision;
@@ -273,7 +273,7 @@ namespace ConfigurationOwnershipTest
         const auto& display = config.display;
         const auto& sequence = display.sequence;
         const auto& request = manager->locationResolutionRequest();
-        if (snapshot->revision.revision != initial.revision + 2 || !snapshot->restartRequired ||
+        if (snapshot->revision.revision != initial.revision + 2 || snapshot->restartRequired ||
             sequence.entryCount != 5 || std::strcmp(sequence.entries[0].id, "date") ||
             std::strcmp(sequence.entries[3].id, "time") || sequence.entries[1].durationMs != UINT32_MAX ||
             sequence.entries[3].durationMs != 0 || display.views.date.format != DateFormat::MonthDay ||
@@ -286,7 +286,7 @@ namespace ConfigurationOwnershipTest
             std::strcmp(config.services.dateTime.timezone, "UTC0") || config.services.dateTime.ntpServers[1][0] ||
             config.services.weather.requestTimeoutMs != 12000 ||
             std::strcmp(request.location.postalCode, "8134") || request.location.resolved ||
-            request.generation != location.generation + 1 || request.timeoutMs != location.timeoutMs ||
+            request.generation != location.generation + 1 || request.timeoutMs != 12000 ||
             manager->commitResolvedLocation(location.location, location.generation, registry) != Result::RevisionConflict)
             return false;
 
@@ -297,7 +297,7 @@ namespace ConfigurationOwnershipTest
                !manager->settingsSaveReady(5099) && manager->settingsSaveReady(5100) &&
                manager->persistSettings(5100, registry, {}) == Result::Success &&
                manager->copySnapshot(*snapshot) && snapshot->revision.revision == accepted.revision &&
-               snapshot->persistence == ConfigurationPersistence::Saved && snapshot->restartRequired;
+               snapshot->persistence == ConfigurationPersistence::Saved && !snapshot->restartRequired;
     }
 
     inline bool displayHandoff(const ViewRegistry& registry)
@@ -379,8 +379,48 @@ namespace ConfigurationOwnershipTest
                std::strcmp(runtime.ntpServers[0], "latest.example") == 0 && !runtime.ntpServers[1][0] &&
                apply(latest, 300) && !manager->copyDateTimeConfig(runtime, revision) &&
                apply(R"({"services":{"dateTime":{"timezone":"UTC0"},"weather":{"requestTimeoutMs":12000}}})", 400) &&
-               snapshot->restartRequired && manager->copyDateTimeConfig(runtime, revision) &&
+               !snapshot->restartRequired && manager->copyDateTimeConfig(runtime, revision) &&
                std::strcmp(runtime.timezone, "UTC0") == 0 && runtime.syncIntervalMs == 15000;
+    }
+
+    inline bool weatherHandoff(const ViewRegistry& registry)
+    {
+        using Result = ConfigurationUpdateResult;
+        auto manager = std::unique_ptr<ConfigurationManager>(new (std::nothrow) ConfigurationManager);
+        auto snapshot = std::unique_ptr<ConfigurationSnapshot>(new (std::nothrow) ConfigurationSnapshot);
+        auto errors = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult);
+        if (!manager || !snapshot || !errors)
+            return false;
+        manager->setBootId({7});
+        if (!manager->begin(ConfigurationProfile::Wokwi, registry, *errors) || !manager->copySnapshot(*snapshot))
+            return false;
+        const auto apply = [&](const char* text, uint64_t now)
+        {
+            JsonDocument patch;
+            uint8_t appended = 0;
+            return !deserializeJson(patch, text) &&
+                manager->applyMergePatch(patch, snapshot->revision, now, registry, appended) == Result::Success &&
+                manager->copySnapshot(*snapshot) && !snapshot->restartRequired;
+        };
+        const auto initialEpoch = manager->weatherEpoch();
+        constexpr const char* latest = R"({"services":{"dateTime":{"timezone":"UTC0"},"weather":{"enabled":true,"requestTimeoutMs":12000}},"device":{"location":{"postalCode":"8134"}},"display":{"manualViewTimeoutMs":8000},"sensors":{"ambientLight":{"enabled":false},"temperature":{"enabled":false},"presence":{"enabled":false}}})";
+        if (!apply(R"({"services":{"weather":{"enabled":false}},"device":{"location":{"postalCode":"8001"}}})", 100) ||
+            !apply(latest, 200))
+            return false;
+        WeatherConfig weather;
+        LocationResolutionRequest request;
+        uint32_t epoch = 0, revision = 0;
+        if (!manager->copyWeatherConfig(weather, request, epoch, revision) || epoch != initialEpoch + 2 ||
+            !weather.enabled || weather.requestTimeoutMs != 12000 || request.timeoutMs != 12000 ||
+            request.location.resolved || std::strcmp(request.location.postalCode, "8134") ||
+            manager->ambientLightConfig().enabled || manager->temperatureSensorConfig().enabled ||
+            manager->presenceConfig().enabled || !apply(latest, 300) ||
+            manager->copyWeatherConfig(weather, request, epoch, revision))
+            return false;
+
+        return apply(R"({"display":{"manualViewTimeoutMs":9000}})", 400) &&
+               manager->copyWeatherConfig(weather, request, epoch, revision) &&
+               epoch == initialEpoch + 2 && !manager->settingsSaveReady(5399);
     }
 
 }

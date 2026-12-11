@@ -340,7 +340,6 @@ void RestDevelopmentServer::initialize(const ApplicationConfig& config, const Cr
     _credentials = &credentials;
     _configuration = &configuration;
     std::strcpy(_deviceName, config.device.name);
-    _weatherEnabled = config.services.weather.enabled;
 }
 
 void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
@@ -793,7 +792,7 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
             if (route == Route::Display)
                 RestReadModel::display(root, runtime);
             else
-                RestReadModel::sensors(root, runtime, nowMs(), _weatherEnabled);
+                RestReadModel::sensors(root, runtime, nowMs(), runtime.policy.weatherEnabled);
             break;
         }
         case Route::Diagnostics:

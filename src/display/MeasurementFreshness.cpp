@@ -49,11 +49,18 @@ namespace
         return Update::Changed;
     }
 
-    Update weather(Event& event, const Event* previous, uint64_t now)
+    Update weather(Event& event, const Event* previous, uint64_t now,
+                   const MeasurementFreshness::Policy& policy)
     {
         WeatherData sample;
         if (!event.getPayload(sample))
             return Update::Unchanged;
+        if ((!policy.weatherEnabled || (policy.weatherEpoch && sample.configurationEpoch != policy.weatherEpoch)) &&
+            sample.status != WeatherStatus::Unavailable)
+        {
+            event = AppEvents::createWeatherChanged({});
+            return Update::Changed;
+        }
         const bool expired = sample.status == WeatherStatus::Valid &&
                              now - sample.receivedMs >= sample.freshnessMs;
         WeatherData retained;
@@ -89,7 +96,7 @@ EventDispatcher::RetainedUpdate MeasurementFreshness::transformAt(Event& event, 
         case AppEvents::PresenceChanged:
             return sensor<PresenceMeasurement>(event, previous, now, policy.presence);
         case AppEvents::WeatherChanged:
-            return weather(event, previous, now);
+            return weather(event, previous, now, policy);
         default:
             return Update::Unchanged;
     }

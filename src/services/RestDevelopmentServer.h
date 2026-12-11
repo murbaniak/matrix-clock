@@ -49,7 +49,6 @@ private:
     RestReadModel::Runtime _runtime;
     size_t _storageTotal = 0, _storageUsed = 0;
     char _deviceName[ConfigurationLimits::MaxDeviceNameLength + 1]{};
-    bool _weatherEnabled = false;
 };
 
 extern RestDevelopmentServer restDevelopmentServer;

@@ -583,7 +583,7 @@ components:
             weather:
               type: "object"
               additionalProperties: false
-              description: "Applies after restart. Retry must be no longer than update, and stale timeout must exceed update."
+              description: "Applies live. Retry must be no longer than update, and stale timeout must exceed update."
               properties:
                 enabled: {type: "boolean"}
                 provider: {const: "openMeteo"}

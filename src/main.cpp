@@ -81,7 +81,7 @@ DateTimeService dateTimeService(eventQueue, configurationManager);
 
 WiFiService wifiService;
 OpenMeteoProvider weatherProvider;
-WeatherService weatherService(eventQueue, dateTimeService, weatherProvider);
+WeatherService weatherService(eventQueue, dateTimeService, weatherProvider, configurationManager);
 ButtonService buttonService(eventQueue);
 
 // --------------------------------------------------
@@ -512,7 +512,8 @@ bool initializeApplicationConfiguration()
     displayEngine.configureMeasurementFreshness({
         {config->sensors.temperature.enabled, config->sensors.temperature.staleTimeoutMs},
         {config->sensors.ambientLight.enabled, config->sensors.ambientLight.staleTimeoutMs},
-        {config->sensors.presence.enabled, config->sensors.presence.staleTimeoutMs}
+        {config->sensors.presence.enabled, config->sensors.presence.staleTimeoutMs},
+        configurationManager.weatherEnabled(), configurationManager.weatherEpoch()
     });
     if (!ambientLightService.begin(config->sensors.ambientLight))
         Serial.println("[APP] AmbientLightService could not start");
@@ -522,7 +523,7 @@ bool initializeApplicationConfiguration()
     if (!indoorTemperatureService.begin(config->sensors.temperature))
         Serial.println("[APP] IndoorTemperatureService could not start");
 
-    if (!weatherService.begin(config->services.weather, configurationManager.locationResolutionRequest()))
+    if (!weatherService.begin())
         Serial.println("[APP] WeatherService could not start");
 
     return true;
@@ -719,13 +720,19 @@ void loop()
 #endif
     const auto reconcileSensors = []
     {
+        static uint32_t appliedRevision = 0;
+        const auto revision = configurationManager.getRevision();
+        if (revision == appliedRevision)
+            return;
+        appliedRevision = revision;
         const auto ambient = configurationManager.ambientLightConfig();
         const auto indoor = configurationManager.temperatureSensorConfig();
         const auto presencePolicy = configurationManager.presenceConfig();
         displayEngine.configureMeasurementFreshness({
             {indoor.enabled, indoor.staleTimeoutMs},
             {ambient.enabled, ambient.staleTimeoutMs},
-            {presencePolicy.enabled, presencePolicy.staleTimeoutMs}
+            {presencePolicy.enabled, presencePolicy.staleTimeoutMs},
+            configurationManager.weatherEnabled(), configurationManager.weatherEpoch()
         });
         ambientLightService.configure(ambient);
         indoorTemperatureService.configure(indoor);
@@ -748,15 +755,10 @@ void loop()
         }
     };
     reconcileBrightnessPolicy();
-    static uint64_t submittedLocation = configurationManager.locationResolutionRequest().generation;
     static WeatherService::Resolution pendingLocation{};
     static uint64_t nextLocationSaveMs = 0;
     if (!configurationManager.resetLocked())
     {
-        const auto request = configurationManager.locationResolutionRequest();
-        if (request.generation != submittedLocation && weatherService.submitLocation(request))
-            submittedLocation = request.generation;
-
         if (weatherService.takeResolution(pendingLocation))
             nextLocationSaveMs = 0;
         const uint64_t locationNow = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
@@ -847,7 +849,6 @@ void loop()
         if (auto* exchange = configurationMailbox.claim())
         {
             auto status = ConfigurationUpdateResult::Success;
-            const auto before = configurationManager.editableSettings();
             const auto beforeRevision = configurationManager.getRevision();
             const auto beforeManual = configurationManager.brightnessConfig().manualPercent;
             uint8_t appendedViews = 0;
@@ -914,8 +915,7 @@ void loop()
                     brightnessChanges.discardManual();
                 if (configurationManager.getRevision() != beforeRevision)
                 {
-                    if (!(before == configurationManager.editableSettings()))
-                        reconcileSensors();
+                    reconcileSensors();
                     reconcileBrightnessPolicy();
                     pendingResult = {0, status, configurationManager.editableSettings(), NormalViewCount, appendedViews,
                                      manual == beforeManual ? uint8_t{0} : manual};

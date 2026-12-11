@@ -12,23 +12,23 @@
 
 namespace
 {
-    bool sameServices(const ServicesConfig& a, const ServicesConfig& b, bool includeDateTime = true)
+    bool sameWiFi(const WiFiConfig& x, const WiFiConfig& y)
     {
-        const auto& x = a.wifi;
-        const auto& y = b.wifi;
-        if (x.enabled != y.enabled || std::strncmp(x.ssid, y.ssid, sizeof(x.ssid)) || x.channel != y.channel ||
-            x.connectionTimeoutMs != y.connectionTimeoutMs || x.reconnectDelayMs != y.reconnectDelayMs ||
-            x.pollIntervalMs != y.pollIntervalMs)
+        return x.enabled == y.enabled && !std::strncmp(x.ssid, y.ssid, sizeof(x.ssid)) &&
+               x.channel == y.channel && x.connectionTimeoutMs == y.connectionTimeoutMs &&
+               x.reconnectDelayMs == y.reconnectDelayMs && x.pollIntervalMs == y.pollIntervalMs;
+    }
+
+    bool sameServices(const ServicesConfig& a, const ServicesConfig& b)
+    {
+        if (!sameWiFi(a.wifi, b.wifi))
             return false;
-        if (includeDateTime)
-        {
-            if (std::strcmp(a.dateTime.timezone, b.dateTime.timezone) ||
-                a.dateTime.syncIntervalMs != b.dateTime.syncIntervalMs)
+        if (std::strcmp(a.dateTime.timezone, b.dateTime.timezone) ||
+            a.dateTime.syncIntervalMs != b.dateTime.syncIntervalMs)
+            return false;
+        for (size_t i = 0; i < ConfigurationLimits::MaxNtpServers; ++i)
+            if (std::strcmp(a.dateTime.ntpServers[i], b.dateTime.ntpServers[i]))
                 return false;
-            for (size_t i = 0; i < ConfigurationLimits::MaxNtpServers; ++i)
-                if (std::strcmp(a.dateTime.ntpServers[i], b.dateTime.ntpServers[i]))
-                    return false;
-        }
         const auto& u = a.weather;
         const auto& v = b.weather;
         return u.enabled == v.enabled && u.provider == v.provider && u.updateIntervalMs == v.updateIntervalMs &&
@@ -288,7 +288,8 @@ bool ConfigurationManager::begin(
     result.clear();
 
     _savedSettings = EditableSettings::from(_config);
-    _savedServices = _startupServices = _config.services;
+    _savedServices = _config.services;
+    _startupWiFi = _config.services.wifi;
     _savedDisplay = _config.display;
     _savedLocation = _config.device.location;
     _locationTimeoutMs = _config.services.weather.requestTimeoutMs;
@@ -420,7 +421,7 @@ bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
         snapshot.persistence = _saveFailed ? ConfigurationPersistence::Failed :
             _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
         snapshot.runtime = _runtime;
-        snapshot.restartRequired = !sameServices(_config.services, _startupServices, false);
+        snapshot.restartRequired = !sameWiFi(_config.services.wifi, _startupWiFi);
     }
     portEXIT_CRITICAL(&_snapshotLock);
     return ready;
@@ -623,17 +624,13 @@ ConfigurationManager::replaceConfiguration(
     // Commit only after successful persistence.
 
     const auto& nextLocation = candidate.device.location;
-    const bool locationTimeoutChanged =
-        candidate.services.weather.requestTimeoutMs != _config.services.weather.requestTimeoutMs;
-    if (locationTimeoutChanged)
-        _locationTimeoutMs = candidate.services.weather.requestTimeoutMs;
-    if (std::strcmp(nextLocation.countryCode, current.countryCode) ||
-        std::strcmp(nextLocation.postalCode, current.postalCode) ||
-        nextLocation.resolved != current.resolved ||
-        nextLocation.latitude != current.latitude || nextLocation.longitude != current.longitude ||
-        locationTimeoutChanged)
-        ++_locationGeneration;
     portENTER_CRITICAL(&_snapshotLock);
+    if (!sameLocationInputs(nextLocation, current) || _config.services.weather.enabled != candidate.services.weather.enabled)
+        ++_weatherEpoch;
+    if (!sameLocationInputs(nextLocation, current) || nextLocation.resolved != current.resolved ||
+        nextLocation.latitude != current.latitude || nextLocation.longitude != current.longitude)
+        ++_locationGeneration;
+    _locationTimeoutMs = candidate.services.weather.requestTimeoutMs;
     _config = candidate;
     _savedSettings = persisted;
     const auto& saved = saveCandidate ? *saveCandidate : candidate;
@@ -662,6 +659,22 @@ ConfigurationManager::replaceConfiguration(
 LocationResolutionRequest ConfigurationManager::locationResolutionRequest() const
 {
     return {_config.device.location, _locationTimeoutMs, _locationGeneration};
+}
+
+bool ConfigurationManager::copyWeatherConfig(WeatherConfig& config, LocationResolutionRequest& request,
+                                             uint32_t& epoch, uint32_t& revision) const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const bool changed = _initialized && !_resetLocked && revision != _revision;
+    if (changed)
+    {
+        config = _config.services.weather;
+        request = locationResolutionRequest();
+        epoch = _weatherEpoch;
+        revision = _revision;
+    }
+    portEXIT_CRITICAL(&_snapshotLock);
+    return changed;
 }
 
 ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
@@ -1012,6 +1025,9 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     }
 
     portENTER_CRITICAL(&_snapshotLock);
+    if (locationChanged || _config.services.weather.enabled != candidate->services.weather.enabled)
+        ++_weatherEpoch;
+    _locationTimeoutMs = candidate->services.weather.requestTimeoutMs;
     _config = *candidate;
     ++_revision;
     appendedViews = inserted;

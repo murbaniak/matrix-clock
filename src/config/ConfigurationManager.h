@@ -104,6 +104,10 @@ public:
     ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation,
                                            bool prepareOnly = false);
     LocationResolutionRequest locationResolutionRequest() const;
+    bool copyWeatherConfig(WeatherConfig& config, LocationResolutionRequest& request,
+                           uint32_t& epoch, uint32_t& revision) const;
+    uint32_t weatherEpoch() const { return _weatherEpoch; }
+    bool weatherEnabled() const { return _config.services.weather.enabled; }
     const BrightnessConfig& brightnessConfig() const { return _config.display.brightness; }
     AmbientLightConfig ambientLightConfig() const { return _config.sensors.ambientLight; }
     TemperatureSensorConfig temperatureSensorConfig() const { return _config.sensors.temperature; }
@@ -140,7 +144,7 @@ private:
     bool _sequenceReplacementPending = false;
     EditableSettings _savedSettings;
     ServicesConfig _savedServices;
-    ServicesConfig _startupServices;
+    WiFiConfig _startupWiFi;
     ConfigurationBootId _bootId{};
     ConfigurationRuntime _runtime = ConfigurationRuntime::NoLiveChange;
     bool _saveFailed = false;
@@ -151,6 +155,7 @@ private:
 
     uint32_t _revision = 0;
     uint64_t _locationGeneration = 1;
+    uint32_t _weatherEpoch = 1;
     uint32_t _locationTimeoutMs = WeatherConfig{}.requestTimeoutMs;
     bool _initialized = false;
     bool _resetLocked = false;

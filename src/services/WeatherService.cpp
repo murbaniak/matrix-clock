@@ -2,6 +2,7 @@
 
 #include "DateTimeService.h"
 #include "LocationResolver.h"
+#include "../config/ConfigurationManager.h"
 #include "../app/AppEvents.h"
 
 #include <Arduino.h>
@@ -19,21 +20,11 @@ namespace
     }
 }
 
-bool WeatherService::begin(const WeatherConfig& config, const LocationResolutionRequest& request)
+bool WeatherService::begin()
 {
-    _config = config;
-    _location = request.location;
-    _generation = request.generation;
-    _resolutionTimeoutMs = request.timeoutMs;
-    _resolved.store(_location.resolved);
-    if (!config.enabled)
-        return true;
-
-    _requestQueue = xQueueCreateStatic(1, sizeof(LocationResolutionRequest), _requestBuffer, &_requestStorage);
     _resolutionQueue = xQueueCreateStatic(1, sizeof(Resolution), _resolutionBuffer,
                                           &_resolutionStorage);
-    _state.store(State::Waiting);
-    if (!_requestQueue || !_resolutionQueue ||
+    if (!_resolutionQueue ||
         // Certificate chain verification can occupy CPU 0 for several
         // seconds in Wokwi. Share its time slice with the watched idle task.
         xTaskCreatePinnedToCore(taskEntry, "WeatherService", TaskStackBytes,
@@ -43,11 +34,6 @@ bool WeatherService::begin(const WeatherConfig& config, const LocationResolution
         return false;
     }
     return true;
-}
-
-bool WeatherService::submitLocation(const LocationResolutionRequest& request)
-{
-    return _requestQueue && xQueueOverwrite(_requestQueue, &request) == pdPASS;
 }
 
 bool WeatherService::takeResolution(Resolution& resolution)
@@ -62,7 +48,7 @@ void WeatherService::reportHealth() const
     constexpr const char* statuses[] = {"unavailable", "valid", "stale"};
     Serial.printf("[WEATHER] Open-Meteo, enabled: %s, state: %s, location: %s, "
                   "retrieved: %s, data: %s, stack free: %u bytes\r\n",
-                  _config.enabled ? "yes" : "no",
+                  _state.load() == State::Disabled ? "no" : "yes",
                   states[static_cast<unsigned>(_state.load())],
                   _resolved.load() ? "resolved" : "unresolved",
                   _retrieved.load() ? "yes" : "no",
@@ -92,32 +78,37 @@ void WeatherService::publishPending()
 
 void WeatherService::run()
 {
-    uint64_t nextRequestMs = 0;
+    uint64_t requestFinishedMs = 0;
+    uint32_t retryAfterMs = 0;
+    bool retrying = false;
     bool terminalLocation = false;
     bool resolutionPending = false;
+    const auto refresh = [&]
+    {
+        LocationResolutionRequest request;
+        const uint32_t previousEpoch = _epoch;
+        if (!_configuration.copyWeatherConfig(_config, request, _epoch, _revision))
+            return;
+        if (_epoch != previousEpoch)
+        {
+            _location = request.location;
+            _latest = {};
+            _sampleAgeMs = 0;
+            _status.store(_latest.status);
+            _retrieved.store(false);
+            _pendingEvent = true;
+            requestFinishedMs = 0;
+            terminalLocation = false;
+            resolutionPending = false;
+            setState(_config.enabled ? State::Waiting : State::Disabled);
+        }
+        _generation = request.generation;
+        _resolved.store(_location.resolved);
+    };
     _pendingEvent = true;
     for (;;)
     {
-        LocationResolutionRequest request;
-        if (xQueueReceive(_requestQueue, &request, 0) == pdTRUE)
-        {
-            const bool sameResolved = _location.resolved && request.location.resolved &&
-                _location.latitude == request.location.latitude && _location.longitude == request.location.longitude;
-            _location = request.location;
-            _generation = request.generation;
-            _resolutionTimeoutMs = request.timeoutMs;
-            _resolved.store(_location.resolved);
-            resolutionPending = false;
-            terminalLocation = false;
-            if (!sameResolved)
-            {
-                nextRequestMs = 0;
-                _latest = {};
-                _status.store(_latest.status);
-                _pendingEvent = true;
-            }
-        }
-
+        refresh();
         if (resolutionPending)
         {
             const Resolution message{_location, _generation};
@@ -126,36 +117,48 @@ void WeatherService::run()
 
         const auto now = monotonicMs();
         const auto utc = static_cast<int64_t>(time(nullptr));
-        if (_latest.status == WeatherStatus::Valid &&
-            (now - _latest.receivedMs >= _latest.freshnessMs ||
-             utc - _latest.observedUtc >= static_cast<int64_t>(_config.staleTimeoutMs / 1000)))
+        if (_latest.status != WeatherStatus::Unavailable)
         {
-            _latest.status = WeatherStatus::Stale;
-            _status.store(_latest.status);
-            _pendingEvent = true;
-            Serial.println("[WEATHER] Observation expired");
+            const auto freshness = _config.staleTimeoutMs > _sampleAgeMs
+                ? _config.staleTimeoutMs - _sampleAgeMs : 0;
+            const bool expired = now - _latest.receivedMs >= freshness ||
+                utc - _latest.observedUtc >= static_cast<int64_t>(_config.staleTimeoutMs / 1000);
+            const auto status = expired ? WeatherStatus::Stale : WeatherStatus::Valid;
+            if (_latest.status != status || _latest.freshnessMs != freshness)
+            {
+                _latest.status = status;
+                _latest.freshnessMs = freshness;
+                _status.store(status);
+                _pendingEvent = true;
+            }
         }
         publishPending();
         _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
 
-        if (!terminalLocation)
+        if (_config.enabled && !terminalLocation)
         {
             if (WiFi.status() != WL_CONNECTED || _clock.getMode() != DateTimeMode::Ntp ||
                 !_clock.hasSynchronized() || utc < 1704067200)
             {
                 setState(State::Waiting);
             }
-            else if (now >= nextRequestMs)
+            else if (!requestFinishedMs || now - requestFinishedMs >= (retrying
+                ? std::max(_config.retryIntervalMs, retryAfterMs) : _config.updateIntervalMs))
             {
+                const uint32_t startedEpoch = _epoch;
                 FetchResult result{FetchStatus::Success};
                 if (!_location.resolved)
                 {
                     setState(State::Resolving);
                     LocationConfig resolved;
-                    result = LocationResolver::resolve(_location, _resolutionTimeoutMs, resolved);
+                    result = LocationResolver::resolve(_location, _config.requestTimeoutMs, resolved);
+                    refresh();
+                    if (_epoch != startedEpoch)
+                        continue;
                     if (result.status == FetchStatus::Success)
                     {
                         resolutionPending = true;
+                        requestFinishedMs = 0;
                         _location = resolved;
                         _resolved.store(true);
                     }
@@ -176,25 +179,25 @@ void WeatherService::run()
                     WeatherData observation;
                     result = _provider.fetchCurrent(_location, _config.requestTimeoutMs, observation);
                     const auto received = monotonicMs();
+                    refresh();
+                    if (_epoch != startedEpoch)
+                        continue;
                     if (result.status == FetchStatus::Success)
                     {
                         const auto ageSeconds = std::max<int64_t>(0, time(nullptr) - observation.observedUtc);
-                        const auto ageMs = static_cast<uint64_t>(ageSeconds) * 1000;
+                        auto ageMs = static_cast<uint64_t>(ageSeconds) * 1000;
+                        if (_latest.status != WeatherStatus::Unavailable && observation.observedUtc == _latest.observedUtc)
+                            ageMs = std::max(ageMs, _sampleAgeMs + received - _latest.receivedMs);
                         if (ageMs >= _config.staleTimeoutMs ||
-                            observation.observedUtc < _latest.observedUtc ||
-                            (observation.observedUtc == _latest.observedUtc && received - _latest.receivedMs >= _latest.freshnessMs))
+                            observation.observedUtc < _latest.observedUtc)
                         {
                             result.status = FetchStatus::InvalidResponse;
                         }
                         else
                         {
-                            observation.freshnessMs = _config.staleTimeoutMs - static_cast<uint32_t>(ageMs);
-                            if (observation.observedUtc == _latest.observedUtc)
-                            {
-                                const auto elapsed = static_cast<uint32_t>(received - _latest.receivedMs);
-                                observation.freshnessMs = std::min(observation.freshnessMs,
-                                                                  _latest.freshnessMs - elapsed);
-                            }
+                            _sampleAgeMs = static_cast<uint32_t>(ageMs);
+                            observation.freshnessMs = _config.staleTimeoutMs - _sampleAgeMs;
+                            observation.configurationEpoch = _epoch;
                             observation.receivedMs = received;
                             observation.status = WeatherStatus::Valid;
                             _latest = observation;
@@ -211,7 +214,8 @@ void WeatherService::run()
                             publishPending();
                             _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
                             setState(State::Ready);
-                            nextRequestMs = received + _config.updateIntervalMs;
+                            requestFinishedMs = received;
+                            retrying = false;
                         }
                     }
                 }
@@ -221,7 +225,9 @@ void WeatherService::run()
                         Serial.printf("[WEATHER] Request failed, result %u, HTTP status %d\r\n",
                                       static_cast<unsigned>(result.status), result.httpStatus);
                     setState(State::Retrying);
-                    nextRequestMs = monotonicMs() + std::max(_config.retryIntervalMs, result.retryAfterMs);
+                    requestFinishedMs = monotonicMs();
+                    retryAfterMs = result.retryAfterMs;
+                    retrying = true;
                 }
             }
         }

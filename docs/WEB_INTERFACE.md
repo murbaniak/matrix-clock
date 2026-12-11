@@ -68,7 +68,7 @@ values. The firmware remains the authoritative validator.
 | Display → Brightness and sequence | **Live** brightness mode, manual percentage, manual view timeout, curve and sequence array. | Advanced brightness policy fields are read-only. |
 | Display → Views and overlays | **Live** view modes, appearance, duration policies, date format, icons, scrolling text and overlay settings. | Place duration and content tuning in collapsed advanced sections. Regional presentation controls are in Display General. |
 | Sensors | **Live** ambient and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. **Read** live values, validity and age via Sensors GET. | Sensor sampling, retry, staleness and failure tuning are configuration reads only. Preserve unavailable and disabled values as distinct states. |
-| Services | **Live** temperature unit, 12/24-hour format, colon blink and country/postal inputs. **Live** timezone, NTP servers and sync interval. **Restart** weather settings. | One to three NTP slots are accepted and three are returned. Resolution is asynchronous. |
+| Services | **Live** temperature unit, 12/24-hour format, colon blink and country/postal inputs. **Live** timezone, NTP servers and sync interval. **Live** weather settings. | One to three NTP slots are accepted and three are returned. Resolution is asynchronous. |
 | Network | **Read** connection and IPv4 from System GET and configured Wi-Fi parameters from Config GET. | Wi-Fi configuration stays read-only until Step 35. Label the SSID as configured. Passwords, provisioning and recovery stay in Step 35. |
 | System | **Read** device configuration, identity and firmware, heap, largest free block, LittleFS usage and available task stack headroom. Use password, restart and factory-reset POSTs. | Device name has no REST write path. Use explicit confirmations for restart and reset, with reset explaining loss of settings, Wi-Fi credentials and administrator password. Diagnostics can report unavailable values. |
 
@@ -180,7 +180,7 @@ via the config ETag. Use no WebSockets or Server-Sent Events.
 | Display | Every 2 s on Dashboard |
 | Sensors | Every 5 s on Dashboard |
 | Diagnostics | Every 10 s on Dashboard or System |
-| Configuration persistence | Every 2 s while the displayed Dashboard snapshot is pending |
+| Configuration | Every 2 s on Dashboard and editor pages, including after persistence is Saved on Dashboard so asynchronous location resolution can refresh |
 
 Step 34.3 uses one timer and one in-flight GET, coalesces requested refreshes
 and discards a late page-specific reply once its endpoint is out of scope.

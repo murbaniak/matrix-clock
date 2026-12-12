@@ -90,7 +90,7 @@ Step numbers are unchanged.
 | 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
 | 33 | Next in execution order. Application services and comprehensive versioned REST API. |
 | 34 | Complete within the accepted Wokwi Basic scope. [Design and coverage review](WEB_INTERFACE.md). |
-| 35 | Wi-Fi provisioning and recovery. Steps 35.1–35.4.1 are complete within their verified scopes. Step 35.5 is next. |
+| 35 | Wi-Fi provisioning and recovery. Complete within the accepted implementation, host, build, packaging and Wokwi Basic scope. Physical acceptance remains in Step 32. |
 | 36 | Final integration and release readiness |
 
 Future client work includes a mobile application and home automation integration.
@@ -245,8 +245,11 @@ and runtime resource measurements. The full checklist remains open.
   and reconnection in a REST-capable build. Interrupt the actual Wi-Fi link
   during Weather HTTPS and verify service recovery.
 - For RES-01, record cold-start and runtime free heap, the cumulative minimum,
-  largest contiguous free block and stack headroom per task. Repeat Weather
-  HTTPS retrieval with representative REST requests and configuration
+  largest contiguous free block and stack headroom per task.
+  Include the Step 35.5 Wokwi observations of a 492 B cumulative per-region
+  low-water-mark sum and a 51,188 B largest free block. Treat these as
+  separate from the 89,276 B of current free heap sampled at acceptance.
+  Repeat Weather HTTPS retrieval with representative REST requests and configuration
   persistence, and confirm the overlap. Assess the minimum watermark,
   largest-block stability, heap recovery and long-duration resource stability.
   Check for allocation failures, watchdogs and stack exhaustion. Re-measure

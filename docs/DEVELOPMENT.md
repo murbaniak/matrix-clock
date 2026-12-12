@@ -9,16 +9,43 @@ pio run -e esp32dev_wokwi
 
 | Environment | Filesystem input | Notes |
 | --- | --- | --- |
-| `esp32dev` | `data/` | Physical ESP32 profile, REST disabled |
+| `esp32dev` | `data/` | Physical ESP32 profile, authenticated REST and web administration on station port 80 |
 | `esp32dev_wokwi` | `data_wokwi/` | Basic diagnostics and REST on localhost port 8180 by default |
 
-[configure_wokwi.py](../scripts/configure_wokwi.py) packages the Wokwi web assets and [configure_provisioning.py](../scripts/configure_provisioning.py) packages the standalone portal with the Production configuration. Both use verified gzip packaging and the 32 KiB compressed asset cap. [prepare_filesystem.py](../scripts/prepare_filesystem.py) uses input and image fingerprints for normal builds. Explicit `buildfs` builds and verifies a fresh candidate. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
+[configure_filesystem.py](../scripts/configure_filesystem.py) combines
+the common [web sources](../web) with the selected profile's configuration.
+Both profiles verify the same gzip assets against the 32 KiB compressed
+cap. Normal builds check the input and image fingerprints; explicit
+`buildfs` verifies a fresh candidate. [Wokwi flash preparation](../scripts/prepare_wokwi.py)
+stages `boot_app0.bin` and verifies the simulator's flash artifacts.
 
 Launch Wokwi from the project in VS Code after building the simulation environment. [wokwi.toml](../wokwi.toml) points at the Wokwi ELF and [flasher_args.json](../flasher_args.json), which stages the bootloader at `0x1000`, partition table at `0x8000`, OTA initialization at `0xE000`, app at `0x10000` and LittleFS at `0x3D0000`. Both profiles use the same [4 MiB partition layout](HARDWARE.md#flash-layout). Recheck the manifest offsets if the board or partition table changes.
 
 ## Device and validation
 
 On an intended physical target, `pio run -e esp32dev -t upload` flashes firmware. `pio run -e esp32dev -t uploadfs` separately writes the filesystem image and replaces the on-device filesystem contents. Preserve device settings before using it. Open serial output with `pio device monitor -e esp32dev` at 115200 baud.
+
+Step 35.5 requires both the Production firmware and its matching
+LittleFS image. Back up existing settings before replacing LittleFS.
+Restore any intended local configuration through the Production input
+without committing private values. Keep the device on a trusted
+network and retain NVS during deployment to preserve stored Wi-Fi and
+administrator credentials.
+
+```powershell
+pio run -e esp32dev
+pio run -e esp32dev -t buildfs
+pio run -e esp32dev -t upload
+pio run -e esp32dev -t uploadfs
+```
+
+With empty Wi-Fi NVS, Production starts provisioning. Use the access
+details displayed on the matrix, then open the assigned station IP
+or `matrixclock-xxxx.local`. Use the existing administrator login
+and change the factory administrator password on first use.
+An existing configuration with `services.wifi.enabled: false` retains
+that setting. Set it to true in the intended configuration if the
+device should maintain normal station connectivity.
 
 ### Migrating a physical device to Step 24.1
 
@@ -360,7 +387,8 @@ and Ambient Light retain their order, followed by Temperature.
 | 2 Full | Extended plus exhaustive cases, maximum-size configuration, recovery, schema protection, storage failures and existing stress and memory stability checks. |
 
 Use the same Wokwi environment for all levels so the flash manifest and filesystem hooks stay in sync.
-All levels inherit the checked-in Wokwi REST flag and link the listener.
+Both environment definitions inherit the checked-in REST enable flag.
+All Wokwi levels link the listener.
 Basic runs the application with REST available through the checked-in
 `localhost:8180` forward. Extended and Full still run their suites and
 wait for reset without starting Wi-Fi, date/time or display application
@@ -370,7 +398,7 @@ diagnostics. POST runs first at every level.
 The standard validation builds are Production Basic, Wokwi Basic and Wokwi
 Extended. Compile Extended without running it unless explicitly instructed.
 Full retains its existing build and execution approval requirements.
-Production REST stays disabled until explicitly enabled in a future step.
+Production Basic starts authenticated REST when the station connects.
 
 ### Manual Extended diagnostics
 
@@ -1328,7 +1356,7 @@ Step 34.6.2 supersedes the temporary 81,920 B source cap with a 32,768 B
 packaged gzip cap. Use `pio run -e esp32dev_wokwi -t buildfs` to explicitly
 regenerate the normal Wokwi image. Packaging verifies the exact file set
 and bytes after unpacking and compares decompressed web assets with
-`data_wokwi/web`. Run `python test/web-asset-budget.test.py` for the budget
+`web/`. Run `python test/web-asset-budget.test.py` for the budget
 and failure-path checks. The LittleFS partition remains 131,072 B.
 
 For groups D and E, record mounted used and total bytes from System or
@@ -1735,6 +1763,15 @@ additional harnesses or portal automation.
    With an unsaved edit, confirm Configure Wi-Fi is guarded. Physical
    scanning, switching, reconnection, mDNS and matrix feedback remain in
    the [Step 32 checklist](HARDWARE.md#wi-fi-provisioning).
+
+### Step 35.5 Wokwi smoke test
+
+Start normal Wokwi Basic with the verified Wokwi image. Confirm startup,
+normal matrix cycling and guest Wi-Fi connectivity. Open the Dashboard
+through localhost:8180 and verify administrator authentication, System
+navigation, schema 18 configuration, REST diagnostics and a dialog that
+can be opened and cancelled. Production runtime and actual networking
+remain in the [Step 32 checklist](HARDWARE.md#wi-fi-provisioning).
 
 | Phase | Workload |
 | --- | --- |

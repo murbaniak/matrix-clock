@@ -2,7 +2,7 @@ openapi: "3.1.0"
 info:
   title: "Matrix Clock REST API"
   version: "1.0.0"
-  description: "Approved production contract. Step 33.4.3 implements the listed operations in Wokwi Basic, with authenticated REST enabled by default. Production activation remains planned. See REST_API.md for limits and deployment prerequisites."
+  description: "Authenticated REST is enabled in Production Basic and Wokwi Basic. Step 32 retains physical runtime acceptance. See REST_API.md for limits and deployment prerequisites."
 x-wokwi-development:
   profile: "Wokwi Basic"
   security: [{"administrator":[]}]

@@ -138,7 +138,7 @@ class Workload:
             require(response.status == 200, f"{method} {route}: HTTP {response.status}")
             if route in ASSETS:
                 require(metadata.get("content-encoding") == "gzip", f"{route}: not gzip")
-                require(gzip.decompress(body) == (ROOT / "data_wokwi/web" / ASSETS[route]).read_bytes(),
+                require(gzip.decompress(body) == (ROOT / "web" / ASSETS[route]).read_bytes(),
                         f"{route}: decoded bytes differ from accepted source")
                 return None
             data = json.loads(body)

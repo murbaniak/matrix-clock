@@ -28,8 +28,8 @@ async function check(browser) {
   await page.route('http://clock.test/**', async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());
-    if (pathname === '/') return route.fulfill({ path: 'data_wokwi/web/index.html' });
-    if (pathname.startsWith('/web/')) return route.fulfill({ path: 'data_wokwi' + pathname });
+    if (pathname === '/') return route.fulfill({ path: 'web/index.html' });
+    if (pathname.startsWith('/web/')) return route.fulfill({ path: pathname.slice(1) });
     if (pathname.endsWith('/config')) {
       if (request.method() === 'PATCH') {
         const patch = request.postDataJSON(), match = request.headers()['if-match'];

@@ -18,10 +18,6 @@ void ConfigurationDefaults::applyWokwiOverrides(
     ApplicationConfig& config
 )
 {
-    auto& wifi = config.services.wifi;
-
-    wifi.enabled = true;
-
     auto& brightness = config.display.brightness;
 
     brightness.manualPercent = 100;

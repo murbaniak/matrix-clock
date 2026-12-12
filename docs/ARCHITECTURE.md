@@ -442,12 +442,12 @@ Confirmed mailbox and menu edits share the existing deferred settings save and
 retry. An intervening location or brightness save preserves pending settings
 and startup service changes.
 
-## Step 33.3 read-only HTTP development access
+## Authenticated HTTP access
 
-The shared Wokwi environment builds the native HTTP listener at every
-diagnostic level. A Wokwi linker flag retains the listener when diagnostic
-startup skips application networking. Production excludes it at compile
-time. The Wi-Fi service owns listener start and stop based on connectivity
+Production Basic and Wokwi Basic use the same authenticated native HTTP
+listener and shared web assets. A Wokwi linker flag retains the listener
+when regression-only startup skips application networking.
+The Wi-Fi service owns listener start and stop based on connectivity
 and application permission. It can stop the listener without blocking the
 Arduino configuration owner. Stop signals the handler to abandon or cancel
 its bounded mutation wait. The listener is withdrawn for restart or reset.

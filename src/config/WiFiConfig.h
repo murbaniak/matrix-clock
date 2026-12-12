@@ -5,7 +5,7 @@
 
 struct WiFiConfig
 {
-    bool enabled = false;
+    bool enabled = true;
 
     uint32_t connectionTimeoutMs = 15000;
     uint32_t reconnectDelayMs = 5000;

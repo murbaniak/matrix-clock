@@ -118,10 +118,9 @@ before the query delimiter for both GET and mutations.
 ## Approved production endpoints
 
 The OpenAPI document describes the approved authenticated contract. Its
-Wokwi development profile enumerates the currently implemented operations.
-Step 33.4.3 adds navigation, restart and factory reset to the authenticated
-default Wokwi Basic listener. The production listener stays disabled until
-explicitly enabled in a future step.
+profile notes enumerate the implemented operations. Step 35.5 enables
+the authenticated listener in Production Basic and retains it in Wokwi
+Basic. Physical runtime acceptance remains in Step 32.
 
 All routes require HTTP Basic authentication as `admin` and return JSON. The
 initial transport is HTTP on the trusted intranet.
@@ -395,7 +394,7 @@ The HTTP stack increases from 6,144 to 8,192 bytes (+2,048 B per listener)
 because the previous read-only high-water mark left 760 B and the new
 handler nests bounded JSON parsing under the existing request and auth
 frames. Actual stack, minimum free heap, verification latency and watchdog
-margin need manual measurement. Production HTTP remains disabled.
+margin needed manual measurement before Production enablement.
 Fast salted hashing leaves copied NVS records inexpensive to guess offline.
 Plain HTTP Basic permits interception and replay. Change the public default,
 use a strong unique password and restrict deployment to a trusted local

@@ -37,13 +37,13 @@ async function check(browser, locale, hour) {
     const { pathname } = new URL(route.request().url());
     const json = (body, headers) => route.fulfill({ json: body, headers });
     switch (pathname) {
-      case '/': return route.fulfill({ path: 'data_wokwi/web/index.html' });
+      case '/': return route.fulfill({ path: 'web/index.html' });
       case '/api/v1/config': return json(config, headers);
       case '/api/v1/system': return json({ deviceName: 'Clock', wifi: { connected: true, ipv4: '10.0.0.1' } });
       case '/api/v1/display': return json({ viewId: 'time', mode: 'manual', brightnessMode: 'manual', outputBrightness: 128 });
       case '/api/v1/sensors': return json(sensors);
       case '/api/v1/diagnostics': return json(diagnostics);
-      default: return pathname.startsWith('/web/') ? route.fulfill({ path: 'data_wokwi' + pathname }) : route.abort();
+      default: return pathname.startsWith('/web/') ? route.fulfill({ path: pathname.slice(1) }) : route.abort();
     }
   });
   try {

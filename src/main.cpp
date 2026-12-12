@@ -479,7 +479,7 @@ bool initializeApplicationConfiguration()
         return false;
     }
 
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     restDevelopmentServer.initialize(*config, credentialStorage, configurationManager, dateTimeService,
                                      wifiService, settingsMailbox);
 #endif
@@ -633,7 +633,7 @@ void setup()
         "[APP] Initialization complete"
     );
     Diagnostics::reportBasic(configurationStorage, credentialStorage, dateTimeService, weatherService);
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
     restDevelopmentServer.permit(true);
 #endif
@@ -659,7 +659,7 @@ void loop()
         Serial.flush();
         ESP.restart();
     };
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     static auto restSystemOperation = SystemOperation::None;
     const auto releaseRestSystem = []()
     {
@@ -757,7 +757,7 @@ void loop()
                 if (result == ConfigurationUpdateResult::Success)
                 {
                     Serial.println("[LOCATION] Resolved location persisted");
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
                     constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
                     Serial.printf("[LOCATION] Persistence heap: free=%u min=%u largest=%u\r\n",
                                   static_cast<unsigned>(heap_caps_get_free_size(caps)),
@@ -789,7 +789,7 @@ void loop()
         else
         {
             configurationMailbox.suspend();
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
             restDevelopmentServer.permit(false);
 #endif
             const auto pendingBrightness = brightnessChanges.freeze();
@@ -813,7 +813,7 @@ void loop()
             {
                 brightnessChanges.resume();
                 configurationMailbox.resume();
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
                 restDevelopmentServer.permit(true);
 #endif
             }
@@ -836,7 +836,7 @@ void loop()
             bool passwordOperation = false;
             if (const auto* edit = std::get_if<ConfigurationEdit>(&exchange->data))
                 status = configurationManager.applyEdit(*edit, exchange->expected, now, viewRegistry, appendedViews);
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
             else if (const auto* operation = std::get_if<SystemOperation>(&exchange->data))
             {
                 if (!settingsMailbox.reserveSystemOperation())
@@ -933,7 +933,7 @@ void loop()
             ? configurationManager.persistSettings(nowMs, viewRegistry, pending)
             : configurationManager.commitBrightness(pending, viewRegistry);
         const bool saved = result == ConfigurationUpdateResult::Success;
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
         if (saved)
             restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
 #endif
@@ -952,7 +952,7 @@ void loop()
         else if (configurationManager.getRevision() != previousRevision)
             Serial.println("[BRIGHTNESS] Configuration saved");
     }
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     restDevelopmentServer.publishStack(0, weatherService.stackHeadroom());
 #endif
 #endif

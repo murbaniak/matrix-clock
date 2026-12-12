@@ -449,4 +449,11 @@ the existing system-operation gate. It separates HTTP acknowledgement
 from candidate verification and persistence. The browser uses the
 operation ID to confirm the result, and never retries credential
 submission after losing connectivity. Production REST activation
-remains a separate decision.
+is completed in Step 35.5.
+
+Step 35.5 uses the same authenticated listener and verified gzip
+asset set in both profiles. Each profile retains its own schema 18
+configuration input. Production Basic serves web administration and
+station configuration on the trusted network, and enters SoftAP
+provisioning with empty Wi-Fi NVS. Only Wokwi supplies a synthetic
+guest candidate. Regression-only startup remains unchanged.

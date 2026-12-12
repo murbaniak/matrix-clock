@@ -61,7 +61,7 @@ def check(port, password, invalid_assets=False):
         assert headers["content-type"] == media_type, (route, headers)
         assert headers["content-encoding"] == "gzip" and headers["vary"] == "Accept-Encoding"
         assert headers["cache-control"] == "no-store" and headers["x-content-type-options"] == "nosniff"
-        assert gzip.decompress(body) == (ROOT / "data_wokwi" / "web" / name).read_bytes(), route
+        assert gzip.decompress(body) == (ROOT / "web" / name).read_bytes(), route
 
     for encoding in (None, "br, GZiP;q=0.5", "*;q=0.4", "gzip;q=1,*;q=0"):
         status, headers, _ = get("/", encoding)

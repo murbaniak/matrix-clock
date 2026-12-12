@@ -1,5 +1,5 @@
 #include "RestDevelopmentServer.h"
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
 
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -489,7 +489,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
         {
             _serving.store(true);
             logHeap("after listener start");
-            Serial.println("[REST-DEV] Authenticated Wokwi REST server started on port 80");
+            Serial.println("[REST] Authenticated REST server started on port 80");
             return;
         }
         Serial.printf("[REST-DEV] Registration failed: %s\r\n", esp_err_to_name(result));
@@ -885,8 +885,10 @@ esp_err_t RestDevelopmentServer::respondSnapshot(httpd_req_t* request, Configura
         const auto size = measureJson(document);
         if (!body.reserve(size) || serializeJson(document, body) != size)
             return error(request, "500 Internal Server Error", "serialization_failed", "Configuration JSON unavailable");
+#ifdef WOKWI_SIMULATION
         static bool reported = false; // HTTP task only.
         logConfigurationHeapSample("HTTP config encoded", size, reported);
+#endif
     }
     char tag[46];
     RestReadModel::etag(snapshot.revision, tag);

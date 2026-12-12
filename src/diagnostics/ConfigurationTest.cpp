@@ -1742,7 +1742,7 @@ void testConfigurationManager(
 
     expect(
         "Production defaults",
-        !snapshot.services.wifi.enabled &&
+        snapshot.services.wifi.enabled &&
         snapshot.display.brightness.manualPercent == 25 &&
         snapshot.display.brightness.fallbackBrightnessPercent == 20
     );
@@ -1781,7 +1781,7 @@ void testConfigurationManager(
     expect(
         "Active configuration preserved",
         manager.getSnapshot(snapshot, revision) &&
-        !snapshot.services.wifi.enabled &&
+        snapshot.services.wifi.enabled &&
         snapshot.display.brightness.manualPercent == 25 &&
         revision == 1
     );
@@ -1816,7 +1816,7 @@ void testConfigurationManager(
     expect(
         "Independent manager instances",
         manager.getSnapshot(snapshot, revision) &&
-        !snapshot.services.wifi.enabled &&
+        snapshot.services.wifi.enabled &&
         snapshot.display.brightness.manualPercent == 25 &&
         revision == 1
     );

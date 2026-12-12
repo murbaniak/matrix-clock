@@ -554,7 +554,7 @@ void WiFiService::run()
     {
         const auto now = monotonicMs();
         update(now);
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
         restDevelopmentServer.updateNetwork(localAddress(), now);
 #endif
 

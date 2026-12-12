@@ -213,6 +213,11 @@ reconciliation before retry. [HTTP authentication and cached credentials](https:
 
 ## Resource targets and delivery
 
+Step 35.5 packages the shared `web/` sources as verified gzip in both
+environments. Both profiles use the same 32 KiB compressed cap and
+serve the administration application through the authenticated listener.
+Each image carries its environment's default configuration.
+
 Step 33.5 observed 102,624 B settled free heap, a 47,092 B settled
 largest block, a 6,684 B minimum and 2,732 B HTTP stack headroom.
 LittleFS capacity is 131,072 B, with 24,576 B used in the settled sample.

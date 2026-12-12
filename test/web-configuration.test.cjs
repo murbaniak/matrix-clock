@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-const source = readFileSync('data_wokwi/web/app.js', 'utf8').split('const colorNames =')[0];
+const source = readFileSync('web/app.js', 'utf8').split('const colorNames =')[0];
 const defaults = readFileSync('data_wokwi/config.json', 'utf8').replace(/^\uFEFF/, '');
 
 function fixture() {

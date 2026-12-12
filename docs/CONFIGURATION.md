@@ -39,6 +39,10 @@ station connectivity. Provisioning can temporarily test a candidate
 even when normal connectivity is disabled. Keep credentials out of JSON
 images, Git and diagnostics. Tests use isolated files and credential storage.
 
+Step 35.5 enables normal station connectivity in both profile defaults.
+Production starts provisioning when Wi-Fi NVS is empty. Existing saved
+settings, including an explicit disabled flag, retain their values.
+
 ## Regression fixtures
 
 The ConfigurationManager integration suite binds its own storage instance to the reserved paths

@@ -16,9 +16,9 @@ async function check(browser) {
     const path = new URL(request.url()).pathname;
     if (path === '/') {
       navigations++;
-      return route.fulfill({ path: 'data_wokwi/web/index.html' });
+      return route.fulfill({ path: 'web/index.html' });
     }
-    if (path.startsWith('/web/')) return route.fulfill({ path: 'data_wokwi' + path });
+    if (path.startsWith('/web/')) return route.fulfill({ path: path.slice(1) });
     if (request.method() === 'POST') {
       assert.equal(held, false, 'POST overlapped a held polling request');
       assert.equal(request.headers()['content-type'], 'application/json');

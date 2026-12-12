@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
-#if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_WOKWI_HTTP_DEV)
+#if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_ENABLE_HTTP)
 #include <freertos/task.h>
 #endif
 
@@ -17,7 +17,7 @@ inline void logConfigurationAllocationFailure(const char* stage, size_t requeste
                   static_cast<unsigned>(heap_caps_get_largest_free_block(caps)));
 }
 
-#if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_WOKWI_HTTP_DEV)
+#if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_ENABLE_HTTP)
 // One sample per call site, plus samples near the allocation floor.
 inline void logConfigurationHeapSample(const char* stage, size_t bytes, bool& reported)
 {

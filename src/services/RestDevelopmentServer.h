@@ -1,7 +1,7 @@
 #pragma once
 
 #include "RestDevelopment.h"
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
 
 #include "RestReadModel.h"
 #include "../config/ConfigurationMailbox.h"

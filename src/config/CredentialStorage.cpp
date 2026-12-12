@@ -10,7 +10,7 @@
 #include "CredentialStorage.h"
 #include "WiFiCredentials.h"
 #include "../services/RestDevelopment.h"
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
 #include <esp_timer.h>
 #endif
 
@@ -359,25 +359,25 @@ bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t
     AdministratorRecord record{};
     record.version = AdministratorVersion;
     esp_fill_random(record.salt, sizeof(record.salt));
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     const auto derivationStarted = esp_timer_get_time();
 #endif
     const bool derived = deriveAdministratorVerifier(password, length, record, record.verifier);
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     Serial.printf("[REST-DEV] Password derivation=%lld us success=%u\r\n",
         static_cast<long long>(esp_timer_get_time() - derivationStarted), static_cast<unsigned>(derived));
 #endif
     if (!derived)
         return false;
 
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     const auto nvsStarted = esp_timer_get_time();
 #endif
     const std::lock_guard<std::mutex> lock(administratorMutex);
     nvs_handle_t handle;
     if (resetMarker() != ResetMarker::Clear || nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
     {
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
         Serial.printf("[REST-DEV] Password NVS open/reset check failed after %lld us\r\n",
             static_cast<long long>(esp_timer_get_time() - nvsStarted));
 #endif
@@ -410,7 +410,7 @@ bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t
         }
     }
     nvs_close(handle);
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
     Serial.printf("[REST-DEV] Password NVS=%lld us saved=%u\r\n",
         static_cast<long long>(esp_timer_get_time() - nvsStarted), static_cast<unsigned>(saved));
 #endif

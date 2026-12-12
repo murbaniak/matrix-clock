@@ -1,5 +1,5 @@
 #include "RestDevelopment.h"
-#if MATRIX_CLOCK_READ_ONLY_HTTP || DIAGNOSTICS_LEVEL >= 1
+#if MATRIX_CLOCK_HTTP || DIAGNOSTICS_LEVEL >= 1
 
 #include "RestReadModel.h"
 #include "RestRequestPath.h"

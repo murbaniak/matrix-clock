@@ -1,4 +1,4 @@
-"""Stage and verify the Wokwi LittleFS package without touching the live image."""
+"""Stage and verify a LittleFS package before replacing the live image."""
 
 import gzip
 import hashlib
@@ -23,25 +23,24 @@ def compress(data):
     return output.getvalue()
 
 
-def load_package(data_dir, web_dir=None, assets=ASSETS):
-    web_dir = web_dir or data_dir / "web"
-    sources = {f"web/{name}": (web_dir / name).read_bytes() for name in assets}
+def load_package(data_dir, web_dir):
+    sources = {f"web/{name}": (web_dir / name).read_bytes() for name in ASSETS}
     if any(not data for data in sources.values()):
-        raise RuntimeError("Wokwi web assets must be nonempty")
+        raise RuntimeError("Web assets must be nonempty")
     files = {"config.json": (data_dir / "config.json").read_bytes()}
     if not files["config.json"]:
-        raise RuntimeError("Wokwi configuration must be nonempty")
+        raise RuntimeError("Configuration must be nonempty")
 
     for name, data in sources.items():
         encoded = compress(data)
         files[name + ".gz"] = encoded
-        print(f"[WOKWI] {name}: {len(data):,} B source -> {len(encoded):,} B gzip")
+        print(f"[FILESYSTEM] {name}: {len(data):,} B source -> {len(encoded):,} B gzip")
 
     source_size = sum(map(len, sources.values()))
     packaged_size = sum(len(files[name + ".gz"]) for name in sources)
     if packaged_size > WEB_ASSET_BUDGET:
         raise RuntimeError(f"Compressed web assets: {packaged_size:,} B exceed {WEB_ASSET_BUDGET:,} B")
-    print(f"[WOKWI] Web assets: {source_size:,} B source -> {packaged_size:,} B gzip "
+    print(f"[FILESYSTEM] Web assets: {source_size:,} B source -> {packaged_size:,} B gzip "
           f"({packaged_size / source_size:.2%}); {WEB_ASSET_BUDGET - packaged_size:,} B "
           f"headroom under {WEB_ASSET_BUDGET:,} B cap")
     return sources, files
@@ -49,7 +48,7 @@ def load_package(data_dir, web_dir=None, assets=ASSETS):
 
 def fingerprint(files, geometry, tool):
     digest = hashlib.sha256()
-    for name in ("configure_wokwi.py", "prepare_filesystem.py", "prepare_wokwi.py", Path(__file__).name):
+    for name in ("configure_filesystem.py", "prepare_filesystem.py", Path(__file__).name):
         digest.update(hashlib.sha256(Path(__file__).with_name(name).read_bytes()).digest())
     digest.update(hashlib.sha256(tool.read_bytes()).digest())
     digest.update(repr((geometry, GZIP_LEVEL, WEB_ASSET_BUDGET)).encode("ascii"))
@@ -86,11 +85,11 @@ def prepare_image(tool, image, sources, files, size, page=256, block=4096, *, fo
     if not force and image.is_file() and image.stat().st_size == size and receipt.is_file():
         image_hash = hashlib.sha256(image.read_bytes()).hexdigest()
         if receipt.read_bytes() == f"{identity}\n{image_hash}\n".encode("ascii"):
-            print("[WOKWI] Verified LittleFS image is up to date")
+            print("[FILESYSTEM] Verified LittleFS image is up to date")
             return
 
     image.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="wokwi-fs-", dir=image.parent) as directory:
+    with TemporaryDirectory(prefix="verified-fs-", dir=image.parent) as directory:
         work = Path(directory)
         for name, data in files.items():
             staged = work / "staged" / name
@@ -109,4 +108,4 @@ def prepare_image(tool, image, sources, files, size, page=256, block=4096, *, fo
         (work / "verified").write_bytes(f"{identity}\n{image_hash}\n".encode("ascii"))
         candidate.replace(image)
         (work / "verified").replace(receipt)
-    print(f"[WOKWI] Verified and packaged {image} ({size:,} B, SHA-256 {image_hash})")
+    print(f"[FILESYSTEM] Verified and packaged {image} ({size:,} B, SHA-256 {image_hash})")

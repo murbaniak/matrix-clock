@@ -117,6 +117,12 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 
 ### Wi-Fi provisioning
 
+- Verify Production Basic with its matching Production LittleFS image.
+  Check the portal on disposable storage with empty Wi-Fi NVS. After
+  joining a station network, verify the authenticated web application,
+  REST and mDNS on the assigned address. Check that the existing
+  credential record survives a firmware-only update.
+
 - On disposable storage, verify automatic entry with empty NVS and explicit
   entry with stored credentials from Settings → System → Wi-Fi Setup.
   Confirm that choosing No or leaving the confirmation cancels activation.

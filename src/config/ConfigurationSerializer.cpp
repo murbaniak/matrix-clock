@@ -2751,7 +2751,7 @@ bool ConfigurationSerializer::deserializeScratch(
     JsonDocument document(&allocator);
     if (!parseConfiguration(input, document, result))
         return false;
-#if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_WOKWI_HTTP_DEV)
+#if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_ENABLE_HTTP)
     static bool reported = false; // Configuration owner only.
     logConfigurationHeapSample("storage JSON parsed, scratch allocated", sizeof(scratch), reported);
 #endif

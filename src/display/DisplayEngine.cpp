@@ -988,7 +988,7 @@ void DisplayEngine::run()
             }
         }
 
-#if MATRIX_CLOCK_READ_ONLY_HTTP
+#if MATRIX_CLOCK_HTTP
         auto* navigation = configurationMailbox.claim(true);
         if (navigation)
             navigation->result = advanceToNextView(true) ? ConfigurationUpdateResult::Success :

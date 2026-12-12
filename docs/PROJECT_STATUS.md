@@ -4475,3 +4475,68 @@ The final verified compressed bundle is 26,954 B, with 5,814 B of
 headroom under the 32 KiB cap. Steps 35.4 and 35.4.1 are complete within
 the accepted scope. Parent Step 35 remains open. Step 35.5 is planned
 and remains unstarted.
+
+### Step 35.5 Production web and unified asset packaging
+
+Implemented from `71f836075e6ed48f0c5ff2f84c570d0429caea7c` on `main`.
+Both Basic profiles compile the same authenticated REST, web
+administration, station reconfiguration and mDNS paths. Fresh
+Production defaults enable Wi-Fi and start provisioning with empty
+Wi-Fi NVS. The synthetic guest candidate remains Wokwi-only.
+Regression-only startup behavior and schema 18 are unchanged.
+
+Both profiles package their own `config.json` and the same four gzip
+files from `web/`. The files are `index.html.gz` (3,408 B),
+`styles.css.gz` (2,856 B), `app.js.gz` (18,301 B) and
+`provision.html.gz` (2,389 B). The combined gzip size is 26,954 B,
+leaving 5,814 B under the 32 KiB cap. Each LittleFS partition remains
+131,072 B.
+
+| Build | Static RAM | Application flash | App partition headroom |
+| --- | ---: | ---: | ---: |
+| Production Basic | 76,524 B | 1,377,998 B | 588,082 B |
+| Wokwi Basic | 75,220 B | 1,360,514 B | 605,566 B |
+| Wokwi Extended, compile only | 63,272 B | 1,092,598 B | 873,482 B |
+
+Wokwi Basic and isolated Wokwi Extended compiled with `pio run`.
+Production Basic passed after guarding a Wokwi-only heap diagnostic
+call exposed by the initial compile. The focused packaging and Wi-Fi
+host checks passed. No simulator or browser session was automated.
+
+Normal build packaging and explicit
+`pio run -e esp32dev -e esp32dev_wokwi -t buildfs` succeeded. Unpacking
+both final images confirmed identical gzip bytes and exact round trips
+to all four sources. Each image contained only those assets and its
+matching configuration (7,166 B Production, 7,167 B Wokwi). ELF checks
+confirmed the REST listener in all three builds. Production Basic had
+the administration, provisioning, station and mDNS markers without
+the synthetic Wokwi guest credential.
+
+Production deployment
+requires the firmware and matching LittleFS image. Physical runtime
+and networking remain in Step 32.
+[Manual smoke and deployment](DEVELOPMENT.md#step-355-wokwi-smoke-test)
+· [Physical verification](HARDWARE.md#wi-fi-provisioning)
+
+#### Step 35.5 and Step 35 final acceptance
+
+Manual Wokwi Basic smoke acceptance passed 9/9. Startup, matrix
+operation, connectivity, authenticated web access, System navigation,
+Configure Wi-Fi dialog and cancellation passed. REST confirmed schema 18.
+
+Final diagnostics reported 89,276 B current free heap, a 492 B
+cumulative minimum and a 51,188 B largest contiguous free block.
+Mounted LittleFS used 65,536 of 131,072 B. Display, Weather and HTTP
+stack headroom measured 1,340 B, 3,308 B and 2,668 B respectively.
+NTP was synchronized.
+
+RES-01 retains the 492 B low-water mark and reduced 51,188 B largest
+block for Step 32. The watermark sums per-region minima that can occur
+at different times. The 89,276 B current free heap is a separate
+acceptance sample. No memory investigation or optimization was performed.
+
+Step 35.5 and parent Step 35 are complete within the agreed scope.
+Production feature enablement and byte-identical shared gzip assets
+are verified by the accepted build and packaging evidence. Physical
+provisioning, Production runtime, networking, security, notifications
+and resource verification remain open in Step 32.

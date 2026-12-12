@@ -16,13 +16,17 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-import wokwi_filesystem as fs
+import filesystem_package as fs
 
 
 class Environment(dict):
-    def __init__(self, project, data_dir=None):
-        super().__init__(PROJECT_DATA_DIR=str(data_dir or project / "data"))
+    def __init__(self, project, config_dir="data"):
+        super().__init__(PROJECT_DATA_DIR=str(project / config_dir))
         self.project = project
+        self.config_dir = config_dir
+
+    def GetProjectOption(self, name, default):
+        return self.config_dir if name == "custom_config_dir" else default
 
     def subst(self, value):
         return {"$PROJECT_DIR": str(self.project), "$BUILD_DIR": str(self.project / "build"),
@@ -44,40 +48,42 @@ class WebAssetBudgetTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.data = self.root / "data_wokwi"
-        (self.data / "web").mkdir(parents=True)
+        self.data.mkdir()
+        self.web = self.root / "web"
+        self.web.mkdir()
         (self.data / "config.json").write_bytes(b'{"schemaVersion":18}\r\n')
         for name in fs.ASSETS:
-            (self.data / "web" / name).write_bytes((name * 14000).encode())
+            (self.web / name).write_bytes((name * 14000).encode())
         self.tool = self.root / "packer.exe"
         self.tool.write_bytes(b"test packer")
         self.image = self.root / "littlefs.bin"
 
-    def run_prebuild(self, project):
-        env = Environment(project)
+    def run_prebuild(self, project, config_dir="data_wokwi"):
+        env = Environment(project, config_dir)
         with contextlib.redirect_stdout(io.StringIO()) as output:
-            runpy.run_path(str(SCRIPTS / "configure_wokwi.py"),
+            runpy.run_path(str(SCRIPTS / "configure_filesystem.py"),
                            init_globals={"Import": lambda _: None, "env": env})
         return env, output.getvalue()
 
     def load_package(self):
         with contextlib.redirect_stdout(io.StringIO()):
-            return fs.load_package(self.data)
+            return fs.load_package(self.data, self.web)
 
     def test_checkout_passes_normal_prebuild_hook(self):
         env, report = self.run_prebuild(ROOT)
         self.assertIn("headroom under 32,768 B cap", report)
         self.assertIn(" B source -> ", report)
-        self.assertIn("WOKWI_FS_PACKAGE", env)
+        self.assertIn("VERIFIED_FS_PACKAGE", env)
 
     def test_prebuild_rejects_over_budget_before_image_replacement(self):
         self.image.write_bytes(b"last accepted")
-        (self.data / "web" / "app.js").write_bytes(random.Random(3462).randbytes(40000))
+        (self.web / "app.js").write_bytes(random.Random(3462).randbytes(40000))
         with self.assertRaisesRegex(RuntimeError, r"Compressed web assets: .* exceed 32,768 B"):
             self.run_prebuild(self.root)
         self.assertEqual(self.image.read_bytes(), b"last accepted")
 
     def test_only_expected_files_and_deterministic_gzip(self):
-        (self.data / "web" / "stale.js.gz").write_bytes(b"stale")
+        (self.web / "stale.js.gz").write_bytes(b"stale")
         sources, packed = self.load_package()
         self.assertEqual(self.load_package(), (sources, packed))
         self.assertEqual(set(packed), {"config.json", *(name + ".gz" for name in sources)})
@@ -86,7 +92,7 @@ class WebAssetBudgetTest(unittest.TestCase):
             blob = packed[name + ".gz"]
             self.assertEqual(blob[3:8], bytes(5))  # No name flag or timestamp.
             self.assertEqual(gzip.decompress(blob), data)
-        (self.data / "web" / "app.js").rename(self.data / "web" / "renamed.js")
+        (self.web / "app.js").rename(self.web / "renamed.js")
         with self.assertRaises(FileNotFoundError):
             self.load_package()
 
@@ -154,7 +160,7 @@ class WebAssetBudgetTest(unittest.TestCase):
             build()
             build()
             self.assertEqual(pack_count, 1)
-            (self.data / "web" / "app.js").write_bytes(b"updated source")
+            (self.web / "app.js").write_bytes(b"updated source")
             source, files = self.load_package()
             build()
             self.assertEqual(pack_count, 2)
@@ -167,24 +173,19 @@ class WebAssetBudgetTest(unittest.TestCase):
                 build()
                 self.assertEqual(pack_count, 5)
 
-    def test_production_hook_keeps_existing_packaging(self):
-        env = Environment(self.root)
-        runpy.run_path(str(SCRIPTS / "prepare_filesystem.py"),
-                       init_globals={"Import": lambda _: None, "env": env, "COMMAND_LINE_TARGETS": []})
-        firmware_dir = self.root / "build"
-        firmware_dir.mkdir()
-        image = firmware_dir / "littlefs.bin"
-        image.write_bytes(bytes(131072))
-        (firmware_dir / "partitions.bin").write_bytes(
-            bytes.fromhex("aa50018200003d0000000200") + b"spiffs" + bytes(14))
-        production_dir = Path(env["PROJECT_DATA_DIR"])
-        production_dir.mkdir()
-        (production_dir / "config.json").write_bytes(b"production")
-        image.touch()
-        with contextlib.redirect_stdout(io.StringIO()) as output:
-            env.post_action([], [], env)
-        self.assertIn("LittleFS image is up to date", output.getvalue())
-        self.assertNotIn("WOKWI_FS_PACKAGE", env)
+    def test_production_and_wokwi_use_common_assets_and_separate_defaults(self):
+        for profile in ("data", "data_wokwi"):
+            with self.subTest(profile=profile):
+                env, _ = self.run_prebuild(ROOT, profile)
+                self.assertEqual(Path(env["PROJECT_DATA_DIR"]), ROOT / profile)
+                sources, files = fs.load_package(ROOT / profile, ROOT / "web")
+                self.assertEqual(files["config.json"], (ROOT / profile / "config.json").read_bytes())
+                self.assertEqual(set(sources), {f"web/{name}" for name in fs.ASSETS})
+
+        _, production = fs.load_package(ROOT / "data", ROOT / "web")
+        _, wokwi = fs.load_package(ROOT / "data_wokwi", ROOT / "web")
+        self.assertNotEqual(production.pop("config.json"), wokwi.pop("config.json"))
+        self.assertEqual(production, wokwi)
 
 
 if __name__ == "__main__":

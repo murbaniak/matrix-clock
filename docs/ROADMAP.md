@@ -127,8 +127,15 @@ Step 34 is ready to begin under the
 | 34.4.3.3 | Complete. Live Weather and Sensor configuration accepted. All 228 applicable manual checks passed. |
 | 34.4.3.4 | Complete. Integrated live configuration acceptance reconciled from 566 passed manual checks and existing automated evidence. |
 | 34.4.4 | Complete. Location Search and Regional Configuration. All 87 Wokwi Basic manual checks passed. |
-| 34.5 | Next. System administration and device operations |
-| 34.6 | Integration, resource validation and closure, including RES-01 peak heap utilization |
+| 34.5 | Complete. Web administration accepted in Wokwi Basic with 143 of 145 checks passed and two deferred to Step 32. |
+| 34.5.1 | Complete. Administration refinements and automatic uptime polling accepted. |
+| 34.5.2 | Complete. Password validation focus, notification text and final password dialog spacing accepted. |
+| 34.5.3 | Complete. Acceptance closed with UX-27 deferred and resource and storage work retained in Step 34.6. |
+| 34.6.1 | Evaluate web asset compression and flash partition layout. Gzip is the preferred candidate for evaluation. The storage solution remains undecided. |
+| 34.6.2 | Implement the selected storage solution. |
+| 34.6.3 | Verify runtime memory and resource use (RES-01). |
+| 34.6.4 | Verify storage and persistence robustness (RES-02). |
+| 34.6.5 | Complete final integration and stability acceptance. |
 
 **Step 34.4.2.1**
 
@@ -157,6 +164,12 @@ Step 34 is ready to begin under the
 
 - LOC-01: Closed within Wokwi Basic scope. City and postal searches and the UX-24 refresh regression passed. DE/10115 remained unresolved and is recorded as a provider limitation.
 - CFG-01: Closed within Wokwi Basic scope. Schema 17 migration and live regional preferences passed.
+
+**Step 34.5**
+
+- UX-25, UX-26, UX-28, UX-29 and AUTH-01 are closed. See the [final acceptance record](PROJECT_STATUS.md#step-3453-final-acceptance).
+- UX-27 remains open for Step 32 physical verification. Wokwi checks C12 and D15 are deferred.
+- Step 34.6.1 is next. The temporary 80 KiB combined web asset cap remains in force pending the storage evaluation. RES-01 and RES-02 remain open in Step 34.6.
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
@@ -191,6 +204,11 @@ and runtime resource measurements. The full checklist remains open.
   voltage drop, grounds and power distribution.
 - Verify cold starts and repeated software restarts through the retained
   startup checkpoints. [Restart finding](PROJECT_STATUS.md#step-32-open-software-restart-finding)
+- Verify UX-27 on a physical ESP32 in an authorized REST-enabled test build.
+  Record serial boot output, reset reason, configuration ETag and raw System
+  uptime before and promptly after software restart. Compare post-restart
+  uptime with elapsed startup time. Repeat the uptime check across factory
+  reset only under separate authorization.
 - Verify all physical buttons, debounce, repeat, long presses and wake routing.
 - Verify Wi-Fi connectivity and recovery, NTP and weather operation. Verify dual
   OTA slots and update/reboot behaviour where the deployment path is available.

@@ -1325,9 +1325,10 @@ Device network recovery timing remains in manual group B.
 Build Production Basic with pio run -e esp32dev. Compile Extended and restore
 Basic with the commands in [manual Extended diagnostics](#manual-extended-diagnostics).
 Rebuild Wokwi LittleFS with pio run -e esp32dev_wokwi -t buildfs once the web assets
-meet the combined 73,728 B budget. The Wokwi pre-build script reports each
+meet the combined 81,920 B (80 KiB) budget, temporarily raised from 73,728 B
+pending the Step 34.6 storage evaluation. The Wokwi pre-build script reports each
 web asset and rejects a combined total above the limit. Run
-`python test/web-asset-budget.test.py` for the budget boundary checks.
+`python test/web-asset-budget.test.py` for the budget boundary and checkout asset checks.
 Unpack the image and compare all files to `data_wokwi` byte-for-byte before
 acceptance. The LittleFS partition remains 131,072 B.
 
@@ -1476,3 +1477,54 @@ ETag and keep an immutable export of any configuration used for migration.
 4. Complete Group A, stop that simulation, and use the original workspace
    and its normal schema 17 Basic image for the remaining groups. Retain
    the schema 16 input for reproducibility.
+
+## Step 34.5 web administration manual acceptance
+
+The completed Wokwi Basic results and deferred physical checks are recorded
+in [Step 34.5.3 final acceptance](PROJECT_STATUS.md#step-3453-final-acceptance).
+
+Run these groups in order on disposable Wokwi Basic flash with REST enabled
+at `http://localhost:8180/`. Use the schema 17 image packaged with the current
+web assets. Keep configuration captures outside tracked files and use a
+throwaway custom administrator password. Refer to the
+[manual Extended and Basic restoration commands](#manual-extended-diagnostics)
+when switching build profiles.
+
+| Group | Procedure and expected result |
+| --- | --- |
+| A. Administration UI and safeguards | Open System and review the diagnostics and three cards at desktop and narrow widths. Verify that uptime updates by itself over successive polls and after Refresh status. Open each dialog and cancel with Cancel, Close or Escape. Check that initial focus is on Cancel and verify no POST was sent. For the password, test equal input widths, shared visibility, empty input, a mismatch, a non-ASCII character and 65 ASCII characters. Leave edits on two configuration pages and open System. Password and Restart must ask for Apply or Discard. Factory Reset must ask for Discard. Discard on both pages and confirm the dialogs become available. With a request in flight, check that repeated confirmation cannot send another POST and that polling resumes after a rejected request. |
+| B. Password change | Save the current raw configuration response. Change the password once, including leading or trailing spaces in the test value. Verify the success message, protected-page reload and native HTTP Basic sign-in. Use separate browser contexts or independent authenticated GETs to verify the old password returns 401 and the new one returns 200. Compare the raw configuration response with the saved copy. Verify credential persistence in Group C. |
+| C. Restart | Save a distinctive non-default setting and wait for asynchronous location updates to settle. Capture the exact configuration body and its strong ETag. Confirm Restart on System. Check the progress message and verify recovery only after the boot portion of the ETag changes. Compare the exact raw configuration before and after restart and verify the custom password still works. Verify display, sensors, NTP, Weather, web polling and refreshed System diagnostics. |
+| D. Factory reset and final integration | Perform this destructive check last and only as part of explicit manual acceptance. Confirm the warning and reset once. Record the recovery message, reset trace and new boot. If the old address fails, check the simulator or device network status and open its current address. Verify factory configuration and that the old custom password returns 401 while the documented default credentials work. Record final heap, stack, LittleFS and operational diagnostics. |
+
+The browser test uses mocked HTTP responses, including a mock 401. In a real
+browser, the Basic authentication cache and prompt behavior vary. If reload
+does not show a prompt, close the private browsing session or open a fresh
+private window and enter the expected credentials. Wokwi's localhost forwarding
+may remain available after clearing Wi-Fi credentials because the simulation
+profile can use its built-in network fallback. Hardware Wi-Fi recovery needs a
+separate physical run.
+
+### Step 34.5.2 targeted manual regression
+
+Use the normal Wokwi Basic image with REST enabled. Start a fresh simulator
+tab after packaging. Recheck these items without repeating Groups A–D.
+
+1. **UX-26 and UX-29.** On System, open Change password at desktop and
+   narrow widths. Check the shorter field group, equal input widths and
+   initial focus on Cancel. Submit with both fields empty, a non-ASCII new
+   password, and a 65-character new password. Each should focus New
+   password. With a valid new password, try an empty confirmation and a
+   mismatch. Each should focus Confirm password. Toggle Show passwords
+   and cancel. Reopen and verify both fields are empty.
+2. **UX-28.** The browser regression checks the exact accepted-reset
+   notification. Confirm the copy in the UI if a factory reset is separately
+   authorized. Expected text is “Factory reset accepted. Find the current
+   address of the clock and reopen System with default administrator credentials.”
+3. **UX-27, Step 32 physical check.** On a physical ESP32 running an
+   authorized REST-enabled test build, record serial boot output, reset
+   reason, the configuration ETag and raw `uptimeMs` before and promptly
+   after an authorized software restart. Verify a new boot ID and a
+   post-restart uptime consistent with the measured startup time. Leave
+   C12 and D15 open until the timer behaviour is established. Repeat a
+   factory reset only if separately authorized.

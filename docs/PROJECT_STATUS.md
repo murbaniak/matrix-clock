@@ -3389,3 +3389,307 @@ normal image differs from the isolated migration image. The retained
 normal unpacking matches current assets and schema 17 defaults. No builds,
 tests or packaging were repeated for closure. Physical runtime verification
 including RT-03 and Step 32 restart checks remains open. Step 34.5 is next.
+
+### Step 34.5 implementation and automated verification
+
+Verified on `main` from Step 34.4.4 commit
+`ca167a011d7c2ab4da2d99a8e1c28db65cf834b3`. The System page adds
+Administration cards and dialogs for password change, restart and factory
+reset. The existing browser scheduler serializes administration with
+polling and configuration Apply. Restart recovery checks the ETag boot ID.
+Factory reset recovery checks for a new boot and explains how to reconnect
+and authenticate. Firmware, configuration schema and flash layout retain
+the Step 34.4.4 implementation.
+
+| Build | Command | Static RAM | Application flash |
+| --- | --- | ---: | ---: |
+| Production Basic | `pio run -e esp32dev` | 73,108 B | 1,256,186 B |
+| Wokwi Basic with REST | `pio run -e esp32dev_wokwi` | 72,284 B | 1,302,686 B |
+| Wokwi Extended, compile-only | `pio run -e esp32dev_wokwi` with `PLATFORMIO_BUILD_SRC_FLAGS='-D DIAGNOSTICS_LEVEL=1'` | 60,168 B | 1,044,850 B |
+
+All firmware size deltas versus Step 34.4.4 are 0 B. Production and Extended
+used isolated build directories. ELF inspection confirmed Xtensa binaries,
+REST/web routes and symbols in both Wokwi profiles, and their absence from
+Production. The credential and configuration-storage diagnostic run symbols
+were present only in Extended. Extended diagnostics compiled only.
+
+Passed `node --test test/web-configuration.test.cjs` (11 checks),
+`python test/web-asset-budget.test.py` (2 checks), and
+`python test/run-date-time-host.py` (DateTime, Weather and geocoding, using the
+Visual Studio x64 developer environment). The Administration, shared draft
+and DateTime browser scripts passed with headless Edge. Administration
+verified mocked reauthentication, rejection, uncertainty, request
+serialization, and boot recovery and timeout. Native HTTP Basic prompts
+and real device operations remain part of manual acceptance.
+
+Final assets are 11,571 B HTML, 8,907 B CSS and 52,951 B JavaScript, totaling
+73,429 B (+5,873 B). The 73,728 B budget leaves 299 B. Git uses LF for the
+web assets so checkout line endings preserve the packaged byte count.
+With the diagnostics override cleared, `pio run -e esp32dev_wokwi -t buildfs`
+built the 131,072 B image. Unpacking with `mklittlefs` confirmed schema 17
+and exact SHA-256 matches for the four input files. The six Wokwi Basic
+firmware artifacts retained their hashes across filesystem packaging.
+
+The [four manual acceptance groups](DEVELOPMENT.md#step-345-web-administration-manual-acceptance)
+and provisional System layout review are pending. RES-01 (including the
+1,280 B prior heap low-water mark) and RES-02 remain in Step 34.6. Mounted
+filesystem usage after this change and physical network recovery await
+manual validation.
+
+### Step 34.5.1 Administration refinement and UX-25
+
+D1 is finalized. Administration stays on the System page. The two-column
+cards now use heading icons and align row actions. The three native dialogs
+share a neutral card surface, dimmed backdrop, close control, input styles and
+separated actions. Cancel receives initial focus. The factory-reset
+confirmation retains its destructive styling.
+
+UX-25 was observed in the initial Wokwi Basic review. The System page
+periodically requested `/api/v1/diagnostics`, which updates the resource
+readings and Last checked timestamp. Uptime is sourced from
+`/api/v1/system`, which the prior scheduler only loaded on startup, manual
+refresh or recovery. The scheduler now polls that existing endpoint on the
+System page on the same 10-second cadence as diagnostics. Manual refresh and
+the boot-change path still read uptime from the device.
+
+The following observations are from the initial Step 34.5 Wokwi Basic review.
+
+| Metric | Initial | Stabilized |
+| --- | ---: | ---: |
+| Free heap | 42,192 B | 99,076 B |
+| Minimum free heap | 9,680 B | 9,664 B |
+| Largest free block | 9,716 B | 90,100 B |
+| LittleFS used | 110,592 B | 110,592 B |
+| HTTP stack headroom | 2,796 B | 2,796 B |
+| Display stack headroom | 1,396 B | 1,396 B |
+| Weather stack headroom | 3,336 B | 3,320 B |
+
+Free heap and the largest free block recovered. The cause of the transient
+consumption remains unknown. RES-01 and RES-02 remain open under Step 34.6.
+
+Verified from `main` at `ca167a011d7c2ab4da2d99a8e1c28db65cf834b3`.
+The web configuration host checks, asset-budget tests and headless Edge
+Administration, shared-draft and DateTime suites passed. The Administration
+suite verifies keyboard cancellation and focus, desktop card alignment,
+320 px dialog layout, aligned password fields, shared visibility, neutral
+container and destructive confirmation styling, and mocked uptime across
+successive polls, manual refresh and restart.
+
+The LF web assets are 12,406 B HTML, 9,845 B CSS and 53,191 B JavaScript
+(75,442 B total). The standard Wokwi Basic `pio run -e esp32dev_wokwi -t buildfs`
+stopped at the existing 73,728 B asset check. The refined assets need at least
+1,714 B of additional budget at their current sizes. The guard stays in place.
+An isolated 131,072 B image at `.pio/step3451-verification/littlefs.bin`
+was built and unpacked with `mklittlefs` using 4,096 B blocks and 256 B pages.
+The schema 17 configuration and all three web assets matched by SHA-256.
+The existing normal image and six firmware artifacts retained their hashes.
+No firmware rebuild or repeat ELF checks were necessary.
+
+#### Step 34.5.1 normal Wokwi image restored
+
+The temporary 80 KiB (81,920 B) combined limit applies to both normal
+Wokwi builds and filesystem packaging pending the Step 34.6 storage
+evaluation. The earlier asset-budget tests verified the old exact limit
+and overflow using generated fixtures. They passed independently of the
+75,442 B checkout assets that exceeded the old limit. The suite now also
+runs the actual pre-build check against the checkout.
+
+System uptime now uses days, hours, minutes and whole seconds. Its
+10-second polling cadence and manual refresh path are unchanged. The
+three asset-budget tests, 12 web host checks and the Administration,
+shared-draft and DateTime headless Edge suites passed.
+
+On main at ca167a011d7c2ab4da2d99a8e1c28db65cf834b3, after confirming
+Wokwi was stopped, both `pio run -e esp32dev_wokwi` and
+`pio run -e esp32dev_wokwi -t buildfs` exited 0. Static RAM was 72,284 B
+and application flash was 1,302,686 B. All six firmware artifact hashes
+matched their pre-build values. The manifest points to the normal
+131,072 B image at `.pio/build/esp32dev_wokwi/littlefs.bin` with SHA-256
+`5F58E0796C33336A80AC08C450B10A702CAD4CC3B0435A944C1DF4F6FB08463B`.
+Unpacking verified all four files against the source by SHA-256. The
+configuration remains schema 17, and the image contains 12,406 B HTML,
+9,845 B CSS and 53,741 B JavaScript, totaling 75,992 B with 5,928 B of
+budget headroom. Manual acceptance remains pending.
+
+### Step 34.5.2 acceptance corrections
+
+User-reported Wokwi Basic acceptance was A 41/41, B 15/15, C 28/29 and
+D provisionally 42/43, pending confirmation of the outstanding manual
+checks. C12 and D15 concern UX-27. UX-25 was manually verified and closed.
+For AUTH-01, the user supplied these targeted REST statuses.
+
+| Credential | Before factory reset | After factory reset |
+| --- | ---: | ---: |
+| Custom administrator password | 200 | 401 |
+| Default administrator password | 401 | 200 |
+
+AUTH-01 is closed as incorrect test preparation. Authentication and
+credential storage were unchanged. The REST captures and manual counts
+above are user-supplied evidence.
+
+- UX-26 now focuses New password for empty or invalid input, then Confirm
+  password for missing or mismatched confirmation. Cancel retains initial focus.
+- UX-28 came from literal ASCII question marks in the JavaScript source.
+  Rephrased the reset text and corrected the affected range and progress
+  strings in the same Administration code.
+- UX-29 reduces password field-group spacing and checkbox row height.
+  The targeted retests are in
+  [DEVELOPMENT.md](DEVELOPMENT.md#step-3452-targeted-manual-regression).
+
+#### UX-27 investigation
+
+User-supplied REST evidence shows a new boot ID after both operations.
+After restart the revision returned from 2 to 1, configuration bytes and
+custom credentials were preserved, and uptime was 1,084,997 ms. The
+preceding diagnostics sample showed NTP sync age near 146 s. After factory
+reset, uptime went from 1,196,202 ms before reset to 1,378,294 ms in the
+final sample, NTP sync age was 146,389 ms, and the factory configuration
+and default credentials were restored. The NTP age is a different metric
+and does not independently establish timer continuity.
+
+[RestDevelopmentServer.cpp](../src/services/RestDevelopmentServer.cpp#L40)
+reads `esp_timer_get_time()`, converts microseconds to milliseconds using
+64-bit arithmetic, and samples it on each System request
+([lines 780–782](../src/services/RestDevelopmentServer.cpp#L780)).
+[RestReadModel.cpp](../src/services/RestReadModel.cpp#L34) writes the
+64-bit value as `uptimeMs`, then the server serializes the document and
+sends it ([lines 831–834](../src/services/RestDevelopmentServer.cpp#L831)).
+There is no retained application uptime counter, boot offset or wall-clock
+input along this path. A 32-bit microsecond rollover at about 72 minutes
+and a 32-bit millisecond rollover at about 49.7 days do not apply.
+The linked ESP32 LACT timebase uses a 64-bit counter at two ticks per
+microsecond, giving a range on the order of 292,000 years. Exact browser
+integer representation of milliseconds reaches about 285,000 years.
+
+Both completed operations reach the same
+[`ESP.restart()` path](../src/main.cpp#L676), which calls `esp_restart()`
+in Arduino-ESP32. Startup generates the configuration boot ID separately
+([main.cpp](../src/main.cpp#L562)). ESP-IDF documents that restart runs the
+application from startup again. The Wokwi firmware map links the
+ESP32 LACT implementation, and the installed headers identify ESP-IDF
+5.5.5. Its timer startup explicitly loads zero into both halves of the
+counter. See the [software-reset contract](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32/api-reference/system/misc_system_api.html#software-reset)
+and [ESP-IDF 5.5.5 timer initialization](https://github.com/espressif/esp-idf/blob/v5.5.5/components/esp_timer/src/esp_timer_impl_lac.c#L207-L225).
+
+The Wokwi observations are consistent with a simulator timebase or reset
+limitation. The exact mechanism was not independently reproduced or
+established. The source investigation found no application defect in the
+uptime path. Keep the existing implementation and verify on physical
+hardware during Step 32.
+
+User-reported mounted LittleFS use was 118,784 B of 131,072 B (90.63%),
+leaving 12,288 B. Storage evaluation, RES-01 and RES-02 remain in Step 34.6.
+
+Verified on main at ca167a011d7c2ab4da2d99a8e1c28db65cf834b3. The
+12 web host checks, three asset-budget tests (including the actual
+checkout through the pre-build guard), and three headless Edge suites
+passed. The Administration suite used mocked requests and verified the
+validation focus order and reset notification.
+
+Both `pio run -e esp32dev_wokwi` and `pio run -e esp32dev_wokwi -t buildfs`
+exited 0 with Wokwi stopped. Basic reported 72,284 B static RAM and
+1,302,686 B application flash. All six firmware hashes matched before
+and after. The manifest-selected normal 131,072 B LittleFS image has
+SHA-256 `0529EE310FE294F326B28B7147F7021DA57B2889CA30667850593A6001684474`.
+Unpacking verified all four packaged files against their sources and
+confirmed schema 17. Packaged assets total 76,162 B (HTML 12,406 B, CSS
+9,951 B, JavaScript 53,805 B), leaving 5,758 B under the 80 KiB cap.
+
+#### UX-29 measured spacing correction
+
+The user manually passed UX-26 and rejected the previous UX-29 spacing
+adjustment. Headless Edge at 100% zoom compared the previously packaged
+stylesheet with the revised stylesheet using the current application markup.
+The shared editor rule placed 10.4 px of margin on each side of each of the
+three labels, in addition to the 4.8 px grid row gaps. The fieldset added
+4.8 px block margins, the dialog had 20 px internal padding, and the footer
+used a 16 px top margin and 12 px top padding. The browser validation
+message is transient and reserves no space in the normal dialog.
+
+| Rendered gap or dimension | Before | After |
+| --- | ---: | ---: |
+| Each password label text to input | 5.19 px | 5.19 px |
+| New password input to Confirm password label text | 26.58 px | 13.00 px |
+| Confirm password input to checkbox | 29.17 px | 15.59 px |
+| Checkbox to footer separator | 30.00 px | 19.61 px |
+| Dialog height at 1,280 px viewport width | 408.56 px | 346.63 px |
+| Dialog height at 320 px viewport width | 433.36 px | 371.42 px |
+
+The password dialog removes inherited label margins, sets the fieldset row
+gap to 12 px and uses 13 px block padding. Dialog width, the 40 px input
+height and footer dimensions are unchanged. Restart and Factory reset
+dimensional measurements matched at both widths. The Administration browser
+regression now asserts the rendered gaps at the narrow viewport.
+
+### Step 34.5.3 final acceptance
+
+Step 34.5 and its Administration refinements and acceptance corrections are
+complete within the accepted Wokwi Basic scope. The user reported these final
+manual results, including visual acceptance of the measured UX-29 correction.
+
+| Group | Total | Passed | Deferred |
+| --- | ---: | ---: | ---: |
+| A — UI and safeguards | 41 | 41 | 0 |
+| B — Password change | 15 | 15 | 0 |
+| C — Restart and credential persistence | 29 | 28 | 1 |
+| D — Factory reset and integration | 43 | 42 | 1 |
+| E — Acceptance corrections | 17 | 17 | 0 |
+| **Total** | **145** | **143** | **2** |
+
+| Finding | Final disposition |
+| --- | --- |
+| UX-25 | Closed. Automatic uptime refresh manually verified. |
+| UX-26 | Closed. Password validation focus manually verified. |
+| UX-27 | Open. C12 and D15 are deferred to [Step 32 physical hardware verification](ROADMAP.md#step-32-physical-hardware-validation-milestone). Source review found no application defect. The observations are consistent with a simulator limitation, and the cause is unconfirmed. |
+| UX-28 | Closed. Administration notification text corrected and automated regression passed. |
+| UX-29 | Closed. Final password dialog spacing visually accepted and manual regression passed. |
+| AUTH-01 | Closed. The initial observation resulted from incorrect test preparation. Targeted credential reset verification passed. |
+| RES-01 | Open. Runtime memory and resource verification remains in Step 34.6. |
+| RES-02 | Open. Storage and persistence robustness remains in Step 34.6. |
+
+The user-supplied credential check returned HTTP 200 for the custom password
+and 401 for the default before reset, then 401 for the custom password and
+200 for the default after reset. Physical hardware checks remain pending.
+
+Final review on main at `ca167a011d7c2ab4da2d99a8e1c28db65cf834b3`
+confirmed that Administration uses the existing authenticated REST routes and
+owner-mediated persistence. The browser scheduler serializes administration
+with configuration Apply and polling, blocks operations when an editor has
+unsaved drafts, and opens explicit confirmation dialogs for restart and
+factory reset. The password handler writes credentials without mutating
+configuration content or incrementing the configuration revision. Restart
+and reset retain their accepted ownership and recovery paths. The review found
+no firmware, schema, partition, task or queue changes and no reason to rerun
+previously completed verification. `git diff --check` passed.
+
+Retained automated evidence includes 12 web host checks, 3 asset-budget
+checks with the checkout assets, and the Administration, shared-draft and
+DateTime headless Edge suites. The final UX-29 change passed the updated
+Administration suite with rendered spacing assertions and all three
+asset-budget checks. Browser authentication and recovery scenarios used mock
+responses. Production Basic and Wokwi Basic build and ELF evidence and Wokwi
+Extended compile-only evidence remain applicable. The final Wokwi Basic
+filesystem packaging exited 0. The manifest-selected normal image below
+retains the verified final package hash, and the four source files still
+match the extracted files. All six firmware artifact hashes still match
+the recorded baseline.
+
+| Final packaged asset | Bytes |
+| --- | ---: |
+| HTML | 12,406 |
+| CSS | 10,088 |
+| JavaScript | 53,805 |
+| **Total** | **76,299** |
+| **Temporary cap** | **81,920** |
+| **Headroom** | **5,621** |
+
+Normal image: `.pio/build/esp32dev_wokwi/littlefs.bin` (131,072 B),
+SHA-256 `CC2B75F74F97ED1220FE2684581FAFB0FCA3F8631DF60509B7611600A318834B`.
+The packaged configuration is schema 17. The latest available mounted sample
+from user-reported Wokwi acceptance was 118,784 B used of 131,072 B (90.63%),
+leaving 12,288 B. That sample predates final UX-29 packaging. The
+131,072 B image length describes partition capacity.
+
+Step 34.6.1 is next, starting with evaluation of web asset compression and
+flash partition layout. The 80 KiB combined cap remains temporary pending
+that evaluation.

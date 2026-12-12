@@ -221,7 +221,10 @@ adopts a single enforced budget of 73,728 B (72 KiB) for all files in
 `data_wokwi/web`. The Wokwi pre-build script reports each file's size.
 The former individual limits created artificial constraints when an
 incremental change needed more space in one file. The combined guardrail
-keeps total asset growth measurable. The stream buffer is roughly 1 KiB.
+keeps total asset growth measurable. Step 34.5.1 temporarily raises the combined
+budget to 81,920 B (80 KiB) pending the Step 34.6 storage evaluation. The same
+pre-build check applies to Wokwi firmware builds and `buildfs`.
+The stream buffer is roughly 1 KiB.
 LittleFS remains 131,072 B. Block allocation, metadata, primary, backup and
 temporary configuration, and reset staging require separate capacity checks. Measure incremental
 flash/filesystem use, heap, largest block and task high-water marks with

@@ -21,6 +21,8 @@
     <symbol id="icon-system" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/><rect x="10" y="10" width="4" height="4"/></symbol>
     <symbol id="icon-success" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
     <symbol id="icon-warning" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 7v4m0 3h.01"/></symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></symbol>
+    <symbol id="icon-restart" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></symbol>
     <symbol id="icon-unavailable" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
   </svg>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -151,6 +153,34 @@
           </dl>
           <p class="sample" data-value="diagnostics-time"></p>
         </div>
+        <section class="administration" aria-labelledby="admin-title">
+          <h2 id="admin-title"><svg class="icon" aria-hidden="true"><use href="#icon-config"/></svg> Administration</h2>
+          <p id="admin-status" role="status"></p>
+          <div class="dashboard">
+            <div class="panel"><h3><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg> Administrator password</h3><p>Use 1–64 printable ASCII characters. Spaces count.</p>
+              <button data-admin="password">Change password</button></div>
+            <div class="panel"><h3><svg class="icon" aria-hidden="true"><use href="#icon-restart"/></svg> Restart device</h3><p>The clock will be briefly unavailable. Saved settings and credentials are preserved.</p>
+              <button data-admin="restart">Restart device</button></div>
+            <div class="panel danger"><h3><svg class="icon" aria-hidden="true"><use href="#icon-warning"/></svg> Factory reset</h3><p>Restore factory defaults, clear custom administrator and stored Wi-Fi credentials, and restart. Manual reconnection may be needed.</p>
+              <button data-admin="factory-reset">Factory reset</button></div>
+          </div>
+          <dialog aria-labelledby="operation-title">
+            <form>
+              <button type="button" class="dialog-close" aria-label="Close">×</button>
+              <h2 id="operation-title"><svg class="icon" aria-hidden="true"><use/></svg> <span></span></h2>
+              <p></p>
+              <fieldset class="edit-content edit-grid" aria-label="New credentials">
+                <label class="edit-field">New password <input type="password" autocomplete="new-password"></label>
+                <label class="edit-field">Confirm password <input type="password" autocomplete="new-password"></label>
+                <label class="edit-field"><input type="checkbox"> Show passwords</label>
+              </fieldset>
+              <div class="dialog-actions">
+                <button type="button" autofocus>Cancel</button>
+                <button type="submit"></button>
+              </div>
+            </form>
+          </dialog>
+        </section>
       </section>
     </main>
   </div>

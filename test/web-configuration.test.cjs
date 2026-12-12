@@ -18,6 +18,18 @@ function fixture() {
   return script => vm.runInContext(script, context);
 }
 
+test('System uptime uses whole seconds and keeps subordinate units across boundaries', () => {
+  const run = fixture();
+  const cases = [
+    [0, '0s'], [999, '0s'], [1000, '1s'], [21000, '21s'], [59999, '59s'],
+    [60000, '1m 00s'], [110000, '1m 50s'], [200000, '3m 20s'],
+    [3599999, '59m 59s'], [3600000, '1h 00m 00s'], [5400000, '1h 30m 00s'],
+    [86399999, '23h 59m 59s'], [86400000, '1d 0h 00m 00s'], [93784999, '1d 2h 03m 04s']
+  ];
+  for (const [ms, expected] of cases) assert.equal(run(`formatUptime(${ms})`), expected);
+  assert.equal(run('formatUptime(undefined)'), '—');
+});
+
 test('minimal page-scoped changes, complete arrays and no-op suppression', () => {
   const run = fixture();
   assert.equal(run(`

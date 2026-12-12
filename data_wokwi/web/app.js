@@ -8,8 +8,8 @@ const requestError = document.getElementById('request-error');
 const meter = document.getElementById('brightness-meter');
 const values = [...document.querySelectorAll('[data-value]')];
 
-const intervals = { display: 2000, sensors: 5000, diagnostics: 10000, config: 2000 };
-const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['diagnostics'] };
+const intervals = { display: 2000, sensors: 5000, diagnostics: 10000, system: 10000, config: 2000 };
+const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['system', 'diagnostics'] };
 const viewNames = new Map([
   ['time', 'Time'], ['date', 'Date'], ['indoor', 'Indoor temperature'],
   ['outdoor', 'Outdoor temperature'], ['scrolling', 'Scrolling text']
@@ -34,6 +34,7 @@ let retryAt = 0;
 let failures = 0;
 let confirmingBoot = false;
 let mutation = null;
+let administration = null;
 
 class RestFailure extends Error {
   constructor(kind, message, response, body) {
@@ -45,7 +46,7 @@ class RestFailure extends Error {
   }
 }
 
-async function readRest(route, edit) {
+async function readRest(route, edit, post) {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), 10000);
   let response;
@@ -53,11 +54,14 @@ async function readRest(route, edit) {
     response = await fetch('/api/v1/' + route, {
       credentials: 'same-origin', mode: 'same-origin', cache: 'no-store',
       signal: controller.signal,
-      ...(edit && {
+      ...(post ? {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: post.body
+      } : edit && {
         method: 'PATCH', headers: { 'If-Match': edit.tag, 'Content-Type': 'application/merge-patch+json' },
         body: edit.body
       })
     });
+    if (post && response.status === 204 && post.action === 'password') return;
     let body;
     if (/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
       try {
@@ -68,6 +72,8 @@ async function readRest(route, edit) {
     }
     if (!response.ok)
       throw new RestFailure('http', 'HTTP ' + response.status, response, body);
+    if (post && (post.action === 'password' || response.status !== 202 || body?.status !== 'accepted'))
+      throw new RestFailure('response', 'Unexpected operation response');
     if (!body || typeof body !== 'object' || Array.isArray(body))
       throw new RestFailure('response', 'Invalid JSON response', response);
     return { body, headers: response.headers };
@@ -146,6 +152,19 @@ const elapsed = ms => !isCount(ms) ? '—' : ms >= 3600000 ? number.format(ms / 
   ms >= 60000 ? number.format(ms / 60000) + ' min' : number.format(ms / 1000) + ' s';
 const bytes = count => isCount(count) ? number.format(count) + ' B' : '—';
 
+function formatUptime(ms) {
+  if (!isCount(ms)) return '—';
+  const total = Math.floor(ms / 1000);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor(total / 3600) % 24;
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = total % 60;
+  if (!days && !hours && !minutes) return seconds + 's';
+  const pad = value => String(value).padStart(2, '0');
+  const prefix = (days ? days + 'd ' : '') + (days || hours ? hours + 'h ' : '');
+  return prefix + (prefix ? pad(minutes) : minutes) + 'm ' + pad(seconds) + 's';
+}
+
 function render() {
   const system = snapshots.system?.data;
   const config = snapshots.config?.data;
@@ -184,7 +203,7 @@ function render() {
     presence: reading(sensors?.presence, value =>
       value.moving && value.stationary ? 'Moving and stationary' :
         value.moving ? 'Moving' : value.stationary ? 'Stationary' : 'No presence'),
-    uptime: elapsed(system?.uptimeMs),
+    uptime: formatUptime(system?.uptimeMs),
     ntp: ntp ? label(ntp.status) : '—',
     'ntp-time': ntp?.lastSuccessfulSyncUtc == null ? '—' : localTime(ntp.lastSuccessfulSyncUtc * 1000),
     'ntp-age': elapsed(ntp?.syncAgeMs),
@@ -221,7 +240,7 @@ function render() {
   meter.hidden = !display;
   if (display) meter.value = display.outputBrightness;
   if (connection.textContent !== statusText[mode]) connection.textContent = statusText[mode];
-  const details = ['system', 'config', ...scopedRoutes()].filter(route => errors[route])
+  const details = [...new Set(['system', 'config', ...scopedRoutes()])].filter(route => errors[route])
     .map(route => label(route) + ': ' + errors[route]).join(' · ');
   requestError.hidden = !details;
   if (requestError.textContent !== details) requestError.textContent = details;
@@ -243,7 +262,9 @@ function nextUrgent() {
 
 function schedule() {
   clearTimeout(timer);
-  if (document.hidden || activeRequest || mode === 'auth') return;
+  if (document.hidden || activeRequest) return;
+  if (administration) { timer = setTimeout(runNext, administration.until ? 1500 : 0); return; }
+  if (mode === 'auth') return;
   const priority = mutation || nextUrgent();
   const next = priority ? Date.now() : Math.min(...pollRoutes().map(route => due[route] ?? 0));
   if (Number.isFinite(next))
@@ -274,7 +295,9 @@ function handleFailure(route, error, wasUrgent) {
 }
 
 async function runNext() {
-  if (document.hidden || activeRequest || mode === 'auth') return;
+  if (document.hidden || activeRequest) return;
+  if (administration) { await runAdministration(); return; }
+  if (mode === 'auth') return;
   if (Date.now() < retryAt) { schedule(); return; }
   const edit = mutation;
   const route = (edit && 'config') || nextUrgent() ||
@@ -289,14 +312,7 @@ async function runNext() {
     const response = await readRest(route, edit);
     if (!relevant()) return;
     const data = decode(route, response);
-    if (route === 'config' && snapshots.config && snapshots.config.data.boot !== data.boot) {
-      for (const name of ['system', 'display', 'sensors', 'diagnostics']) {
-        delete snapshots[name];
-        delete errors[name];
-        delete due[name];
-      }
-      urgent.add('system');
-    }
+    if (route === 'config' && snapshots.config && snapshots.config.data.boot !== data.boot) invalidateRuntime();
     snapshots[route] = { data, at: Date.now() };
     if (route === 'config') observeConfig(data, edit, reloads);
     if (route === 'config') confirmingBoot = false;
@@ -315,6 +331,15 @@ async function runNext() {
     render();
     schedule();
   }
+}
+
+function invalidateRuntime() {
+  for (const name of ['system', 'display', 'sensors', 'diagnostics']) {
+    delete snapshots[name];
+    delete errors[name];
+    delete due[name];
+  }
+  urgent.add('system');
 }
 
 function refresh() {
@@ -978,7 +1003,7 @@ function renderEditors(config) {
   const pending = drafts.filter(draft => draft.changed);
   const block = pending.find(({ editor }) => editor.block)?.editor.block;
   const invalid = pending.some(draft => draft.invalid);
-  const busy = Boolean(mutation || drafts.some(({ editor }) => editor.reload));
+  const busy = Boolean(mutation || administration || drafts.some(({ editor }) => editor.reload));
   for (const { editor, changed } of drafts) {
     const words = [
       mutation ? 'Applying configuration' : editor.reload ? 'Reloading configuration' :
@@ -990,11 +1015,11 @@ function renderEditors(config) {
       pending.length && mode !== 'connected' && 'Apply unavailable offline'
     ].filter(Boolean).join(' · ');
     if (editor.status.textContent !== words) editor.status.textContent = words;
-    editor.content.disabled = Boolean(mutation || editor.reload);
+    editor.content.disabled = Boolean(mutation || administration || editor.reload);
     editor.apply.disabled = !pending.length || invalid || busy || Boolean(block ||
       confirmingBoot || mode !== 'connected' || !config);
     editor.discard.disabled = !changed || Boolean(mutation || editor.reload);
-    editor.load.disabled = Boolean(mutation || editor.reload || mode === 'auth');
+    editor.load.disabled = Boolean(mutation || administration || editor.reload || mode === 'auth');
   }
   sizeActionBar();
   if (mutation || pending.length) window.addEventListener('beforeunload', warnBeforeLeaving);
@@ -1072,4 +1097,125 @@ document.body.append(colorNames);
 addEditor('display', displayFields);
 addEditor('sensors', sensorFields);
 addEditor('services', clockFields);
+
+const adminStatus = document.querySelector('#admin-status');
+const adminButtons = document.querySelectorAll('[data-admin]');
+const dialog = document.querySelector('.administration dialog');
+const form = dialog.querySelector('form');
+const passwordFields = form.querySelector('fieldset');
+const [password, confirmation, visibility] = passwordFields.querySelectorAll('input');
+const reset = 'factory-reset';
+let action;
+
+for (const button of adminButtons) button.onclick = () => {
+  action = button.dataset.admin;
+  adminStatus.textContent = mutation ? 'Wait for Apply to finish.' :
+    Object.values(editors).some(dirty)
+      ? (action === reset ? 'Discard' : 'Apply or discard') + ' unsaved edits on all pages first.'
+      : mode === 'auth' ? 'Reload and sign in first.' : '';
+  if (adminStatus.textContent || administration) return;
+  passwordFields.hidden = action !== 'password';
+  dialog.classList.toggle('danger', action === reset);
+  const heading = button.parentElement.querySelector('h3');
+  form.querySelector('h2 use').setAttribute('href', heading.querySelector('use').getAttribute('href'));
+  form.querySelector('h2 span').textContent = form.querySelector('[type=submit]').textContent = button.textContent;
+  form.querySelector('p').textContent = button.previousElementSibling.textContent;
+  dialog.showModal();
+};
+
+visibility.onchange = () => {
+  password.type = confirmation.type = visibility.checked ? 'text' : 'password';
+};
+dialog.onclose = () => { form.reset(); visibility.onchange(); };
+for (const cancel of form.querySelectorAll('[type=button]')) cancel.onclick = () => dialog.close();
+form.onsubmit = event => {
+  event.preventDefault();
+  if (!dialog.open || administration) return;
+  if (action === 'password') {
+    const invalid = !/^[ -~]{1,64}$/.test(password.value);
+    if (invalid || password.value !== confirmation.value) {
+      const field = invalid ? password : confirmation;
+      field.setCustomValidity(invalid ? 'Use 1-64 printable ASCII characters.' : 'Passwords must match.');
+      field.focus();
+      field.reportValidity();
+      field.setCustomValidity('');
+      return;
+    }
+  }
+  administration = { action, body: JSON.stringify(action === 'password'
+    ? { newPassword: password.value } : { confirm: action }) };
+  form.reset();
+  dialog.close();
+  for (const button of adminButtons) button.disabled = true;
+  adminStatus.textContent = 'Sending request...';
+  render();
+  schedule();
+};
+
+async function runAdministration() {
+  const op = administration;
+  const changingPassword = op.action === 'password';
+  const resetting = op.action === reset;
+  const reconnect = 'Find the current address of the clock and reopen System' +
+    (resetting ? ' with default administrator credentials.' : '.');
+  activeRequest = 'administration';
+  try {
+    if (op.until) {
+      if (Date.now() >= op.until) return;
+      const data = decode('config', await readRest('config'));
+      if (data.boot === op.boot) return;
+      invalidateRuntime();
+      snapshots.config = { data, at: Date.now() };
+      observeConfig(data);
+      confirmingBoot = false;
+      mode = 'connected';
+      retryAt = failures = 0;
+      delete errors.config;
+      adminStatus.textContent = resetting ? 'Clock restarted. Verify factory defaults.' : 'Restart complete.';
+      op.until = 0;
+      refresh();
+      return;
+    }
+    if (!changingPassword) op.boot = decode('config', await readRest('config')).boot;
+    let accepted = false;
+    try {
+      const request = readRest('system/' + op.action, null, op);
+      delete op.body;
+      await request;
+      accepted = true;
+    } catch (error) {
+      const code = error.detail?.code;
+      if (error.status === 401 || (code && code !== 'outcome_unknown')) throw error;
+    }
+    adminStatus.textContent = !accepted ? 'Request outcome unknown. ' : changingPassword
+      ? 'Password changed. ' : resetting ? 'Factory reset accepted. ' : 'Restarting... ';
+    if (changingPassword) {
+      adminStatus.textContent += accepted ? 'Sign in with the new password. Try a private window if needed.'
+        : 'Reload and try the new password, then the previous one if needed.';
+      if (accepted) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        location.reload();
+      }
+    } else {
+      op.until = Date.now() + 45000;
+      adminStatus.textContent += resetting ? reconnect : 'Waiting for a new boot.';
+    }
+  } catch (error) {
+    if (error.status === 401) {
+      mode = 'auth';
+      adminStatus.textContent = 'Authentication required. ' + reconnect;
+      op.until = 0;
+    } else if (!op.until) adminStatus.textContent = error.detail?.message || error.message;
+  } finally {
+    if (!op.until || Date.now() >= op.until) {
+      if (op.until) adminStatus.textContent = 'New boot not verified. ' + reconnect;
+      administration = null;
+      for (const button of adminButtons) button.disabled = false;
+    }
+    activeRequest = null;
+    render();
+    schedule();
+  }
+}
+
 showPage(false);

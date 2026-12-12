@@ -3,7 +3,8 @@ Import("env")
 
 from pathlib import Path
 
-WEB_ASSET_BUDGET = 72 * 1024
+# Temporary headroom until the Step 34.6 storage capacity evaluation.
+WEB_ASSET_BUDGET = 80 * 1024
 
 project_dir = Path(env.subst("$PROJECT_DIR"))
 data_dir = project_dir / "data_wokwi"

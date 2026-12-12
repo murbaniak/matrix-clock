@@ -381,3 +381,24 @@ Use a bounded 63-byte UTF-8 location search term and the first valid
 country-matching result in Open-Meteo provider order. Migrate existing
 postal code bytes and retain accepted coordinates. Store regional display
 formatting on DisplayConfig and retain timezone on DateTimeConfig.
+
+### Step 34.5 web administration
+
+Administration remains within the System page (D1, finalized in Step 34.5.1). Its immediate
+password, restart and factory reset actions share the existing authenticated
+REST routes and browser request scheduler. Global browser drafts must be
+resolved before password change or restart and discarded before factory reset.
+The configuration owner still coordinates accepted configuration persistence
+and prepares system actions.
+
+Password change uses native HTTP Basic reauthentication through a protected
+page reload. Restart recovery compares the configuration ETag boot portion
+and refreshes runtime data after a new boot. Factory reset can require manual
+reconnection at a different address and authentication with the default
+credentials. The browser sends each confirmed action once and treats a missing
+response as an uncertain outcome.
+
+Step 34.5.1 temporarily raises the Wokwi combined web asset cap from 72 KiB
+to 80 KiB so the refined System UI can ship in the normal LittleFS image
+before the Step 34.6 storage evaluation. The LittleFS partition remains
+131,072 B.

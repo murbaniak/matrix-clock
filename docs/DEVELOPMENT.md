@@ -12,7 +12,7 @@ pio run -e esp32dev_wokwi
 | `esp32dev` | `data/` | Physical ESP32 profile, REST disabled |
 | `esp32dev_wokwi` | `data_wokwi/` | Basic diagnostics and REST on localhost port 8180 by default |
 
-[configure_wokwi.py](../scripts/configure_wokwi.py) selects Wokwi's data tree before building. [prepare_filesystem.py](../scripts/prepare_filesystem.py) builds LittleFS when the image is missing, its size differs from the compiled partition table, or `config.json` is newer. PlatformIO takes the image size from the selected partition scheme. Changes to other bundled files require an explicit `pio run -e <environment> -t buildfs`. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
+[configure_wokwi.py](../scripts/configure_wokwi.py) checks and compresses the Wokwi web assets at build time. [prepare_filesystem.py](../scripts/prepare_filesystem.py) uses a verified input and image fingerprint to regenerate stale Wokwi images during normal builds. Explicit `pio run -e esp32dev_wokwi -t buildfs` always generates and verifies a fresh candidate. Production retains its existing `data` packaging and checks for a missing image, partition size changes, and newer `config.json`. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
 
 Launch Wokwi from the project in VS Code after building the simulation environment. [wokwi.toml](../wokwi.toml) points at the Wokwi ELF and [flasher_args.json](../flasher_args.json), which stages the bootloader at `0x1000`, partition table at `0x8000`, OTA initialization at `0xE000`, app at `0x10000` and LittleFS at `0x3D0000`. Both profiles use the same [4 MiB partition layout](HARDWARE.md#flash-layout). Recheck the manifest offsets if the board or partition table changes.
 
@@ -1324,13 +1324,12 @@ Device network recovery timing remains in manual group B.
 
 Build Production Basic with pio run -e esp32dev. Compile Extended and restore
 Basic with the commands in [manual Extended diagnostics](#manual-extended-diagnostics).
-Rebuild Wokwi LittleFS with pio run -e esp32dev_wokwi -t buildfs once the web assets
-meet the combined 81,920 B (80 KiB) budget, temporarily raised from 73,728 B
-pending the Step 34.6 storage evaluation. The Wokwi pre-build script reports each
-web asset and rejects a combined total above the limit. Run
-`python test/web-asset-budget.test.py` for the budget boundary and checkout asset checks.
-Unpack the image and compare all files to `data_wokwi` byte-for-byte before
-acceptance. The LittleFS partition remains 131,072 B.
+Step 34.6.2 supersedes the temporary 81,920 B source cap with a 32,768 B
+packaged gzip cap. Use `pio run -e esp32dev_wokwi -t buildfs` to explicitly
+regenerate the normal Wokwi image. Packaging verifies the exact file set
+and bytes after unpacking and compares decompressed web assets with
+`data_wokwi/web`. Run `python test/web-asset-budget.test.py` for the budget
+and failure-path checks. The LittleFS partition remains 131,072 B.
 
 For groups D and E, record mounted used and total bytes from System or
 `GET /api/v1/diagnostics` before editing, after successive representative
@@ -1528,3 +1527,81 @@ tab after packaging. Recheck these items without repeating Groups A–D.
    post-restart uptime consistent with the measured startup time. Leave
    C12 and D15 open until the timer behaviour is established. Repeat a
    factory reset only if separately authorized.
+
+### Step 34.6.2 focused Wokwi Basic acceptance
+
+All 62 checks passed. See the [final acceptance record](PROJECT_STATUS.md#step-3462-final-acceptance).
+
+1. Stop Wokwi and close the simulator tab. Run `pio run -e esp32dev_wokwi`
+   and `pio run -e esp32dev_wokwi -t buildfs`. Confirm the Wokwi budget report
+   and verified normal image path. Launch a fresh Wokwi Basic tab.
+2. From the repository root, run `python test/web-assets-http.py` and enter the
+   simulator's administrator password when prompted. The script uses read-only
+   requests to localhost. It checks authentication before negotiation, all three
+   decoded assets against source bytes, HTTP response headers, 406 responses
+   including explicit empty and identity exclusions, direct gzip URL rejection,
+   and an uncompressed REST configuration response.
+3. Sign into the normal browser UI. Review Dashboard and System, open and
+   cancel the Administration dialogs, and verify polling and draft navigation.
+   In DevTools confirm each web asset has the expected media type, gzip,
+   `Vary: Accept-Encoding`, and `Cache-Control: no-store`. Use
+   `curl.exe --compressed --user admin http://localhost:8180/` for a decoded
+   command-line read. Curl prompts for the password.
+4. Run the isolated negative-path checks in
+   [Group C](#step-3462-group-c-isolated-negative-asset-acceptance). Keep the
+   normal image in place. The C++ host fixture injects short reads and failed
+   sends for the bounded streaming path.
+
+Ordinary application OTA updates the selected app slot. A firmware release
+using gzip paths requires a compatible LittleFS asset release. Flashing a full
+filesystem image replaces the configuration in that partition. Step 32 retains
+physical verification. Step 34.6.3 and Step 34.6.4 retain runtime resource
+measurements, repeated persistence and interrupted-write recovery.
+
+### Step 34.6.2 Group C isolated negative asset acceptance
+
+Stop the normal Wokwi simulation and close its simulator tab. Create two
+disposable projects outside the normal build directories, with exact copies
+of the accepted bootloader, partition table, OTA initializer, firmware and
+ELF. Use a raw LittleFS pack, bypassing verified packaging only in the
+fixtures. Use the normal geometry (131,072 B, 4,096 B block and 256 B page).
+Unpack each fixture and verify the change against the accepted image.
+
+| Variant | Only change | Forward | Unauthenticated | Authenticated |
+| --- | --- | --- | --- | --- |
+| A | Omit `web/styles.css.gz` | 8191 | CSS GET 401 with Basic challenge | CSS GET 404, `not_found`, “Web asset unavailable” |
+| B | Keep `web/app.js.gz` at zero bytes | 8192 | JavaScript GET 401 with Basic challenge | JavaScript GET 500, `unavailable`, “Web asset unreadable” |
+
+The prepared Windows session fixtures and automated HTTP probe are in
+`$env:TEMP\matrix-clock-step3462-group-c-qsi76lgt`. Open one fixture at
+a time. Start the probe in a separate terminal and start the simulator
+from the fixture's `diagram.json` or **Wokwi: Start Simulator** within
+90 seconds. The serial option uses the fixture's RFC2217 forward and
+requires PySerial (provided by the PlatformIO Python environment). Review
+the fixture contents and Workspace Trust prompt if VS Code opens it in
+Restricted Mode.
+
+```powershell
+$fixtures = Join-Path $env:TEMP 'matrix-clock-step3462-group-c-qsi76lgt'
+$python = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
+code --new-window (Join-Path $fixtures 'A-missing-css')
+& $python (Join-Path $fixtures 'probe-group-c.py') A --serial
+# Start A from its VS Code window while the probe waits.
+# Stop A and close its simulator tab before opening B.
+code --new-window (Join-Path $fixtures 'B-empty-js')
+& $python (Join-Path $fixtures 'probe-group-c.py') B --serial
+# Start B from its VS Code window while the probe waits.
+```
+
+The probe issues read-only GETs. Confirm the terminal shows POST complete,
+Wi-Fi connected and the authenticated listener startup. If RFC2217 connects
+after an early boot marker, use the fixture's Wokwi Terminal to confirm that
+marker. Confirm both error responses have JSON content and no
+`Content-Encoding`. In each variant, the unaffected shell must return 200
+with gzip and decode to the accepted HTML. System and Diagnostics must
+return 200 after the error requests, with connected Wi-Fi and increasing
+uptime. Inspect the captured serial trace and Wokwi Terminal for a second
+boot, watchdog, stack overflow or allocation failure during the test.
+The probe writes `group-c-serial.log` into the fixture directory. Stop the
+isolated simulation when done. No rebuild or replacement of the normal image
+is needed.

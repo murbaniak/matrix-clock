@@ -505,6 +505,12 @@ heap buffer with chunked HTTP sends. File handles and the buffer are
 scope-bound. No application lock is held across socket writes. The
 configuration owner still writes only its own persistence paths.
 
+Step 34.6.2 maps the same routes to precompressed files on Wokwi.
+Representation selection runs after authentication and before LittleFS is
+opened. The HTTP task sends the compressed bytes through the same bounded
+streamer, and the browser decompresses them. Configuration files stay
+uncompressed and retain the existing owner and persistence paths.
+
 ### Live Display and Overlay handoff
 
 The Arduino loop commits the validated candidate and publishes the existing

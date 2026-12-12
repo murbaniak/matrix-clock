@@ -402,3 +402,18 @@ Step 34.5.1 temporarily raises the Wokwi combined web asset cap from 72 KiB
 to 80 KiB so the refined System UI can ship in the normal LittleFS image
 before the Step 34.6 storage evaluation. The LittleFS partition remains
 131,072 B.
+
+### Step 34.6.2 verified Wokwi gzip packaging
+
+The Step 34.6.1 evaluation selected gzip level 6 for Wokwi static assets
+and retained the 128 KiB LittleFS partition, OTA slots, NVS and core dump.
+Package only gzip assets with the uncompressed schema 17 configuration.
+Replace the temporary 80 KiB source cap with a 32 KiB compressed cap and
+report source sizes. Production uses its existing filesystem workflow.
+
+The packer stages the expected files in a disposable directory and verifies
+the candidate size, packer diagnostics, exact extracted file set and bytes,
+and decompressed source bytes before replacing the normal image. The verified
+image fingerprint includes the packaging recipe, tool and geometry.
+The HTTP task retains the authenticated allowlist and 1,024 B streamer.
+The browser handles decompression.

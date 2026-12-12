@@ -3693,3 +3693,209 @@ leaving 12,288 B. That sample predates final UX-29 packaging. The
 Step 34.6.1 is next, starting with evaluation of web asset compression and
 flash partition layout. The 80 KiB combined cap remains temporary pending
 that evaluation.
+
+### Step 34.6.2 implementation and verification
+
+Verified on `main` at `50c4f7a9a2d555afaa78bba69057d0115e06d318`.
+The accepted Step 34.6.1 evaluation measured 25,636 B, 21,731 B and
+21,671 B at gzip levels 1, 6 and 9 respectively. Levels 6 and 9 occupied
+the same programmed LittleFS block count. Wokwi now packages only the three
+level-6 gzip representations and the uncompressed schema 17 configuration.
+The 1,024 B streamer, authenticated routes, flash layout and Production
+packaging are retained.
+
+| Asset | Source | Gzip level 6 |
+| --- | ---: | ---: |
+| HTML | 12,406 B | 2,813 B |
+| CSS | 10,088 B | 2,671 B |
+| JavaScript | 53,805 B | 16,247 B |
+| Total | 76,299 B | 21,731 B |
+
+The compressed bundle is 28.48% of the source size and leaves 11,037 B
+under the 32,768 B cap. The verified build action stages the files,
+checks the packer output and exit status, verifies the image size, unpacks
+and checks the exact file set and bytes, and confirms the gzip round trips
+before replacing the normal image. Automatic reuse requires matching
+source and recipe fingerprints and the image SHA-256.
+
+| Build | Static RAM | Application flash | Delta RAM / flash vs Step 34.5 |
+| --- | ---: | ---: | ---: |
+| Production Basic | 73,108 B | 1,256,186 B | 0 B / 0 B |
+| Wokwi Basic | 72,284 B | 1,303,878 B | 0 B / +1,192 B |
+| Wokwi Extended, compile-only | 60,168 B | 1,046,390 B | 0 B / +1,540 B |
+
+All builds and ELF gates passed. Wokwi contains the gzip route and REST
+symbols and assets, while Production retains no inbound REST/web server.
+Extended diagnostics compiled only. All three compiled partition tables
+retained SHA-256
+`0A8B5720E7B77FF11F1462458C3A509DEE79224E5279898F26D6A2E3AE0517B7`.
+Both normal commands, `pio run -e esp32dev_wokwi` and
+`pio run -e esp32dev_wokwi -t buildfs`, exited 0. The normal manifest
+selects `.pio/build/esp32dev_wokwi/littlefs.bin`, capacity 131,072 B,
+SHA-256 `7e7db373b90855ef28a93672d0666a5f214f9c3476a876382372a2a099fac1ad`.
+The extracted four files matched the staged bytes and all three decoded
+assets matched the readable sources.
+
+| Fresh image | Programmed 4 KiB blocks | Erased-block equivalent |
+| --- | ---: | ---: |
+| Previous plain Wokwi package | 26 | 24,576 B |
+| Normal gzip Wokwi package | 11 | 86,016 B |
+| Isolated gzip package with three 16 KiB configuration files | 24 | 32,768 B |
+
+These are programmed-block counts on fresh images. They do not measure
+mounted free space, repeat-write costs or recovery under interruption.
+
+Six packaging tests, 12 web configuration host checks, the C++ asset
+routing, negotiation and interrupted-stream fixture, and the three mocked
+browser suites passed. In a disposable PlatformIO project, both normal
+build paths rejected a 45,517 B gzip bundle against the 32 KiB cap. A real
+nested-file packer failure returned zero, was rejected by verified packaging
+and preserved the prior image bytes. The host fixture also covered missing,
+zero-byte, corrupt and unexpected package files.
+
+The live normal Wokwi Basic HTTP run reached the explicit empty
+Accept-Encoding test after passing the unauthenticated 401, three exact
+decoded asset comparisons and response headers, and positive requests for
+absent, mixed-case and wildcard encodings. The empty-header request timed
+out and the listener was unavailable on retry. The cause was not established.
+The parser host fixture passed the empty and exclusion cases. The remainder
+of the live HTTP checks and the isolated missing/empty asset fixture were
+pending at this checkpoint. See [final acceptance](#step-3462-final-acceptance).
+UX-27 remains deferred to Step 32. Runtime heap and stack and persistence
+robustness remain in Steps 34.6.3 and 34.6.4.
+
+#### Normal Wokwi Basic manual acceptance
+
+Group A passed **21/21**, as reported by the user. This includes five
+initial controlled HTTP checks, all 13 Accept-Encoding matrix entries,
+a bodyless 406 with zero response bytes, and post-test System and
+Diagnostics requests. HTTP-01 is a non-reproduced observation with an
+unknown original cause. Two subsequent explicitly empty Accept-Encoding
+requests returned 406 and the listener remained operational. The evidence
+does not establish an implementation defect.
+
+Group B passed **21/21**, as reported by the user. The user verified hard
+refresh, all six pages, Administration dialogs, live configuration
+changes and persistence, Dashboard polling, and the browser console.
+
+| Metric | Initial | After HTTP tests | After browser tests |
+| --- | ---: | ---: | ---: |
+| Free heap | 99,512 B | 99,536 B | 99,284 B |
+| Minimum free heap | 9,976 B | 9,976 B | 9,976 B |
+| Largest free block | 69,620 B | 69,620 B | 69,620 B |
+| LittleFS total | 131,072 B | 131,072 B | 131,072 B |
+| LittleFS used | 57,344 B | 57,344 B | 57,344 B |
+| Display stack headroom | 1,336 B | 1,336 B | 1,336 B |
+| Weather stack headroom | 3,320 B | 3,320 B | 3,320 B |
+| HTTP stack headroom | 2,760 B | 2,760 B | 2,676 B |
+
+Final NTP diagnostics showed synchronized, with one successful
+synchronization, sync age 2,714,887 ms and active interval 3,600,000 ms.
+Mounted LittleFS utilization was 43.75%, leaving 73,728 B available.
+These samples cover the two acceptance groups. Long-duration stability
+and fragmentation remain for later verification.
+
+#### Group C isolated negative-path readiness
+
+Expected responses were derived from the shared authentication gate and
+`sendAsset` in [RestDevelopmentServer.cpp](../src/services/RestDevelopmentServer.cpp).
+Unauthenticated GETs should return 401. With valid credentials and gzip
+negotiated, a missing stylesheet should return 404 (`not_found`) and
+zero-byte JavaScript should return 500 (`unavailable`). Neither error
+should carry `Content-Encoding: gzip`.
+
+Two disposable projects were prepared in
+`%TEMP%\matrix-clock-step3462-group-c-qsi76lgt`. Their firmware
+artifacts are byte-for-byte copies of the normal accepted artifacts. Raw
+packer use was confined to the test images. Unpacking proved Variant A
+omitted only the 2,671 B stylesheet and Variant B changed only the
+16,247 B JavaScript gzip file to zero bytes. The other compressed
+assets and schema 17 configuration matched the accepted image exactly.
+
+| Fixture | Isolated LittleFS SHA-256 |
+| --- | --- |
+| A, missing CSS | `66194a5e3d15e163f5871fe655045d85a4b070d212ab33afd166c38708fd0540` |
+| B, zero-byte JavaScript | `7c100330009e48fc4d04096a13f4b20e65813a6dcefc1ba10ffeba564e7d83ea` |
+
+The normal listener was stopped. VS Code opened the disposable Variant
+A workspace in Restricted Mode, where the Wokwi simulator was unavailable.
+The live Group C requests and runtime observation were pending at this checkpoint. The
+[fixture launch commands and probe](DEVELOPMENT.md#step-3462-group-c-isolated-negative-asset-acceptance)
+cover the fault, authentication, unaffected gzip response, continued REST
+availability and serial checks. The normal Wokwi manifest, six firmware
+artifacts and LittleFS image retained their recorded hashes. The normal
+LittleFS SHA-256 is
+`7e7db373b90855ef28a93672d0666a5f214f9c3476a876382372a2a099fac1ad`.
+
+### Step 34.6.2 final acceptance
+
+Steps 34.6.1 and 34.6.2 are complete in the Wokwi Basic scope. The user
+reported the following live acceptance results. Retained automated
+evidence includes the six packaging checks, 12 web host checks, C++ asset
+host fixture and three mocked browser suites.
+
+| Group | Passed | Failed |
+| --- | ---: | ---: |
+| A — HTTP delivery and negotiation | 21 | 0 |
+| B — Browser regression | 21 | 0 |
+| C — Missing asset handling | 10 | 0 |
+| C — Empty asset handling | 10 | 0 |
+| **Total** | **62** | **0** |
+
+| Group C evidence | A — Missing stylesheet | B — Zero-byte JavaScript |
+| --- | --- | --- |
+| Affected route | `/web/styles.css` | `/web/app.js` |
+| Unauthenticated request | HTTP 401 | HTTP 401 |
+| Authenticated request | HTTP 404, `not_found`, “Web asset unavailable” | HTTP 500, `unavailable`, “Web asset unreadable” |
+| Error content encoding | Header absent | Header absent |
+| Unaffected `/` | HTTP 200, gzip, 2,813 B encoded and 12,406 B decoded, exact source match | HTTP 200, gzip, 2,813 B encoded and 12,406 B decoded, exact source match |
+| Post-error REST | System and Diagnostics HTTP 200, Wi-Fi connected, uptime increased | System and Diagnostics HTTP 200, Wi-Fi connected, uptime increased |
+| Serial | POST complete, Wi-Fi connected and HTTP listener startup captured. No unexpected runtime markers observed. | POST complete, Wi-Fi connected and HTTP listener startup captured. No unexpected runtime markers observed. |
+
+The 10 checks per Group C variant cover startup, authentication, error
+handling, unaffected delivery, exact content comparison, REST continuity
+and serial runtime evidence. The user ran these probes against the two
+disposable Wokwi projects. The results required no implementation changes.
+
+HTTP-01 is closed as a non-reproduced observation. The original empty
+Accept-Encoding timeout and unavailable listener on retry are retained
+above. Subsequent live testing passed the full negotiation matrix, including
+two explicitly empty headers returning HTTP 406, with continued listener
+operation. The original cause remains unknown. UX-27 and other physical
+findings remain for Step 32. RES-01 remains for Step 34.6.3 and RES-02
+for Step 34.6.4.
+
+| Final resource baseline | Value |
+| --- | ---: |
+| Uncompressed web assets | 76,299 B |
+| Compressed web assets | 21,731 B |
+| Compressed budget | 32,768 B |
+| Compressed budget headroom | 11,037 B |
+| Mounted LittleFS capacity | 131,072 B |
+| Mounted LittleFS used | 57,344 B (43.75%) |
+| Mounted LittleFS available | 73,728 B |
+| Mounted space recovered versus the 118,784 B Step 34.5 sample | 61,440 B |
+| Wokwi Basic static RAM delta versus Step 34.5 | 0 B |
+| Wokwi Basic application flash delta versus Step 34.5 | +1,192 B |
+
+Mounted values are from user-reported Wokwi diagnostics and are separate
+from the fresh-image programmed-block counts. The samples do not establish
+long-duration stability, absence of fragmentation or persistence robustness.
+
+Final review confirmed deterministic level-6 gzip within the documented
+build environment, unchanged readable inputs, gzip-only asset packaging,
+byte-identical uncompressed schema 17 configuration, and enforcement of
+the 32 KiB packaged cap in place of the old 80 KiB source cap. Candidate
+verification precedes promotion and preserves the previous valid image on
+packing failure, including the observed mklittlefs exit-zero failure.
+Authentication still precedes representation selection. Public URLs,
+media types, security headers, cache behaviour, and the 1,024 B streamer
+are preserved. Compression and decompression remain outside the firmware.
+Production packaging, partitions, NVS and both OTA slots are unchanged.
+
+Both disposable simulations were stopped. The normal manifests and all
+six firmware artifacts matched their accepted hashes. The normal LittleFS
+SHA-256 remains `7e7db373b90855ef28a93672d0666a5f214f9c3476a876382372a2a099fac1ad`.
+The review found no reason to repeat builds, ELF checks or tests.
+`git diff --check` passed. Step 34.6.3 runtime memory and resource
+verification is next.

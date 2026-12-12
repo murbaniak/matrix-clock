@@ -1,36 +1,23 @@
-
 Import("env")
 
 from pathlib import Path
+import os
+import sys
 
-# Temporary headroom until the Step 34.6 storage capacity evaluation.
-WEB_ASSET_BUDGET = 80 * 1024
 
 project_dir = Path(env.subst("$PROJECT_DIR"))
+sys.path.insert(0, str(project_dir / "scripts"))
+from wokwi_filesystem import load_package, prepare_image
+
 data_dir = project_dir / "data_wokwi"
-
-if not (data_dir / "config.json").is_file():
-    raise RuntimeError(
-        f"Missing Wokwi configuration: {data_dir / 'config.json'}"
-    )
-
-web_dir = data_dir / "web"
-for required in ("index.html", "styles.css", "app.js"):
-    if not (web_dir / required).is_file():
-        raise RuntimeError(f"Missing web asset: {web_dir / required}")
-
-total = 0
-for asset in sorted(web_dir.rglob("*")):
-    if asset.is_file():
-        size = asset.stat().st_size
-        total += size
-        print(f"[WOKWI] {asset.relative_to(data_dir).as_posix()}: {size:,} B")
-
-if total > WEB_ASSET_BUDGET:
-    raise RuntimeError(f"Combined web assets: {total:,} B exceed {WEB_ASSET_BUDGET:,} B")
-print(f"[WOKWI] Combined web assets: {total:,} / {WEB_ASSET_BUDGET:,} B "
-      f"({WEB_ASSET_BUDGET - total:,} B headroom)")
-
+sources, files = load_package(data_dir)
 env.Replace(PROJECT_DATA_DIR=str(data_dir))
 
-print(f"[WOKWI] Filesystem source: {data_dir}")
+
+def package_wokwi_image(build_env, image, size, page=256, block=4096, *, force=False):
+    package = Path(build_env.PioPlatform().get_package_dir("tool-mklittlefs"))
+    tool = package / ("mklittlefs.exe" if os.name == "nt" else "mklittlefs")
+    prepare_image(tool, image, sources, files, size, page, block, force=force)
+
+
+env["WOKWI_FS_PACKAGE"] = package_wokwi_image

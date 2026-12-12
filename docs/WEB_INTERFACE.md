@@ -41,10 +41,10 @@ same server. No additional task, service or configuration authority is
 required. Keep production REST and web delivery disabled.
 [Listener setup](../src/services/RestDevelopmentServer.cpp)
 
-Use the existing PlatformIO data directories and flash manifest. Asset-only
-changes require explicit `pio run -e esp32dev_wokwi -t buildfs` in Step 34.2
-because the current filesystem hook checks `config.json` freshness, partition
-size and image existence. A firmware-only update does not update LittleFS.
+Use the existing PlatformIO data directories and flash manifest. Step 34.6.2
+generates gzip-only Wokwi assets in build staging and detects stale images
+on normal builds. Explicit `pio run -e esp32dev_wokwi -t buildfs` generates
+and verifies a fresh package. Ordinary application OTA does not update LittleFS.
 Flashing a new full filesystem image replaces the partition, including saved
 settings. Treat an image replacement as a separate development deployment action
 and verify shell/API compatibility across releases. Factory reset stages and
@@ -222,15 +222,27 @@ adopts a single enforced budget of 73,728 B (72 KiB) for all files in
 The former individual limits created artificial constraints when an
 incremental change needed more space in one file. The combined guardrail
 keeps total asset growth measurable. Step 34.5.1 temporarily raises the combined
-budget to 81,920 B (80 KiB) pending the Step 34.6 storage evaluation. The same
-pre-build check applies to Wokwi firmware builds and `buildfs`.
-The stream buffer is roughly 1 KiB.
+budget to 81,920 B (80 KiB) pending the Step 34.6 storage evaluation.
+Step 34.6.2 replaces that cap with 32,768 B for the three packaged gzip
+assets. Source sizes are reported for visibility. Both Wokwi build paths
+enforce the compressed cap. The stream buffer is 1 KiB.
 LittleFS remains 131,072 B. Block allocation, metadata, primary, backup and
 temporary configuration, and reset staging require separate capacity checks. Measure incremental
 flash/filesystem use, heap, largest block and task high-water marks with
 REST, asset streaming, persistence and weather overlap in Step 34.6.
-Defer compression, minification and partition changes unless measurements
-justify them. [Step 33.5 evidence](PROJECT_STATUS.md#step-335-final-acceptance)
+The Step 34.6.1 evaluation selected gzip level 6 and kept the partition
+layout. [Step 33.5 evidence](PROJECT_STATUS.md#step-335-final-acceptance)
+
+The three authenticated public URLs still serve HTML, CSS and JavaScript.
+Compressed responses add `Content-Encoding: gzip` and `Vary: Accept-Encoding`,
+and retain `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+An absent Accept-Encoding header allows gzip. An empty header or a list
+that excludes gzip returns 406. A client that excludes identity receives
+an empty 406 body. The gzipped files are private to the route allowlist.
+Use `curl --compressed` for decoded command-line access.
+Pair compatible application and filesystem releases. Flashing a full
+LittleFS image replaces saved configuration in that partition, so plan
+backup and restoration separately from application OTA.
 
 Final Step 34.3 assets use 23,871 B, including 3,538 B of CSS after the
 visually accepted Dashboard footer correction. This leaves 17,089 B of the

@@ -64,6 +64,22 @@ namespace
 
     esp_err_t sendAsset(httpd_req_t* request, const WebAssets::Asset& asset)
     {
+        char encodings[WebAssets::MaxAcceptEncodingBytes + 1]{};
+        const auto header = httpd_req_get_hdr_value_str(request, "Accept-Encoding", encodings, sizeof(encodings));
+        if (header != ESP_OK && header != ESP_ERR_NOT_FOUND)
+            return error(request, "400 Bad Request", "invalid_request", "Accept-Encoding header is too long");
+        const auto encoding = WebAssets::acceptEncoding(header == ESP_OK ? encodings : nullptr);
+        httpd_resp_set_hdr(request, "Vary", "Accept-Encoding");
+        if (!encoding.gzip)
+        {
+            if (encoding.identity)
+                return error(request, "406 Not Acceptable", "not_acceptable", "Web assets require gzip");
+            httpd_resp_set_status(request, "406 Not Acceptable");
+            httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+            httpd_resp_set_hdr(request, "Connection", "close");
+            return httpd_resp_send(request, nullptr, 0);
+        }
+
         if (!LittleFS.exists(asset.file))
             return error(request, "404 Not Found", "not_found", "Web asset unavailable");
 
@@ -77,6 +93,7 @@ namespace
             return error(request, "503 Service Unavailable", "unavailable", "Web response buffer unavailable");
 
         httpd_resp_set_type(request, asset.type);
+        httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
         httpd_resp_set_hdr(request, "Cache-Control", "no-store");
         httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
         httpd_resp_set_hdr(request, "Connection", "close");

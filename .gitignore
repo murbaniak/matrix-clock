@@ -1,5 +1,6 @@
 # PlatformIO
 .pio/
+__pycache__/
 
 # VS Code generated files
 .vscode/.browse.c_cpp.db*

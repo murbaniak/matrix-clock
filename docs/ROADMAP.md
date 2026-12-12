@@ -131,9 +131,9 @@ Step 34 is ready to begin under the
 | 34.5.1 | Complete. Administration refinements and automatic uptime polling accepted. |
 | 34.5.2 | Complete. Password validation focus, notification text and final password dialog spacing accepted. |
 | 34.5.3 | Complete. Acceptance closed with UX-27 deferred and resource and storage work retained in Step 34.6. |
-| 34.6.1 | Evaluate web asset compression and flash partition layout. Gzip is the preferred candidate for evaluation. The storage solution remains undecided. |
-| 34.6.2 | Implement the selected storage solution. |
-| 34.6.3 | Verify runtime memory and resource use (RES-01). |
+| 34.6.1 | Complete. Accepted gzip level 6 and retention of the existing flash layout. |
+| 34.6.2 | Complete. Verified gzip-only Wokwi packaging and authenticated delivery passed all 62 Wokwi Basic acceptance checks. |
+| 34.6.3 | Next. Verify runtime memory and resource use (RES-01). |
 | 34.6.4 | Verify storage and persistence robustness (RES-02). |
 | 34.6.5 | Complete final integration and stability acceptance. |
 
@@ -169,7 +169,12 @@ Step 34 is ready to begin under the
 
 - UX-25, UX-26, UX-28, UX-29 and AUTH-01 are closed. See the [final acceptance record](PROJECT_STATUS.md#step-3453-final-acceptance).
 - UX-27 remains open for Step 32 physical verification. Wokwi checks C12 and D15 are deferred.
-- Step 34.6.1 is next. The temporary 80 KiB combined web asset cap remains in force pending the storage evaluation. RES-01 and RES-02 remain open in Step 34.6.
+- Step 34.5 closed with a temporary 80 KiB combined web asset cap pending the Step 34.6 storage evaluation.
+
+**Step 34.6.2**
+
+- HTTP-01 is closed as a non-reproduced observation. The initial empty-header timeout has an unknown cause. See the [final acceptance record](PROJECT_STATUS.md#step-3462-final-acceptance).
+- Step 34.6.3 is next for RES-01. Step 34.6.4 retains RES-02. UX-27 and the existing hardware findings remain open for Step 32.
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum

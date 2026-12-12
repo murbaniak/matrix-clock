@@ -42,6 +42,10 @@ def prepare_filesystem(source, target, env):
         )
 
     partition_size = littlefs_partition_size(build_dir / "partitions.bin")
+    if "WOKWI_FS_PACKAGE" in env:
+        env["WOKWI_FS_PACKAGE"](env, littlefs_image, partition_size)
+        return
+
     rebuild_filesystem = (
         not littlefs_image.is_file()
         or littlefs_image.stat().st_size != partition_size

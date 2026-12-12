@@ -111,6 +111,14 @@ Scan results are copied into twelve bounded slots and driver results
 are released. A verified and saved candidate keeps the portal open for
 eight seconds to report the station address before teardown.
 
+Settings → System → Wi-Fi Setup uses local confirmation and calls the
+Wi-Fi service request mechanism. The display task presents setup as a
+modal view using the existing presence override and sequence pause.
+Button routing uses modal gesture generations so the activating SET
+press cannot cancel setup. The view reads access details through the
+private snapshot and clears its text buffers after rendering. Setup
+does not change brightness or power-limit policy.
+
 The sequence stores order and duration and can repeat a view. AUTO participates in
 automatic cycling through positive-duration slots and in SELECT navigation. MANUAL
 participates in SELECT navigation. OFF is skipped in both and cannot be activated

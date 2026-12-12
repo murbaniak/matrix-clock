@@ -71,7 +71,7 @@ void InputController::onEvent(const Event& event)
     if (!_gestures.accepts(button, generation, consumePress, startsGesture && wokeDisplay))
         return;
 
-    switch (inputAction(button, modalActive, settingsActive))
+    switch (inputAction(button, modalActive, settingsActive, _displayEngine.isProvisioningViewActive()))
     {
         case InputAction::AdvanceView:
             _displayEngine.advanceToNextView();
@@ -111,6 +111,10 @@ void InputController::onEvent(const Event& event)
             break;
         case InputAction::MenuBack:
             interactWithMenu(MenuCommand::Back);
+            break;
+
+        case InputAction::CancelProvisioning:
+            _displayEngine.cancelProvisioning();
             break;
 
         case InputAction::TemporaryRestart:

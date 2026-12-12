@@ -5,6 +5,8 @@
 
 #include "src/services/WiFiService.cpp"
 #include "src/services/ProvisioningInput.h"
+#include "src/views/ProvisioningView.h"
+#include "src/diagnostics/SettingsMenuTest.h"
 
 namespace
 {
@@ -53,6 +55,16 @@ bool ProvisioningPortal::start(WiFiService&)
 }
 void ProvisioningPortal::stop() { ++portalsStopped; _http = nullptr; }
 bool ProvisioningPortal::poll(bool, bool) { return true; }
+bool ProvisioningPortal::copyAccess(ProvisioningAccess& access) const
+{
+    access = {};
+    if (!_http)
+        return false;
+    std::strcpy(access.ssid, "MatrixClock-A123");
+    std::strcpy(access.password, "FIXTURE23456");
+    access.address = ProvisioningInput::Address;
+    return true;
+}
 
 void captureSerial(const char*) {}
 int64_t esp_timer_get_time() { return now * 1000; }
@@ -78,6 +90,19 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
 
 int main()
 {
+    assert(SettingsMenuTest::provisioningAction());
+    const ButtonEvent pressed{ButtonId::Set, ButtonAction::Pressed};
+    const ButtonEvent shortSet{ButtonId::Set, ButtonAction::ShortPress};
+    InputGestures gestures;
+    assert(gestures.accepts(pressed, 1, false));
+    assert(gestures.accepts(shortSet, 1, false));
+    assert(!gestures.accepts(shortSet, 2, false));
+    assert(gestures.accepts(pressed, 2, false) && gestures.accepts(shortSet, 2, false));
+    assert(inputAction(shortSet, true, false, true) == InputAction::CancelProvisioning);
+    assert(inputAction(pressed, true, false, true) == InputAction::None);
+    assert(inputAction({ButtonId::Aux, ButtonAction::LongPress}, true, false, true) == InputAction::None);
+    assert(inputAction(shortSet, false) == InputAction::OpenSettings);
+
     using namespace ProvisioningInput;
     static_assert(acceptsPeer(Address, Address + 1, true));
     static_assert(!acceptsPeer(Address, Address + 1, false));
@@ -102,18 +127,27 @@ int main()
     };
 
     WiFiService empty;
+    ProvisioningView emptyView(empty);
     assert(empty.begin(config, {}));
     expect(empty, Phase::Requested, 0);
+    assert(emptyView.visible());
     poll({
         [&] { expect(empty, Phase::Active, 0); now += 600000; },
-        [&] { expect(empty, Phase::Inactive, 0); },
+        [&] { expect(empty, Phase::Inactive, 0); assert(!emptyView.visible()); },
         [&] { expect(empty, Phase::Inactive, 0); assert(WiFi.starts == 0); assert(empty.requestProvisioning()); },
-        [&] { expect(empty, Phase::Active, 0); assert(empty.cancelProvisioning()); },
-        [&] { expect(empty, Phase::Inactive, 0); },
+        [&] { expect(empty, Phase::Active, 0); emptyView.cancel(); },
+        [&] { expect(empty, Phase::Inactive, 0); assert(!emptyView.visible()); },
     });
     assert(portalsStarted == 2 && portalsStopped == 2);
 
     WiFiService existing;
+    ProvisioningView view(existing);
+    FrameBuffer frame;
+    Graphics graphics(frame);
+    Font5x7 font, setupFont(true);
+    graphics.setFont(font);
+    assert(font.getGlyph('a').rows == font.getGlyph('A').rows);
+    assert(setupFont.getGlyph('a').rows != setupFont.getGlyph('A').rows);
     assert(existing.begin(config, original));
     poll({
         [&] { expect(existing, Phase::Inactive, 0); assert(WiFi.network == "existing"); WiFi.connect(); },
@@ -122,12 +156,14 @@ int main()
         [&] { expect(existing, Phase::Inactive, 0); assert(WiFi.starts == 2); assert(existing.requestProvisioning()); },
         [&] { expect(existing, Phase::Active, 0); assert(existing.submitCandidate(candidate));
               assert(!existing.submitCandidate(candidate)); },
-        [&] { expect(existing, Phase::Verifying, 0); now += config.connectionTimeoutMs; },
+        [&] { expect(existing, Phase::Verifying, 0); assert(view.visible());
+              view.onEnter(now); view.renderFrame(graphics, now);
+              assert(graphics.getFont() == &font); now += config.connectionTimeoutMs; },
         [&] { expect(existing, Phase::Failed, 0); assert(existing.submitCandidate(candidate)); },
         [&] { expect(existing, Phase::Verifying, 0); WiFi.connect(); },
         [&] { expect(existing, Phase::Verified, 0); assert(!existing.localAddress());
               assert(existing.cancelProvisioning()); existing.commitVerifiedCandidate(manager); },
-        [&] { expect(existing, Phase::Inactive, 0); },
+        [&] { expect(existing, Phase::Inactive, 0); assert(!view.visible()); },
         [&] { assert(WiFi.network == "existing"); assert(existing.requestProvisioning()); },
         [&] { expect(existing, Phase::Active, 0); now += 600000; },
         [&] { expect(existing, Phase::Inactive, 0); },
@@ -136,8 +172,10 @@ int main()
         [&] { expect(existing, Phase::Verifying, 0); WiFi.connect(); },
         [&] { expect(existing, Phase::Verified, 0); existing.commitVerifiedCandidate(manager); },
         [&] { expect(existing, Phase::Succeeded, 1); assert(!existing.localAddress());
+              assert(view.visible());
               assert(!existing.requestProvisioning()); now += 8000; },
         [&] { expect(existing, Phase::Succeeded, 1); assert(existing.localAddress());
+              assert(!view.visible());
               assert(std::strcmp(saved.ssid, candidate.ssid) == 0 &&
                      std::strcmp(saved.password, candidate.password) == 0); },
     });

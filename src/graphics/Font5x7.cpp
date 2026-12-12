@@ -1,8 +1,17 @@
 #include "Font5x7.h"
 #include "FontSymbols.h"
+#include <cstddef>
 
 namespace
 {
+    // Lowercase letters in the fixed MatrixClock network name.
+    constexpr char SetupLetters[] = "aciklortx";
+    constexpr uint8_t SetupGlyphs[][7] = {
+        {0,0,14,1,15,17,15}, {0,0,14,17,16,17,14}, {4,0,12,4,4,4,14},
+        {16,16,18,20,24,20,18}, {12,4,4,4,4,4,14}, {0,0,14,17,17,17,14},
+        {0,0,22,25,16,16,16}, {8,8,30,8,8,9,6}, {0,0,17,10,4,10,17}
+    };
+    static_assert(sizeof(SetupLetters) - 1 == sizeof(SetupGlyphs) / sizeof(SetupGlyphs[0]));
     // --------------------------------------------------
     // Numeric glyphs
     // --------------------------------------------------
@@ -446,9 +455,14 @@ Glyph Font5x7::getGlyph(
     uint32_t codepoint
 ) const
 {
-    // Convert ASCII lowercase to uppercase.
     if (codepoint >= 'a' && codepoint <= 'z')
     {
+        if (_preserveSetupCase)
+        {
+            for (std::size_t i = 0; i < sizeof(SetupLetters) - 1; ++i)
+                if (codepoint == static_cast<uint32_t>(SetupLetters[i]))
+                    return {5, SetupGlyphs[i]};
+        }
         codepoint -= ('a' - 'A');
     }
 

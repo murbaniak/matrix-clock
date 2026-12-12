@@ -56,6 +56,7 @@
 #include "views/OutdoorTemperatureView.h"
 #include "views/ScrollingTextView.h"
 #include "views/SettingsView.h"
+#include "views/ProvisioningView.h"
 
 // --------------------------------------------------
 // Event infrastructure
@@ -142,6 +143,7 @@ OutdoorTemperatureView outdoorTemperatureView;
 
 ScrollingTextView scrollingTextView;
 SettingsView settingsView;
+ProvisioningView provisioningView(wifiService);
 AmbientLightService ambientLightService(eventQueue);
 PresenceSensorService presenceSensorService(eventQueue);
 IndoorTemperatureService indoorTemperatureService(eventQueue);
@@ -468,6 +470,8 @@ bool initializeApplicationConfiguration()
     displayEngine.setViewAvailability(views.modes());
     settingsView.configure(config->display.overlays.settings, EditableSettings::from(*config), &settingsMailbox);
     settingsView.setAddressProvider([] { return wifiService.localAddress(); });
+    settingsView.setWiFiSetupRequester([] { return wifiService.requestProvisioning(); });
+    displayEngine.configureProvisioning(provisioningView);
     inputController.configureBrightness(config->display.brightness, config->display.overlays.brightness);
     if (!displayEngine.configureBrightness(config->display.brightness, config->sensors.ambientLight.staleTimeoutMs))
     {

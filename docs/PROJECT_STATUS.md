@@ -4351,3 +4351,60 @@ respectively. NTP was synchronized.
 Actual provisioning, end-to-end acceptance and active provisioning
 resource measurements remain deferred to Step 32. Step 35.3 remains
 unstarted. No tests, builds or simulator runs were repeated for finalization.
+
+### Step 35.3 physical menu and matrix provisioning feedback
+
+Implemented on `main` from `8fbaed4ccd3e1cd36618a3ed4d14f2e2cc551b3f`.
+Settings → System → Wi-Fi Setup defaults to No and requires a separate
+confirmation. A fresh SET short press cancels active provisioning.
+The display task uses the existing modal, gesture, presence and sequence
+mechanisms. Setup shows the case-correct SoftAP SSID, temporary password,
+portal address and cancellation instructions, with verification,
+failure and success feedback. Success, cancellation and timeout
+release the modal and resume normal presentation. Brightness control,
+power limiting and schema 18 are unchanged.
+
+The focused host fixture passed menu confirmation, SET gesture isolation,
+display visibility through cancellation, timeout and successful teardown,
+and render font restoration. No simulator or browser automation was run.
+The remaining Wokwi check is a manual smoke test of normal operation and
+menu navigation without confirming provisioning. Actual setup and active
+resource measurement remain part of Step 32.
+[Wokwi smoke test](DEVELOPMENT.md#steps-352-and-353-wokwi-smoke-test)
+· [Physical provisioning checklist](HARDWARE.md#wi-fi-provisioning)
+
+#### Step 35.3 build verification
+
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` and the isolated
+`pio run -e esp32dev_wokwi -j 6` with `-D DIAGNOSTICS_LEVEL=1`
+exited successfully. Wokwi Extended was compile-only.
+
+| Build | Static RAM | Application flash | Change vs Step 35.2 |
+| --- | ---: | ---: | --- |
+| Production Basic | 73,900 B | 1,304,194 B | +144 B RAM, +1,864 B flash |
+| Wokwi Basic | 73,076 B | 1,319,498 B | +136 B RAM, +1,856 B flash |
+| Wokwi Extended | 61,120 B | 1,049,686 B | +144 B RAM, +2,440 B flash |
+
+Both normal LittleFS images passed verified packaging. The Wokwi gzip
+bundle is unchanged at 24,165 B with 8,603 B of budget headroom. Normal
+Wokwi remains Basic with REST enabled. Active provisioning resource
+measurements remain deferred to Step 32.
+
+#### Step 35.3 final acceptance
+
+Manual Wokwi Basic smoke acceptance passed 8/8 checks. Final diagnostics
+reported 98,444 B free heap, a 17,712 B minimum, a 90,100 B largest free
+block and 61,440 of 131,072 B mounted LittleFS allocation. Display,
+Weather and HTTP stack headroom measured 1,336 B, 3,336 B and 2,752 B
+respectively. NTP was synchronized.
+
+The System menu now places Wi-Fi Setup immediately after IP Address,
+followed by Restart, Factory Reset and Exit. Focused source inspection
+confirmed that the action bindings and confirmation behavior were
+unchanged. The navigation fixture now selects Wi-Fi Setup with one
+forward move from IP Address. The single Wokwi Basic build
+`pio run -e esp32dev_wokwi -j 6` exited successfully after the reorder.
+
+Step 35.3 is complete within the agreed verification scope. Actual
+provisioning acceptance and active resource measurements remain in
+Step 32. Step 35.4 is next.

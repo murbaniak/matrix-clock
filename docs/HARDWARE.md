@@ -118,8 +118,14 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 ### Wi-Fi provisioning
 
 - On disposable storage, verify automatic entry with empty NVS and explicit
-  entry with stored credentials. Verify the Step 35.3 local controls and matrix
-  feedback, including session access details and their removal on exit.
+  entry with stored credentials from Settings → System → Wi-Fi Setup.
+  Confirm that choosing No or leaving the confirmation cancels activation.
+  Verify that the confirming SET gesture cannot cancel the new session,
+  and a separate SET short press cancels it.
+- Verify the matrix presents the SoftAP SSID with matching case, password,
+  portal address, cancellation instructions, verification, failure and success.
+  Verify presence and inactivity cannot blank setup and that brightness,
+  power limiting and normal display navigation resume after teardown.
 - Verify WPA2 association, a fresh temporary password per session, captive
   discovery and direct portal access. Confirm LAN clients cannot use the portal
   and AP clients cannot use normal administration routes.

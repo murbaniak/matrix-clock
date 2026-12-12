@@ -40,6 +40,11 @@ public:
     };
 
     Provisioning provisioning() const { return _provisioning.load(); }
+    bool provisioningVisible() const
+    {
+        const auto phase = provisioning();
+        return phase != Provisioning::Inactive && (phase != Provisioning::Succeeded || _portalOpen.load());
+    }
     enum class CandidateFailure : uint8_t { None, Connection, Persistence };
     CandidateFailure candidateFailure() const { return _candidateFailure.load(); }
     bool candidateQueued() const;

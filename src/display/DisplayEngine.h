@@ -35,6 +35,7 @@ enum class DisplayMode : uint8_t
 enum class ModalExitBehavior : uint8_t { RestartSequence, ResumeSequence };
 
 struct BrightnessOverlayConfig;
+class ProvisioningView;
 
 class DisplayEngine : public EventListener
 {
@@ -67,6 +68,9 @@ public:
 
     bool isModalViewActive() const;
     bool isModalViewActive(const View& view) const;
+    void configureProvisioning(ProvisioningView& view) { _provisioningView = &view; }
+    bool isProvisioningViewActive() const;
+    void cancelProvisioning();
     bool isOverlayActive() const { return _overlay.active(); }
     uint32_t modalGeneration() const { return _modalGeneration; }
 
@@ -113,6 +117,7 @@ private:
     uint32_t _modalGeneration = 0;
     uint64_t _modalStartedMs = 0;
     View* _modalView = nullptr;    
+    ProvisioningView* _provisioningView = nullptr;
 
     size_t _activeSequenceIndex = 0;
 
@@ -158,6 +163,7 @@ private:
     static void taskEntry(void* parameter);
 
     void run();
+    void updateProvisioningView();
 
     void activateView(
         size_t index,

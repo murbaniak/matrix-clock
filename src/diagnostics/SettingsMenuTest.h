@@ -309,9 +309,34 @@ namespace SettingsMenuTest
                matches("Light Level: STALE", 0, 3750);
     }
 
+    inline bool provisioningAction()
+    {
+        SettingsView settings;
+        static unsigned requests = 0;
+        requests = 0;
+        settings.setWiFiSetupRequester([] { ++requests; return true; });
+        settings.onEnter(0);
+        uint64_t now = 0;
+        const auto command = [&](MenuCommand value) { return settings.interact(value, ++now); };
+        command(MenuCommand::Previous); // System
+        command(MenuCommand::Enter);
+        command(MenuCommand::Next); // Wi-Fi Setup, after IP Address
+        if (command(MenuCommand::Enter) != MenuResult::Changed)
+            return false;
+        command(MenuCommand::Enter); // Default No
+        if (requests || command(MenuCommand::Enter) != MenuResult::Changed)
+            return false;
+        command(MenuCommand::Next); // Yes
+        command(MenuCommand::HoldEnter);
+        if (requests)
+            return false;
+        command(MenuCommand::Enter);
+        return requests == 1;
+    }
+
     inline bool run()
     {
         return navigation() && routing() && view() && productionBindings() && sensors() &&
-               ambientText() && liveAmbient();
+               ambientText() && liveAmbient() && provisioningAction();
     }
 }

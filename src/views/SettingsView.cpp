@@ -79,6 +79,7 @@ namespace
 
     constexpr ConfirmationBinding Restart{"RESTART", false, nullptr, SystemOperation::Restart};
     constexpr ConfirmationBinding Reset{"HOLD SET TO RESET", true, nullptr, SystemOperation::FactoryReset};
+    constexpr ConfirmationBinding WiFiSetup{"WIFI SETUP", false, nullptr, SystemOperation::None, true};
 
     constexpr MenuItem DisplayItems[] = {
         {"brightnessMode", "Brightness Mode", Type::Enumeration, nullptr, MenuAction::None,
@@ -117,6 +118,7 @@ namespace
     };
     constexpr MenuItem SystemItems[] = {
         {"ipAddress", "IP Address", Type::Information},
+        {"wifiSetup", "Wi-Fi Setup", Type::ConfirmedAction, nullptr, MenuAction::None, nullptr, nullptr, nullptr, &WiFiSetup},
         {"restart", "Restart", Type::ConfirmedAction, nullptr, MenuAction::None, nullptr, nullptr, nullptr, &Restart},
         {"factoryReset", "Factory Reset", Type::ConfirmedAction, nullptr, MenuAction::None, nullptr, nullptr, nullptr, &Reset},
         {"exit", "Exit", Type::Action, nullptr, MenuAction::Exit}
@@ -339,8 +341,17 @@ MenuResult SettingsView::interact(MenuCommand command, uint64_t nowMs, bool repe
             else
             {
                 const auto operation = _confirmation.operation();
-                if (_confirmation.confirm(command == MenuCommand::HoldEnter) &&
-                    !submit({0, {}, operation}, nowMs))
+                const bool local = _confirmation.local();
+                if (!_confirmation.confirm(command == MenuCommand::HoldEnter))
+                    return MenuResult::Unchanged;
+                if (local)
+                {
+                    const bool requested = _requestWiFiSetup && _requestWiFiSetup();
+                    setMode(Mode::Navigate, nowMs);
+                    if (!requested)
+                        feedback("BUSY", nowMs);
+                }
+                else if (!submit({0, {}, operation}, nowMs))
                 {
                     setMode(Mode::Navigate, nowMs);
                     feedback("BUSY", nowMs);

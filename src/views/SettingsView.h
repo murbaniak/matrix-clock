@@ -22,6 +22,7 @@ public:
     void onEvent(const Event& event) override;
     void onEnter(uint64_t nowMs) override;
     void setAddressProvider(uint32_t (*provider)()) { _localAddress = provider; }
+    void setWiFiSetupRequester(bool (*request)()) { _requestWiFiSetup = request; }
     void onExit(uint64_t nowMs) override;
     void render(Graphics& graphics, uint64_t nowMs) override;
     bool modalExpired(uint64_t nowMs) const override;
@@ -51,6 +52,7 @@ private:
     IndoorTemperatureMeasurement _temperature;
     SettingsMailbox* _mailbox = nullptr;
     uint32_t (*_localAddress)() = nullptr;
+    bool (*_requestWiFiSetup)() = nullptr;
     SystemOperation _pendingOperation = SystemOperation::None;
     const EditorBinding* _binding = nullptr;
     const char* _feedback = nullptr;

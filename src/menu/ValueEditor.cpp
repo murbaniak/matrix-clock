@@ -95,7 +95,7 @@ const char* ValueEditor::label(char* output, size_t size) const
 bool ActionConfirmation::confirm(bool longPress)
 {
     if (!_binding || !_yes || longPress != _binding->requireLongSet ||
-        (!_binding->execute && _binding->operation == SystemOperation::None))
+        (!_binding->execute && !_binding->local && _binding->operation == SystemOperation::None))
         return false;
 
     const auto execute = _binding->execute;

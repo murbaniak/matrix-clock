@@ -4,6 +4,7 @@
 #include "../config/ViewsConfig.h"
 #include "../app/AppEvents.h"
 #include "../services/RestDevelopmentServer.h"
+#include "../views/ProvisioningView.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -192,6 +193,30 @@ bool DisplayEngine::isModalViewActive(const View& view) const
     return isModalViewActive() && _modalView == &view;
 }
 
+bool DisplayEngine::isProvisioningViewActive() const
+{
+    return _provisioningView && isModalViewActive(*_provisioningView);
+}
+
+void DisplayEngine::cancelProvisioning()
+{
+    if (isProvisioningViewActive())
+        _provisioningView->cancel();
+}
+
+void DisplayEngine::updateProvisioningView()
+{
+    if (!_provisioningView)
+        return;
+    const bool visible = _provisioningView->visible();
+    if (visible == isProvisioningViewActive())
+        return;
+    if (isModalViewActive())
+        dismissModalView();
+    if (visible)
+        activateModalView(*_provisioningView, ModalExitBehavior::ResumeSequence);
+}
+
 View* DisplayEngine::getActiveView() const
 {
     if (_mode == DisplayMode::Modal)
@@ -305,7 +330,8 @@ bool DisplayEngine::dismissModalView()
     }
 
     if (_mode != DisplayMode::Modal ||
-        _modalView == nullptr)
+        _modalView == nullptr ||
+        (isProvisioningViewActive() && _provisioningView->visible()))
     {
         return false;
     }
@@ -853,6 +879,7 @@ void DisplayEngine::run()
 
     for (;;)
     {
+        updateProvisioningView();
         if (_modalView && _modalView->modalExpired(monotonicMs()))
             dismissModalView();
 

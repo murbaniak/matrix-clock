@@ -35,6 +35,9 @@ inline struct {
     void mode(int) {}
     void setAutoReconnect(bool enabled) { if (enabled) std::abort(); }
 } WiFi;
+""", "mbedtls/platform_util.h": """#pragma once
+#include <cstring>
+inline void mbedtls_platform_zeroize(void* data, std::size_t size) { std::memset(data, 0, size); }
 """}
 
 with TemporaryDirectory(prefix="matrix-clock-wifi-") as directory:
@@ -48,5 +51,10 @@ with TemporaryDirectory(prefix="matrix-clock-wifi-") as directory:
         "cl", "/nologo", "/std:c++17", "/EHsc", "/DDIAGNOSTICS_LEVEL=1",
         f"/I{root}", f"/I{root / 'include'}", f"/I{work}", f"/I{shared['ARDUINO_JSON']}",
         f"/Fe:{executable}", str(root / "test/wifi-service-host.cpp"),
+        *(str(root / "src" / source) for source in (
+            "views/ProvisioningView.cpp", "views/SettingsView.cpp", "menu/ValueEditor.cpp",
+            "menu/MenuNavigation.cpp", "config/SettingsTransaction.cpp", "graphics/FrameBuffer.cpp",
+            "graphics/Graphics.cpp", "graphics/Font5x7.cpp", "graphics/HorizontalScroller.cpp",
+        )),
     ], cwd=work, check=True)
     subprocess.run([str(executable)], cwd=work, check=True)

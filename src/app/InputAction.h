@@ -16,11 +16,17 @@ enum class InputAction : uint8_t
     MenuNext,
     MenuEnter,
     MenuHoldEnter,
-    MenuBack
+    MenuBack,
+    CancelProvisioning
 };
 
-inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool settingsActive = false)
+inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool settingsActive = false,
+                               bool provisioningActive = false)
 {
+    if (provisioningActive)
+        return button.id == ButtonId::Set && button.action == ButtonAction::ShortPress
+            ? InputAction::CancelProvisioning : InputAction::None;
+
     // Temporary persistence validation gesture. Remove during final development.
     if (button.id == ButtonId::Aux && button.action == ButtonAction::LongPress)
         return InputAction::TemporaryRestart;

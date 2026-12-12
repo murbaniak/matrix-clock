@@ -1711,7 +1711,13 @@ substitutes. Extended diagnostics can be run separately using the
 Use the standard builds, verified asset packaging and essential focused host
 tests for each increment. In normal Wokwi Basic, boot with the normal image
 and confirm Wi-Fi connects, REST responds through the usual forwarding and
-the Dashboard loads and refreshes. Stop after this brief smoke test.
+the Dashboard loads and refreshes.
+
+For Step 35.3, check that the matrix cycles normally, then navigate to
+Settings → System → Wi-Fi Setup. Open the confirmation, keep No selected,
+and press SET. Leave Settings and confirm the normal clock sequence,
+Dashboard and REST are still operational. Use the physical checklist
+for the confirmed activation and all provisioning interactions.
 
 Actual Wi-Fi provisioning, portal interaction and active resource measurements
 belong to the [Step 32 physical checklist](HARDWARE.md#wi-fi-provisioning).

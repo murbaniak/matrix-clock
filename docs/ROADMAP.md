@@ -90,10 +90,13 @@ Step numbers are unchanged.
 | 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
 | 33 | Next in execution order. Application services and comprehensive versioned REST API. |
 | 34 | Complete within the accepted Wokwi Basic scope. [Design and coverage review](WEB_INTERFACE.md). |
-| 35 | Next in the development sequence. Wi-Fi provisioning and recovery. |
+| 35 | Wi-Fi provisioning and recovery. Step 35.1 is complete within the verified scope. Step 35.2 is next. |
 | 36 | Final integration and release readiness |
 
 Future client work includes a mobile application and home automation integration.
+
+Step 35.2 will integrate SoftAP and the captive portal with the Step 35.1
+lifecycle and assess resource use during active provisioning.
 
 ### Step 33 delivery order
 
@@ -220,7 +223,8 @@ and runtime resource measurements. The full checklist remains open.
 - Calibrate ambient brightness on the physical matrix and verify LD2410C radar
   detection in the installed enclosure.
 - Verify native factory reset interruption and recovery, including credential
-  clearing and preservation of unrelated storage.
+  clearing and preservation of unrelated storage. Verify physical erasure
+  of the Wi-Fi SSID and password record.
 - Verify HTTP listener shutdown and single-instance restart after Wi-Fi loss
   and reconnection in a REST-capable build. Interrupt the actual Wi-Fi link
   during Weather HTTPS and verify service recovery.

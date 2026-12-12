@@ -4239,3 +4239,57 @@ Firmware, schema 17, partitions and packaging are unchanged.
 `git diff --check` passed. RES-01, UX-27 and the existing physical
 findings remain open in Step 32. Step 35 Wi-Fi provisioning and
 recovery is next.
+
+### Step 35.1 credential ownership and provisioning lifecycle
+
+Implemented on `main` from `30bcd9194ddb3b0a8f06410adbf523be8a82aed9`.
+Schema 18 removes the duplicated SSID and configured channel from
+canonical LittleFS and REST configuration. The existing NVS record
+remains authoritative. The Wi-Fi task verifies temporary credentials
+before the configuration owner commits them. Provisioning has a
+10-minute inactivity timeout. The Wokwi-only guest submission path
+uses the same verification and commit. Step 35.2 retains SoftAP
+and portal work.
+
+The deterministic host Wi-Fi fixture passed activation, normal reconnect,
+candidate failure and retry, successful verification and commit,
+cancellation before commit, and timeout with and without stored credentials.
+A focused host run of the serializer, storage and configuration manager
+verified exact schema 17 migration for both profiles and byte-for-byte
+preservation of the simulated NVS record despite a different legacy
+SSID. The schema 18 decoder rejected the legacy fields on canonical input.
+The existing factory-reset fixture and the new migration assertion
+compiled in Extended. No simulator or browser session was automated.
+
+| Build | Static RAM | Application flash | RAM / flash change vs Step 34 |
+| --- | ---: | ---: | ---: |
+| Production Basic | 73,092 B | 1,257,398 B | −16 B / +1,212 B |
+| Wokwi Basic | 72,284 B | 1,305,226 B | 0 B / +1,348 B |
+| Wokwi Extended, compile only | 60,328 B | 1,047,102 B | +160 B / +712 B |
+
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` and the isolated
+`pio run -e esp32dev_wokwi -j 6` with `-D DIAGNOSTICS_LEVEL=1`
+both exited successfully. The existing 4,096 B Wi-Fi task stack budget
+is unchanged. The task now runs to service provisioning even when normal
+station connectivity is disabled. Runtime resource use in that state
+remains unmeasured. Normal Wokwi remains Basic with REST enabled and the
+verified gzip bundle uses 21,776 B, leaving 10,992 B of budget headroom.
+[Manual checklist](DEVELOPMENT.md#step-351-manual-acceptance)
+
+#### Step 35.1 final acceptance
+
+Accepted within the verified scope. Group A passed 9/9, Group B passed
+6/6, and Group C passed 6/6. Existing deterministic host tests covered
+C01–C02. Manual Wokwi Basic verification covered C03–C06. REST confirmed
+schema 18 and the absence of Wi-Fi SSID and channel properties before
+restart, after restart and after factory reset. Dashboard and normal
+operation passed.
+
+Post-restart free heap was 99,380 B, with a 32,264 B minimum and a
+90,100 B largest free block. Mounted LittleFS used 57,344 of 131,072 B.
+Display, Weather and HTTP stack headroom measured 1,336 B, 3,416 B and
+2,984 B respectively. NTP was synchronized.
+
+Physical credential erasure verification remains in Step 32. Step 35.2
+retains active provisioning resource assessment. No tests, builds or
+simulator runs were repeated for finalization.

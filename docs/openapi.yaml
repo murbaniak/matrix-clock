@@ -38,7 +38,7 @@ paths:
           "$ref": "#/components/responses/Error503"
   "/config":
     get:
-      summary: "Read coherent non-secret schema 17 configuration"
+      summary: "Read coherent non-secret schema 18 configuration"
       operationId: "getConfig"
       responses:
         "200":
@@ -408,7 +408,7 @@ components:
       required: ["schemaVersion","device","services","sensors","display"]
       properties:
         schemaVersion:
-          const: 17
+          const: 18
         device:
           type: "object"
         services:
@@ -418,11 +418,11 @@ components:
         display:
           type: "object"
       additionalProperties: false
-      description: "The existing configuration serializer is authoritative for nested schema 17 properties. See CONFIGURATION.md. No credentials are serialized."
+      description: "The existing configuration serializer is authoritative for nested schema 18 properties. See CONFIGURATION.md. No credentials are serialized."
     ConfigurationPatch:
       type: "object"
       additionalProperties: false
-      description: "Schema 17 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
+      description: "Schema 18 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
       properties:
         device:
           type: "object"

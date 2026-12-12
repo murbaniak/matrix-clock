@@ -1,20 +1,23 @@
 #include "WiFiService.h"
 #include "RestDevelopmentServer.h"
+#include "../config/ConfigurationManager.h"
 
+#include <cstring>
 #include <esp_timer.h>
 
-WiFiService::WiFiService(
-    const WiFiConfig& config,
-    const WiFiCredentials& credentials
-)
-    : _config(config),
-      _credentials(credentials)
+namespace
 {
+    bool provisioningInProgress(WiFiService::Provisioning state)
+    {
+        using Phase = WiFiService::Provisioning;
+        return state != Phase::Inactive && state != Phase::Succeeded;
+    }
 }
 
 bool WiFiService::begin(
     const WiFiConfig& config,
-    const WiFiCredentials& credentials)
+    const WiFiCredentials& credentials,
+    bool simulateGuest)
 {
     if (_taskHandle != nullptr)
     {
@@ -25,17 +28,7 @@ bool WiFiService::begin(
         return false;
     }
 
-    if (!config.enabled)
-    {
-        Serial.println(
-            "[WIFI] Service disabled"
-        );
-
-        return true;
-    }
-
-    if (config.ssid[0] == '\0' ||
-        config.connectionTimeoutMs == 0 ||
+    if (config.connectionTimeoutMs == 0 ||
         config.reconnectDelayMs == 0 ||
         config.pollIntervalMs == 0)
     {
@@ -48,6 +41,13 @@ bool WiFiService::begin(
 
     _config = config;
     _credentials = credentials;
+#ifdef WOKWI_SIMULATION
+    _simulateGuest = simulateGuest;
+#else
+    (void)simulateGuest;
+#endif
+    if (_credentials.ssid[0] == '\0')
+        _provisioning = Provisioning::Requested;
 
     const BaseType_t result =
         xTaskCreatePinnedToCore(
@@ -97,23 +97,170 @@ void WiFiService::changeState(State state)
 
 void WiFiService::startConnection()
 {
-    Serial.printf(
-        "[WIFI] Connecting to '%s'...\r\n",
-        _config.ssid
-    );
-
-    WiFi.begin(
-        _config.ssid,
-        _credentials.password,
-        _config.channel
-    );
-
+    Serial.println("[WIFI] Connecting");
+    WiFi.begin(_credentials.ssid, _credentials.password);
     changeState(State::Connecting);
+}
+
+bool WiFiService::requestProvisioning()
+{
+    const std::lock_guard<std::mutex> lock(_provisioningMutex);
+    if (provisioningInProgress(provisioning()))
+        return false;
+    _provisioning = Provisioning::Requested;
+    return true;
+}
+
+bool WiFiService::submitCandidate(const WiFiCredentials& candidate)
+{
+    const auto ssidLength = strnlen(candidate.ssid, sizeof(candidate.ssid));
+    const auto passwordLength = strnlen(candidate.password, sizeof(candidate.password));
+    if (!ssidLength || ssidLength == sizeof(candidate.ssid) || passwordLength == sizeof(candidate.password))
+        return false;
+
+    const std::lock_guard<std::mutex> lock(_provisioningMutex);
+    const auto phase = provisioning();
+    if (_cancelRequested || _candidatePending || (phase != Provisioning::Active && phase != Provisioning::Failed))
+        return false;
+
+    std::strcpy(_candidate.ssid, candidate.ssid);
+    std::strcpy(_candidate.password, candidate.password);
+    _candidatePending = true;
+    _lastProvisioningActivityMs = monotonicMs();
+    return true;
+}
+
+bool WiFiService::cancelProvisioning()
+{
+    const std::lock_guard<std::mutex> lock(_provisioningMutex);
+    if (!provisioningInProgress(provisioning()))
+        return false;
+    _cancelRequested = true;
+    return true;
+}
+
+void WiFiService::discardCandidate()
+{
+    _candidate = {};
+    _candidatePending = false;
+}
+
+void WiFiService::commitVerifiedCandidate(ConfigurationManager& manager)
+{
+    if (provisioning() != Provisioning::Verified)
+        return;
+
+    const std::lock_guard<std::mutex> lock(_provisioningMutex);
+    if (provisioning() != Provisioning::Verified || _cancelRequested ||
+        monotonicMs() - _lastProvisioningActivityMs >= ProvisioningTimeoutMs)
+        return;
+
+    // The application owner serializes NVS changes with the factory-reset journal.
+    const auto result = manager.replaceWiFiCredentials(_candidate, manager.getRevision());
+    if (result == ConfigurationUpdateResult::Success)
+    {
+        _credentials = _candidate;
+        discardCandidate();
+        _provisioning = Provisioning::Succeeded;
+        Serial.println("[WIFI] Provisioning succeeded");
+    }
+    else
+    {
+        // Leave radio teardown to the Wi-Fi task.
+        discardCandidate();
+        _disconnectCandidate = true;
+        _provisioning = Provisioning::Failed;
+        Serial.println("[WIFI] Candidate credential save failed");
+    }
+}
+
+bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status)
+{
+    const std::lock_guard<std::mutex> lock(_provisioningMutex);
+    const auto phase = provisioning();
+    if (!provisioningInProgress(phase))
+        return false;
+
+    _localAddress.store(0, std::memory_order_relaxed);
+    if (_disconnectCandidate)
+    {
+        WiFi.disconnect(false, true);
+        _disconnectCandidate = false;
+        return true;
+    }
+    if (_cancelRequested || (phase != Provisioning::Requested &&
+        nowMs >= _lastProvisioningActivityMs && nowMs - _lastProvisioningActivityMs >= ProvisioningTimeoutMs))
+    {
+        WiFi.disconnect(false, true);
+        discardCandidate();
+        _cancelRequested = false;
+        _provisioning = Provisioning::Inactive;
+        changeState(State::Disconnected);
+        Serial.println("[WIFI] Provisioning ended");
+        return true;
+    }
+
+    switch (phase)
+    {
+        case Provisioning::Requested:
+            WiFi.disconnect(false, true);
+            _lastProvisioningActivityMs = nowMs;
+            _provisioning = Provisioning::Active;
+            Serial.println("[WIFI] Provisioning active");
+#ifdef WOKWI_SIMULATION
+            // Simulate submitting the open guest network to the same verification path.
+            if (_simulateGuest && _credentials.ssid[0] == '\0')
+            {
+                _simulateGuest = false;
+                std::strcpy(_candidate.ssid, "Wokwi-GUEST");
+                _candidatePending = true;
+            }
+#endif
+            break;
+
+        case Provisioning::Failed:
+        case Provisioning::Active:
+            if (_candidatePending && status != WL_CONNECTED)
+            {
+                WiFi.begin(_candidate.ssid, _candidate.password);
+                _candidatePending = false;
+                changeState(State::Connecting);
+                _provisioning = Provisioning::Verifying;
+            }
+            break;
+
+        case Provisioning::Verifying:
+            if (status == WL_CONNECTED && WiFi.localIP() != IPAddress() && WiFi.SSID() == _candidate.ssid)
+            {
+                changeState(State::Connected);
+                _provisioning = Provisioning::Verified;
+            }
+            else if (nowMs - _stateStartMs >= _config.connectionTimeoutMs)
+            {
+                WiFi.disconnect(false, true);
+                discardCandidate();
+                _provisioning = Provisioning::Failed;
+                Serial.println("[WIFI] Candidate verification timed out");
+            }
+            break;
+
+        default:
+            break;
+    }
+    return true;
 }
 
 void WiFiService::update(uint64_t nowMs)
 {
     const wl_status_t status = WiFi.status();
+    if (updateProvisioning(nowMs, status))
+        return;
+    if (!_config.enabled)
+    {
+        if (status == WL_CONNECTED)
+            WiFi.disconnect(false, true);
+        return;
+    }
     uint32_t address = 0;
     if (status == WL_CONNECTED)
     {
@@ -127,7 +274,8 @@ void WiFiService::update(uint64_t nowMs)
     {
         case State::Disconnected:
         {
-            startConnection();
+            if (_credentials.ssid[0] != '\0')
+                startConnection();
             break;
         }
 
@@ -219,7 +367,8 @@ void WiFiService::run()
 
     WiFi.persistent(false);
 
-    WiFi.mode(WIFI_STA);
+    if (_config.enabled)
+        WiFi.mode(WIFI_STA);
 
     // Reconnection is managed by this service.
 

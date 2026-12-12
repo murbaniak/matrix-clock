@@ -14,8 +14,8 @@ namespace
 {
     bool sameWiFi(const WiFiConfig& x, const WiFiConfig& y)
     {
-        return x.enabled == y.enabled && !std::strncmp(x.ssid, y.ssid, sizeof(x.ssid)) &&
-               x.channel == y.channel && x.connectionTimeoutMs == y.connectionTimeoutMs &&
+        return x.enabled == y.enabled &&
+               x.connectionTimeoutMs == y.connectionTimeoutMs &&
                x.reconnectDelayMs == y.reconnectDelayMs && x.pollIntervalMs == y.pollIntervalMs;
     }
 
@@ -300,6 +300,7 @@ bool ConfigurationManager::begin(
 void ConfigurationManager::loadCredentials()
 {
     _wifiCredentials = WiFiCredentials{};
+    _wifiCredentialsMissing = false;
 
     if (_credentialStorage == nullptr)
     {
@@ -316,23 +317,10 @@ void ConfigurationManager::loadCredentials()
     if (credentialResult ==
         CredentialStorageResult::Success)
     {
-        if (std::strcmp(
-                storedCredentials.ssid,
-                _config.services.wifi.ssid
-            ) != 0)
-        {
-            Serial.println(
-                "[CONFIG] Stored credentials do not "
-                "match configured Wi-Fi SSID"
-            );
-
-            return;
-        }
-
         _wifiCredentials = storedCredentials;
 
         Serial.println(
-            "[CONFIG] Matching Wi-Fi credentials loaded"
+            "[CONFIG] Wi-Fi credentials loaded"
         );
 
         return;
@@ -341,6 +329,7 @@ void ConfigurationManager::loadCredentials()
     if (credentialResult ==
         CredentialStorageResult::CredentialsNotFound)
     {
+        _wifiCredentialsMissing = true;
         Serial.println(
             "[CONFIG] No stored Wi-Fi credentials"
         );
@@ -425,7 +414,7 @@ bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
 }
 
 bool ConfigurationManager::getWiFiCredentials(
-    WiFiCredentials& credentials
+    WiFiCredentials& credentials, bool* missing
 ) const
 {
     if (!_initialized)
@@ -434,6 +423,8 @@ bool ConfigurationManager::getWiFiCredentials(
     }
 
     credentials = _wifiCredentials;
+    if (missing)
+        *missing = _wifiCredentialsMissing;
 
     return true;
 }
@@ -614,12 +605,6 @@ ConfigurationManager::replaceConfiguration(
         }
     }
 
-    const bool ssidChanged =
-        std::strcmp(
-            _config.services.wifi.ssid,
-            candidate.services.wifi.ssid
-        ) != 0;
-
     // Commit only after successful persistence.
 
     const auto& nextLocation = candidate.device.location;
@@ -647,11 +632,6 @@ ConfigurationManager::replaceConfiguration(
 
     ++_revision;
     portEXIT_CRITICAL(&_snapshotLock);
-
-    if (ssidChanged)
-    {
-        loadCredentials();
-    }
 
     return ConfigurationUpdateResult::Success;
 }
@@ -1266,8 +1246,7 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
 
     if (ssidLength == 0 ||
         ssidLength == sizeof(candidate.ssid) ||
-        passwordLength == sizeof(candidate.password) ||
-        std::strcmp(candidate.ssid, _config.services.wifi.ssid) != 0)
+        passwordLength == sizeof(candidate.password))
     {
         return ConfigurationUpdateResult::InvalidCredentials;
     }
@@ -1290,6 +1269,7 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
     }
 
     _wifiCredentials = normalized;
+    _wifiCredentialsMissing = false;
     portENTER_CRITICAL(&_snapshotLock);
     ++_revision;
     portEXIT_CRITICAL(&_snapshotLock);
@@ -1316,6 +1296,7 @@ ConfigurationUpdateResult ConfigurationManager::clearWiFiCredentials(
     }
 
     _wifiCredentials = WiFiCredentials{};
+    _wifiCredentialsMissing = true;
     portENTER_CRITICAL(&_snapshotLock);
     ++_revision;
     portEXIT_CRITICAL(&_snapshotLock);

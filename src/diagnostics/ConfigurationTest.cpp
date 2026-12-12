@@ -241,35 +241,10 @@ void testServiceConfigurationValidation(ApplicationConfig& config, ValidationRes
         )
     );
 
-    // Test 5: Wi-Fi enabled without SSID.
-
     reset();
-
     config.services.wifi.enabled = true;
-
-    expect(
-        "Missing Wi-Fi SSID",
-        !ConfigurationValidator::validate(config, result) &&
-        hasError(
-            "services.wifi.ssid",
-            ValidationErrorCode::RequiredValueMissing
-        )
-    );
-
-    // Test 6: Invalid Wi-Fi channel.
-
-    reset();
-
-    config.services.wifi.channel = 14;
-
-    expect(
-        "Invalid Wi-Fi channel",
-        !ConfigurationValidator::validate(config, result) &&
-        hasError(
-            "services.wifi.channel",
-            ValidationErrorCode::ValueOutOfRange
-        )
-    );
+    expect("Wi-Fi configuration does not require credentials",
+           ConfigurationValidator::validate(config, result));
 
     // Test 7: Invalid Wi-Fi polling interval.
 
@@ -391,7 +366,7 @@ void testServiceConfigurationValidation(ApplicationConfig& config, ValidationRes
     reset();
 
     config.device.name[0] = '\0';
-    config.services.wifi.channel = 255;
+    config.services.wifi.connectionTimeoutMs = 0;
     config.services.dateTime.syncIntervalMs = 0;
 
     expect(
@@ -1831,11 +1806,6 @@ void testConfigurationManager(
         "Wokwi defaults",
         wokwiManager.getSnapshot(snapshot, revision) &&
         snapshot.services.wifi.enabled &&
-        std::strcmp(
-            snapshot.services.wifi.ssid,
-            "Wokwi-GUEST"
-        ) == 0 &&
-        snapshot.services.wifi.channel == 6 &&
         snapshot.display.brightness.manualPercent == 100 &&
         snapshot.display.brightness.fallbackBrightnessPercent == 20 &&
         revision == 1
@@ -2250,7 +2220,6 @@ void testDefaults(ApplicationConfig& applicationConfig)
 
     applicationConfig.services.wifi.enabled = false;
 
-    applicationConfig.services.wifi.ssid[0] = '\0';
 
     applicationConfig.display.brightness.manualPercent = 10;
 

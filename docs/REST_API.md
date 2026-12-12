@@ -1,7 +1,7 @@
 # Step 33.1 lightweight REST API contract
 
 **Approved Step 33.1 design.** Baseline `f5874114e84dc7271d89469cf6bb438345059f44`.
-The API version is v1 and its persistent configuration remains schema 17.
+The API version is v1 and its persistent configuration is schema 18.
 Step 32 is temporarily deferred. The `step-31-complete` tag remains the
 pre-REST physical and runtime measurement baseline.
 
@@ -74,7 +74,7 @@ The Wi-Fi reconnect lifecycle is deferred to Step 32.
 | Existing owner or path | Reuse and minimum extension |
 | --- | --- |
 | Arduino loop and ConfigurationManager | Keep configuration, revision, persistence and restart/reset on this owner. Copy config plus revision together in one owner turn. The startup getter is owner-only. GET copies the accepted snapshot under a short publication lock. |
-| ConfigurationSerializer and ConfigurationValidator | Use canonical schema 17 parsing, serialization and complete candidate validation. Refactor the existing candidate/commit path only as needed for deferred whole-candidate changes. Whole-config replacement currently saves immediately. |
+| ConfigurationSerializer and ConfigurationValidator | Use canonical schema 18 parsing, serialization and complete candidate validation. Refactor the existing candidate/commit path only as needed for deferred whole-candidate changes. Whole-config replacement currently saves immediately. |
 | SettingsMailbox and physical settings | Preserve targeted original-value conflict checks, deferred saving and authoritative results. Add one bounded REST request/result slot with an operation ID and an ownership handoff. Keep the menu mailbox and its existing behavior. |
 | DisplayEngine and EventDispatcher | Keep navigation, display state and retained measurement reads on the display task. Use a bounded request/reply handoff for navigation and a small copied runtime snapshot for reads. Reuse the existing policy and settings handoffs for changed live values. |
 | EventQueue and service tasks | Keep current event ordering and sensor acquisition. Use retained measurements after the display freshness pass. HTTP handlers never read sensor hardware or subscribe across task boundaries. |
@@ -110,7 +110,7 @@ All API responses use `Cache-Control: no-store`. [OpenAPI 3.1 contract](openapi.
 | Method and path | Success and response |
 | --- | --- |
 | GET `/api/v1/system` | 200. Device name, firmware build identifier, hardware profile, uptime in ms, Wi-Fi connected flag and IPv4 address or null. |
-| GET `/api/v1/config` | 200. Complete non-secret schema 17 JSON, strong ETag and configuration status headers. |
+| GET `/api/v1/config` | 200. Complete non-secret schema 18 JSON, strong ETag and configuration status headers. |
 | PATCH `/api/v1/config` | 200. Full resulting non-secret configuration and headers, including for a no-op. |
 | POST `/api/v1/system/password` | 204 after the new administrator verifier is persisted and selected. |
 | GET `/api/v1/display` | 200. Active normal view ID or null, mode, brightness mode, effective output brightness (0?255), presence restriction and brightness overlay flag. |
@@ -177,12 +177,12 @@ are read-only. Validate the resulting full candidate, including ranges and
 cross-field constraints, before changing anything. Reject the entire patch
 on failure. Apply a changed candidate as one authoritative revision and send
 the accepted settings to existing task owners at their scheduling boundaries.
-A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather, location and supported sensor edits apply live. The restart-required header continues to represent startup-only Wi-Fi settings. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 17 reference](CONFIGURATION.md)
+A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather, location and supported sensor edits apply live. The restart-required header continues to represent startup-only Wi-Fi settings. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 18 reference](CONFIGURATION.md)
 
 ### Configuration PATCH properties
 
-Each row names the writable schema 17 leaves. Names in braces are alternatives.
-All other paths are read-only. See [schema 17 constraints](CONFIGURATION.md)
+Each row names the writable schema 18 leaves. Names in braces are alternatives.
+All other paths are read-only. See [schema 18 constraints](CONFIGURATION.md)
 for the full accepted values and relationships.
 
 | JSON path | Access and apply timing | Constraints and update semantics |
@@ -227,7 +227,7 @@ Content-Type: application/merge-patch+json
 {"display":{"temperatureUnit":"fahrenheit"}}
 ```
 
-Success returns the full updated schema 17 JSON with a new ETag and pending
+Success returns the full updated schema 18 JSON with a new ETag and pending
 persistence. If the unit was already Fahrenheit, the ETag is unchanged.
 
 ## Error and authentication policy
@@ -344,10 +344,10 @@ PATCH accepts an object of up to 4,096 bytes with Content-Type
 Missing If-Match is 428, malformed preconditions are 400 and a nonmatching
 revision is 412. The Arduino owner checks the revision, recursively merges
 writable objects and replaces arrays wholesale, and decodes the resulting
-canonical document through the schema 17 codec. See the
+canonical document through the schema 18 codec. See the
 [writable-property mapping](#configuration-patch-properties). A replacement NTP array accepts one to three
 entries. Missing optional server slots are represented as empty strings
-in the canonical three-slot schema 17 response. Null deletion, unsupported or protected fields,
+in the canonical three-slot schema 18 response. Null deletion, unsupported or protected fields,
 and schema or application validation failures produce 422. No-op patches
 preserve revision and save timing. Effective edits increment once and
 reuse runtime handoff and five-second trailing deferred persistence.
@@ -359,7 +359,7 @@ printable ASCII string (space through tilde), under a 256-byte request
 limit with Content-Type `application/json`. Spaces and punctuation are
 preserved. The owner persists a freshly salted SHA-256 verifier
 using the existing staged NVS selector. Success is 204 with an empty body
-and does not mutate schema 17, its revision or LittleFS. Password
+and does not mutate schema 18, its revision or LittleFS. Password
 persistence failure returns 500. Factory reset restores the publicly known
 default.
 

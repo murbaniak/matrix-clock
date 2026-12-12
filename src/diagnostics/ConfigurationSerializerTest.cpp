@@ -419,12 +419,6 @@ namespace
 
         config.services.wifi.enabled = true;
 
-        strcpy(
-            config.services.wifi.ssid,
-            "Test-Network"
-        );
-
-        config.services.wifi.channel = 11;
         config.services.wifi.connectionTimeoutMs = 20000;
         config.services.wifi.reconnectDelayMs = 8000;
         config.services.wifi.pollIntervalMs = 500;
@@ -576,12 +570,6 @@ namespace
 
         config.services.wifi.enabled = true;
 
-        fillMaximumString(
-            config.services.wifi.ssid,
-            'S'
-        );
-
-        config.services.wifi.channel = 13;
 
         config.services.wifi.connectionTimeoutMs =
             std::numeric_limits<uint32_t>::max();
@@ -1164,7 +1152,7 @@ namespace
               ConfigurationSerializer::deserialize(
                   reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
                   fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema16Version) &&
-              migrated && schema16Version == 16 && fixture.restored.schemaVersion == 17 &&
+              migrated && schema16Version == 16 && fixture.restored.schemaVersion == ConfigurationLimits::SchemaVersion &&
               std::strcmp(fixture.restored.device.location.searchTerm, "00123") == 0 &&
               std::strcmp(fixture.restored.device.location.name, "Adliswil") == 0 &&
               fixture.restored.device.location.resolved && fixture.restored.device.location.latitude == 47.30997 &&
@@ -1177,7 +1165,7 @@ namespace
               canonical["device"]["location"]["postalCode"].isUnbound() &&
               canonical["display"]["views"]["time"]["use24HourFormat"].isUnbound() &&
               canonical["display"]["views"]["date"]["format"].isUnbound(),
-              "Schema 17 serialization removes relocated legacy keys");
+              "Canonical serialization removes relocated legacy keys");
 
         const auto useLegacyUnits = [](JsonDocument& document)
         {
@@ -1588,10 +1576,10 @@ namespace
             {
                 doc["services"]["wifi"]
                     .as<JsonObject>()
-                    .remove("ssid");
+                    .remove("pollIntervalMs");
             },
             Code::MissingProperty,
-            "services.wifi.ssid"
+            "services.wifi.pollIntervalMs"
         );
 
         testModifiedJson(
@@ -1854,20 +1842,16 @@ namespace
         testModifiedJson(
             fixture,
             statistics,
-            "Oversized Wi-Fi SSID",
-            [](JsonDocument& doc)
-            {
-                char value[
-                    ConfigurationLimits::MaxSsidLength + 2
-                ];
-
-                fillMaximumString(value, 'X');
-
-                doc["services"]["wifi"]["ssid"] =
-                    String(value);
-            },
-            Code::InvalidString,
+            "Canonical Wi-Fi configuration rejects SSID",
+            [](JsonDocument& doc) { doc["services"]["wifi"]["ssid"] = "Legacy"; },
+            Code::UnknownProperty,
             "services.wifi.ssid"
+        );
+
+        testModifiedJson(
+            fixture, statistics, "Canonical Wi-Fi configuration rejects channel",
+            [](JsonDocument& doc) { doc["services"]["wifi"]["channel"] = 6; },
+            Code::UnknownProperty, "services.wifi.channel"
         );
 
         testModifiedJson(
@@ -2420,11 +2404,9 @@ namespace
         check(
             statistics,
             config.services.wifi.enabled &&
-            config.services.wifi.channel == 11 &&
-            strcmp(
-                config.services.wifi.ssid,
-                "Test-Network"
-            ) == 0,
+            config.services.wifi.connectionTimeoutMs == 20000 &&
+            config.services.wifi.reconnectDelayMs == 8000 &&
+            config.services.wifi.pollIntervalMs == 500,
             "Wi-Fi settings restored"
         );
 

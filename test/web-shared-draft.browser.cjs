@@ -117,7 +117,7 @@ async function check(browser) {
     assert.equal(patches[1].patch.display.use24HourFormat, false);
     assert.equal(patches[1].patch.display.dateFormat, 'monthDay');
     assert.equal(patches[1].patch.device.location.searchTerm, 'Z\u00fcrich Stadt');
-    assert.equal(config.schemaVersion, 17);
+    assert.equal(config.schemaVersion, 18);
     assert.deepEqual(config.device, { ...unrelated, location: { ...unrelated.location, searchTerm: 'Z\u00fcrich Stadt' } });
 
     await section('Services');

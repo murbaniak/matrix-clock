@@ -1,7 +1,5 @@
 #include "ConfigurationDefaults.h"
 
-#include <cstring>
-
 void ConfigurationDefaults::apply(
     ApplicationConfig& config,
     ConfigurationProfile profile
@@ -23,10 +21,6 @@ void ConfigurationDefaults::applyWokwiOverrides(
     auto& wifi = config.services.wifi;
 
     wifi.enabled = true;
-
-    std::strcpy(wifi.ssid, "Wokwi-GUEST");
-
-    wifi.channel = 6;
 
     auto& brightness = config.display.brightness;
 

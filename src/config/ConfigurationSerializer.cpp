@@ -112,8 +112,6 @@ namespace
         const WiFiConfig& config)
     {
         object["enabled"] = config.enabled;
-        object["ssid"] = config.ssid;
-        object["channel"] = config.channel;
 
         object["connectionTimeoutMs"] =
             config.connectionTimeoutMs;
@@ -1126,6 +1124,7 @@ namespace
     // Wi-Fi configuration deserialization
     // --------------------------------------------------
 
+    template<bool Legacy>
     bool deserializeWiFi(
         JsonVariantConst value,
         const char* path,
@@ -1139,47 +1138,15 @@ namespace
             return false;
         }
 
-        static constexpr const char* properties[] =
-        {
-            "enabled",
-            "ssid",
-            "channel",
-            "connectionTimeoutMs",
-            "reconnectDelayMs",
-            "pollIntervalMs"
-        };
-
-        if (!validateProperties(
-                object, path, properties, result))
-        {
+        constexpr const char* properties[] =
+            {"enabled", "connectionTimeoutMs", "reconnectDelayMs", "pollIntervalMs"};
+        constexpr const char* legacyProperties[] =
+            {"enabled", "ssid", "channel", "connectionTimeoutMs", "reconnectDelayMs", "pollIntervalMs"};
+        if (!(Legacy ? validateProperties(object, path, legacyProperties, result)
+                     : validateProperties(object, path, properties, result)))
             return false;
-        }
 
-        bool valid = true;
-
-        valid &= readProperty(
-            object, path,
-            "enabled",
-            config.enabled,
-            result,
-            readBoolean
-        );
-
-        valid &= readProperty(
-            object, path,
-            "ssid",
-            config.ssid,
-            result,
-            readString<sizeof(config.ssid)>
-        );
-
-        valid &= readProperty(
-            object, path,
-            "channel",
-            config.channel,
-            result,
-            readUnsigned<uint8_t>
-        );
+        bool valid = readProperty(object, path, "enabled", config.enabled, result, readBoolean);
 
         valid &= readProperty(
             object, path,
@@ -1488,7 +1455,7 @@ namespace
             "wifi",
             config.wifi,
             result,
-            deserializeWiFi
+            version < 18 ? deserializeWiFi<true> : deserializeWiFi<false>
         );
 
         valid &= readProperty(

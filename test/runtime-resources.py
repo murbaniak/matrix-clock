@@ -146,7 +146,7 @@ class Workload:
                 return data
             tag = metadata.get("etag")
             match = TAG.fullmatch(tag or "")
-            require(match and data.get("schemaVersion") == 17, "Expected a schema 17 configuration and strong ETag")
+            require(match and data.get("schemaVersion") == 18, "Expected a schema 18 configuration and strong ETag")
             boot, revision = match[1], int(match[2])
             record.update(boot=boot, revision=revision, persistence=metadata.get("x-config-persistence"))
             if self.boot is None:

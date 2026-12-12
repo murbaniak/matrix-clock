@@ -282,23 +282,6 @@ void ConfigurationValidator::validateWiFi(
     ValidationResult& result
 )
 {
-    validateString(
-        config.ssid,
-        sizeof(config.ssid),
-        config.enabled,
-        "services.wifi.ssid",
-        result
-    );
-
-    if (config.channel > 13)
-    {
-        result.addError(
-            ValidationErrorCode::ValueOutOfRange,
-            "services.wifi.channel",
-            "Wi-Fi channel must be between 0 and 13"
-        );
-    }
-
     validatePositive(
         config.connectionTimeoutMs,
         "services.wifi.connectionTimeoutMs",

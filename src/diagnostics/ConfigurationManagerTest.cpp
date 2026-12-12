@@ -516,6 +516,34 @@ namespace
         }
         if (namespaceOpened)
             preferences.end();
+
+        JsonDocument schema17;
+        if (!manager || !ConfigurationSerializer::buildDocument(fixture.snapshot, schema17) ||
+            credentials.saveWiFiCredentials(expectedCredentials) != CredentialResult::Success)
+        {
+            check(statistics, false, "Build schema 17 Wi-Fi migration fixture");
+            return;
+        }
+        schema17["schemaVersion"] = 17;
+        schema17["services"]["wifi"]["ssid"] = "Different-Legacy-Network";
+        schema17["services"]["wifi"]["channel"] = 11;
+        schema17["services"]["wifi"]["pollIntervalMs"] = 375;
+        {
+            File primary = LittleFS.open(ConfigurationStorage::TestPrimaryPath, FILE_WRITE);
+            if (!primary || serializeJson(schema17, primary) != measureJson(schema17))
+            {
+                check(statistics, false, "Write schema 17 Wi-Fi migration fixture");
+                return;
+            }
+        }
+        check(statistics, manager->begin(ConfigurationProfile::Wokwi, registry, fixture.validation) &&
+                          manager->getSnapshot(fixture.snapshot, revision) &&
+                          fixture.snapshot.schemaVersion == ConfigurationLimits::SchemaVersion &&
+                          fixture.snapshot.services.wifi.pollIntervalMs == 375 &&
+                          manager->getWiFiCredentials(restored) && credentialsMatch(restored, expectedCredentials) &&
+                          credentials.loadWiFiCredentials(restored) == CredentialResult::Success &&
+                          credentialsMatch(restored, expectedCredentials),
+              "Schema 17 migration ignores the legacy SSID and preserves NVS credentials and Wi-Fi timing");
     }
 
     void runIntegrationTests(
@@ -657,11 +685,7 @@ namespace
         check(
             statistics,
             fixture.snapshot.services.wifi.enabled &&
-            fixture.snapshot.sensors.presence.inactivityTimeoutMs == 30000 &&
-            std::strcmp(
-                fixture.snapshot.services.wifi.ssid,
-                "Wokwi-GUEST"
-            ) == 0,
+            fixture.snapshot.sensors.presence.inactivityTimeoutMs == 30000,
             "Persisted configuration overrides profile defaults"
         );
 
@@ -676,10 +700,7 @@ namespace
             "Integration Test Clock"
         );
 
-        strcpy(
-            fixture.config.services.wifi.ssid,
-            "IntegrationNetworkA"
-        );
+        fixture.config.services.wifi.pollIntervalMs = 350;
 
         const uint32_t previousRevision =
             manager->getRevision();
@@ -816,13 +837,13 @@ namespace
 
 #if DIAGNOSTICS_LEVEL >= 2
         // ------------------------------------------------
-        // 6. Reject credentials for a different SSID
+        // 6. Reject malformed credentials
         // ------------------------------------------------
 
-        const WiFiCredentials mismatched =
+        const WiFiCredentials malformed =
             makeCredentials(
-                "IntegrationNetworkB",
-                "DifferentPassword"
+                "",
+                "InvalidFixturePassword"
             );
 
         const uint32_t beforeRejection =
@@ -831,10 +852,10 @@ namespace
         check(
             statistics,
             manager->replaceWiFiCredentials(
-                mismatched,
+                malformed,
                 beforeRejection
             ) == UpdateResult::InvalidCredentials,
-            "Mismatched credentials rejected"
+            "Malformed credentials rejected"
         );
 
         check(
@@ -917,10 +938,6 @@ namespace
             std::strcmp(
                 fixture.snapshot.device.name,
                 "Integration Test Clock"
-            ) == 0 &&
-            std::strcmp(
-                fixture.snapshot.services.wifi.ssid,
-                "IntegrationNetworkA"
             ) == 0,
             "Modified configuration restored"
         );
@@ -934,17 +951,14 @@ namespace
         );
 
         // ------------------------------------------------
-        // 8. Change configured SSID
+        // 8. Change non-sensitive Wi-Fi settings
         // ------------------------------------------------
 
         fixture.config = fixture.snapshot;
 
-        strcpy(
-            fixture.config.services.wifi.ssid,
-            "IntegrationNetworkB"
-        );
+        fixture.config.services.wifi.pollIntervalMs = 450;
 
-        const auto ssidChangeResult =
+        const auto wifiChangeResult =
             manager->replaceConfiguration(
                 fixture.config,
                 manager->getRevision(),
@@ -954,26 +968,26 @@ namespace
 
         check(
             statistics,
-            ssidChangeResult == UpdateResult::Success,
-            "Configured SSID changed"
+            wifiChangeResult == UpdateResult::Success,
+            "Wi-Fi service settings changed"
         );
 
-        if (ssidChangeResult != UpdateResult::Success)
+        if (wifiChangeResult != UpdateResult::Success)
         {
             return;
         }
 
         check(
             statistics,
-            !manager->hasWiFiCredentials(),
-            "Previous credentials unavailable after SSID change"
+            manager->hasWiFiCredentials(),
+            "Service settings preserve active credentials"
         );
 
         check(
             statistics,
             manager->getWiFiCredentials(restored) &&
-            restored.password[0] == '\0',
-            "Previous password removed from active snapshot"
+            credentialsMatch(restored, credentials),
+            "Active credentials unchanged"
         );
 
         check(
@@ -982,11 +996,11 @@ namespace
                 restored
             ) == CredentialResult::Success &&
             credentialsMatch(restored, credentials),
-            "SSID change preserves unrelated NVS record"
+            "Service settings preserve the NVS record"
         );
 
         // ------------------------------------------------
-        // 9. Verify mismatch after reopening
+        // 9. Verify credentials after reopening
         // ------------------------------------------------
 
         manager.reset(
@@ -1007,7 +1021,7 @@ namespace
             return;
         }
 
-        const bool mismatchReopened =
+        const bool credentialsReopened =
             manager->begin(
                 ConfigurationProfile::Production,
                 registry,
@@ -1016,19 +1030,19 @@ namespace
 
         check(
             statistics,
-            mismatchReopened,
-            "Manager reopened with mismatched credentials"
+            credentialsReopened,
+            "Manager reopened after Wi-Fi service setting change"
         );
 
-        if (!mismatchReopened)
+        if (!credentialsReopened)
         {
             return;
         }
 
         check(
             statistics,
-            !manager->hasWiFiCredentials(),
-            "Mismatched credentials rejected during startup"
+            manager->getWiFiCredentials(restored) && credentialsMatch(restored, credentials),
+            "NVS credentials remain authoritative after restarting"
         );
 
         // ------------------------------------------------

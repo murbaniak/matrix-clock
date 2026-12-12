@@ -1681,6 +1681,31 @@ The deterministic host fault covers configuration promotion and recovery
 logic. Step 32 retains native LittleFS and electrical power interruption
 verification on disposable physical storage.
 
+### Step 35.1 manual acceptance
+
+1. Start a fresh Wokwi Basic simulation with the normal packaged filesystem.
+   Check for provisioning and success in serial, followed by REST availability.
+   Check that `GET /api/v1/config` has schema 18, retains the four Wi-Fi
+   service settings and omits SSID, password and channel. The System page
+   should still show connection status and IPv4.
+2. Restart and verify the simulator connects through the stored credential.
+   Interrupt and restore connectivity, where available, and check that the
+   normal reconnect path runs without requesting provisioning.
+3. In a disposable project, boot a valid schema 17 image with non-default
+   Wi-Fi timings and a legacy SSID different from the existing NVS record.
+   Confirm saved schema 18, identical unrelated configuration, and a
+   connection using the NVS record. The isolated migration regression also
+   covers a mismatching legacy SSID.
+4. On disposable simulated storage only, confirm factory reset and verify
+   that the next boot requests provisioning and then re-verifies the
+   simulation guest network. For failure, cancellation and inactivity
+   paths, use the host fixture until there is a portal entry point.
+
+Run `python test/run-wifi-host.py` from a Visual Studio Developer PowerShell
+to exercise the provisioning task against deterministic radio and time
+substitutes. Extended diagnostics can be run separately using the
+[manual Extended and Basic restoration commands](#manual-extended-diagnostics).
+
 | Phase | Workload |
 | --- | --- |
 | A | Wait for saved configuration, NTP synchronization and valid Weather. Take initial and settled snapshots. |

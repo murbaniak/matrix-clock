@@ -278,8 +278,9 @@ bool initializeEventInfrastructure()
 bool initializeServices(const ServicesConfig& config)
 {
     WiFiCredentials credentials{};
+    bool missing = false;
 
-    if (!configurationManager.getWiFiCredentials(credentials))
+    if (!configurationManager.getWiFiCredentials(credentials, &missing))
     {
         Serial.println(
             "[APP] Wi-Fi credential retrieval failed"
@@ -288,33 +289,7 @@ bool initializeServices(const ServicesConfig& config)
         return false;
     }
 
-    WiFiConfig wifiConfig = config.wifi;
-
-    bool connectionAllowed =
-        configurationManager.hasWiFiCredentials();
-
-#ifdef WOKWI_SIMULATION
-
-    // Wokwi provides an open network without credentials.
-
-    if (std::strcmp(wifiConfig.ssid, "Wokwi-GUEST") == 0)
-    {
-        connectionAllowed = true;
-    }
-
-#endif
-
-    if (wifiConfig.enabled && !connectionAllowed)
-    {
-        Serial.println(
-            "[APP] Wi-Fi disabled at runtime: "
-            "matching credentials unavailable"
-        );
-
-        wifiConfig.enabled = false;
-    }
-
-    if (!wifiService.begin(wifiConfig, credentials))
+    if (!wifiService.begin(config.wifi, credentials, missing))
     {
         Serial.println(
             "[APP] WiFiService initialization failed"
@@ -938,6 +913,9 @@ void loop()
         if (systemResult)
             settingsMailbox.releaseSystemOperation();
     }
+
+    if (!configurationManager.resetLocked())
+        wifiService.commitVerifiedCandidate(configurationManager);
 
     const auto nowMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
     const auto pending = brightnessChanges.ready(nowMs);

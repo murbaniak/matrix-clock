@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 17 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 18 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -25,7 +25,19 @@ pages as PlatformIO. This checks configuration capacity including filesystem ove
 
 ## Credentials
 
-[CredentialStorage](../src/config/CredentialStorage.cpp) uses ESP32 Preferences/NVS for Wi-Fi credentials. The configured SSID is separate from the stored credential record. The manager uses stored credentials only when the SSID matches. The Wokwi guest-network path is simulation-specific. Keep passwords and private settings out of JSON images, Git and diagnostic output. Tests must use isolated files and credential storage.
+[CredentialStorage](../src/config/CredentialStorage.cpp) stores both the Wi-Fi
+SSID and password in the existing NVS record. Schema 18 removes
+`services.wifi.ssid` and `services.wifi.channel` and uses automatic channel
+selection. Schema 17 and earlier inputs may contain these fields. Migration
+discards both values, preserves the other settings, and leaves NVS intact.
+New canonical copies and configuration exports omit the legacy fields.
+Normal save rotation replaces any retained legacy recovery copy.
+
+`services.wifi` retains `enabled`, `connectionTimeoutMs`,
+`reconnectDelayMs` and `pollIntervalMs`. The enabled flag controls normal
+station connectivity. Provisioning can temporarily test a candidate
+even when normal connectivity is disabled. Keep credentials out of JSON
+images, Git and diagnostics. Tests use isolated files and credential storage.
 
 ## Regression fixtures
 
@@ -413,11 +425,11 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 16 migrate to schema 17 through the existing validated
+Versions 1 through 17 migrate to schema 18 through the existing validated
 save path. Schema 17 copies `device.location.postalCode` exactly to
 `device.location.searchTerm`, including leading zeroes, while preserving
 resolved name and coordinates. It reads legacy nested regional fields into
-`display.use24HourFormat` and `display.dateFormat`. The saved schema 17
+`display.use24HourFormat` and `display.dateFormat`. The saved canonical
 document contains the relocated paths. Schema 16 consolidates per-view units into `display.temperatureUnit`.
 The indoor preference takes precedence if the old units differ. Migration
 from schema 14 to 15 adds default `sensors.temperature` settings and retains
@@ -497,7 +509,7 @@ The existing clock preference
 remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 17 or its JSON projection. Factory reset erases and verifies absence
+schema 18 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -506,12 +518,12 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 17 codec. The owner
+of required fields before decoding with the schema 18 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
 NTP replacement through PATCH accepts one to three entries and replaces
-the entire array. Empty trailing slots keep the persisted schema 17
+the entire array. Empty trailing slots keep the persisted schema 18
 three-slot representation and do not retain servers from the old array.
 The primary server remains required.
 
@@ -528,7 +540,7 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The existing schema 17 paths and validation constraints apply.
+The existing schema 18 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
 DateTime, Weather, country and location search, ambient light enablement,

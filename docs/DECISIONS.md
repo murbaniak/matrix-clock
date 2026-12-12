@@ -417,3 +417,24 @@ and decompressed source bytes before replacing the normal image. The verified
 image fingerprint includes the packaging recipe, tool and geometry.
 The HTTP task retains the authenticated allowlist and 1,024 B streamer.
 The browser handles decompression.
+
+## Step 35 Wi-Fi provisioning and recovery
+
+The existing NVS Wi-Fi record is the sole SSID and password authority.
+Schema 18 removes SSID and channel from configuration. The station
+selects its channel automatically. Migration never imports an SSID
+from LittleFS into NVS.
+
+The existing Wi-Fi task owns normal reconnects and provisioning.
+Missing credentials request provisioning. A network outage with stored
+credentials keeps retrying normally. The portal will request activation,
+submit one temporary candidate, observe status, or cancel. Verification
+requires the candidate SSID and a station IPv4 address. The application
+owner commits verified credentials through CredentialStorage, serialized
+with factory reset. The prior record survives cancellation and failed
+verification. Provisioning expires after ten minutes without activity.
+Auto-submission of the open Wokwi guest credential is limited to the
+simulator and uses the same verification and NVS commit path.
+
+Step 35.2 owns SoftAP, captive DNS and portal integration. Step 35.1
+introduces no new user-facing provisioning entry point.

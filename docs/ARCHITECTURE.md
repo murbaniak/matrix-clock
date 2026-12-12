@@ -11,7 +11,7 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 | Owner | Core | Responsibility |
 | --- | --- | --- |
 | [DisplayEngine](../src/display/DisplayEngine.cpp) | 1 | Drain application events, dispatch to listeners, update display state and render |
-| [WiFiService](../src/services/WiFiService.cpp) | 0 | Manage connectivity and publish Wi-Fi state |
+| [WiFiService](../src/services/WiFiService.cpp) | 0 | Manage connectivity, provisioning and the published IPv4 snapshot |
 | [DateTimeService](../src/services/DateTimeService.cpp) | 0 | Synchronize UTC with NTP and publish clock state |
 | [WeatherService](../src/services/WeatherService.cpp) | 0 | Own the weather snapshot, run geocoding and HTTPS, schedule retry and expiry |
 | [ButtonService](../src/services/ButtonService.cpp) | 0 | Poll and debounce buttons, classify gestures and publish input events |
@@ -90,6 +90,16 @@ Display edits brightness mode and the manual view timeout. Views uses enumeratio
 editors for one availability mode per normal view. Time switches between stationary
 numeric 24-hour and 12-hour presentation using the same layout and separator animation.
 System displays the local IPv4 snapshot maintained by the Wi-Fi task.
+
+The Wi-Fi task owns the station link and provisioning lifecycle. It retains
+the active NVS credentials during verification and holds one temporary
+candidate. Only a connection to that SSID with an IPv4 address qualifies
+for commit. The configuration owner performs the existing NVS write
+and serializes it with factory reset. The candidate address stays
+unpublished during verification. Cancellation, failure and a 10-minute
+inactivity timeout discard the candidate. Stored credentials remain
+available for normal reconnection. With no stored credentials, timeout
+leaves the service idle until an explicit request.
 
 The sequence stores order and duration and can repeat a view. AUTO participates in
 automatic cycling through positive-duration slots and in SELECT navigation. MANUAL

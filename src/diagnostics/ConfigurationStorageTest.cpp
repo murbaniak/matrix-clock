@@ -1936,9 +1936,6 @@ namespace
 
         wifi.enabled = true;
 
-        fillStorageTestString(wifi.ssid, 'S');
-
-        wifi.channel = 13;
         wifi.connectionTimeoutMs = UINT32_MAX;
         wifi.reconnectDelayMs = UINT32_MAX;
 

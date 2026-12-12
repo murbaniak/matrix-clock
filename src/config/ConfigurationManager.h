@@ -75,7 +75,7 @@ public:
     }
 
     bool getWiFiCredentials(
-        WiFiCredentials& credentials
+        WiFiCredentials& credentials, bool* missing = nullptr
     ) const;
 
     ConfigurationUpdateResult replaceConfiguration(
@@ -152,6 +152,7 @@ private:
     uint8_t _pendingSequenceAppends = 0;
     DeferredSave _settingsSave;
     WiFiCredentials _wifiCredentials{};
+    bool _wifiCredentialsMissing = false;
 
     uint32_t _revision = 0;
     uint64_t _locationGeneration = 1;

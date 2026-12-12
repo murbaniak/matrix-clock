@@ -106,14 +106,13 @@ function decode(route, response) {
       const persistence = headers.get('X-Config-Persistence');
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
-      const ssid = body.services?.wifi?.ssid;
-      if (body.schemaVersion === 17 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
+      if (body.schemaVersion === 18 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
-          typeof ssid === 'string' && Array.isArray(body.display.brightness?.curve) &&
+          Array.isArray(body.display.brightness?.curve) &&
           Array.isArray(body.display.sequence) && body.display.views && body.display.overlays &&
           body.sensors && body.device?.location && Array.isArray(body.services.dateTime?.ntpServers) &&
           body.services.weather)
-        return { body, tag: tag[0], boot: tag[1], unit, ssid, persistence, restart: restart === 'true' };
+        return { body, tag: tag[0], boot: tag[1], unit, persistence, restart: restart === 'true' };
       break;
     }
     case 'display':
@@ -208,7 +207,6 @@ function render() {
     'ntp-time': ntp?.lastSuccessfulSyncUtc == null ? '—' : localTime(ntp.lastSuccessfulSyncUtc * 1000),
     'ntp-age': elapsed(ntp?.syncAgeMs),
     wifi: system ? (system.wifi.connected ? 'Connected' : 'Disconnected') : '—',
-    ssid: config?.ssid || '—',
     ip: system?.wifi.ipv4 || '—',
     persistence: config ? label(config.persistence) : '—',
     restart: config ? (config.restart ? 'Yes' : 'No') : '—',

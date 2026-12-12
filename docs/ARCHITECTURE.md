@@ -119,6 +119,14 @@ press cannot cancel setup. The view reads access details through the
 private snapshot and clears its text buffers after rendering. Setup
 does not change brightness or power-limit policy.
 
+Authenticated station reconfiguration shares the Wi-Fi task, scan buffer
+and candidate verification. It uses the existing system-operation gate.
+The HTTP handler stages one candidate and releases it to the Wi-Fi task
+only after the acknowledgement send succeeds. The owner commits credentials
+after verification. The station result remains available after reconnect.
+Station mode keeps SoftAP and captive DNS off. The REST listener manages
+mDNS registration for its current station address.
+
 The sequence stores order and duration and can repeat a view. AUTO participates in
 automatic cycling through positive-duration slots and in SELECT navigation. MANUAL
 participates in SELECT navigation. OFF is skipped in both and cannot be activated

@@ -157,15 +157,8 @@ void ProvisioningPortal::stop()
     {
         const std::lock_guard<std::mutex> lock(_lock);
         _access = {};
-        _count = 0;
-        _networks = {};
-        if (_scan == Scan::Running)
-        {
-            esp_wifi_scan_stop();
-            WiFi.scanDelete();
-        }
-        _scan = Scan::Idle;
     }
+    clearScan();
     if (_http)
     {
         if (httpd_stop(_http) == ESP_OK)
@@ -180,6 +173,42 @@ void ProvisioningPortal::stop()
     }
     WiFi.softAPdisconnect(false);
     WiFi.mode(WIFI_STA);
+}
+
+void ProvisioningPortal::clearScan()
+{
+    const std::lock_guard<std::mutex> lock(_lock);
+    if (_scan == Scan::Running)
+    {
+        esp_wifi_scan_stop();
+        WiFi.scanDelete();
+    }
+    _scan = Scan::Idle;
+    _count = 0;
+    _networks = {};
+}
+
+void ProvisioningPortal::requestScan()
+{
+    const std::lock_guard<std::mutex> lock(_lock);
+    if (_scan != Scan::Running)
+        _scan = Scan::Requested;
+}
+
+void ProvisioningPortal::appendScan(JsonObject status) const
+{
+    const std::lock_guard<std::mutex> lock(_lock);
+    status["scan"] = _scan == Scan::Running || _scan == Scan::Requested ? "running" :
+                     _scan == Scan::Failed ? "failed" : "idle";
+    auto networks = status["networks"].to<JsonArray>();
+    for (size_t i = 0; i < _count; ++i)
+    {
+        const auto& entry = _networks[i];
+        auto network = networks.add<JsonObject>();
+        network["ssid"] = String(entry.ssid);
+        network["rssi"] = entry.rssi;
+        network["secured"] = entry.secured;
+    }
 }
 
 bool ProvisioningPortal::copyAccess(ProvisioningAccess& access) const
@@ -330,20 +359,7 @@ int ProvisioningPortal::dispatch(httpd_req* request)
             httpd_resp_set_type(request, "application/json");
             return httpd_resp_send(request, payload.c_str(), payload.length());
         }
-        {
-            const std::lock_guard<std::mutex> lock(_lock);
-            status["scan"] = _scan == Scan::Running || _scan == Scan::Requested ? "running" :
-                             _scan == Scan::Failed ? "failed" : "idle";
-            auto networks = status["networks"].to<JsonArray>();
-            for (size_t i = 0; i < _count; ++i)
-            {
-                const auto& entry = _networks[i];
-                auto network = networks.add<JsonObject>();
-                network["ssid"] = String(entry.ssid);
-                network["rssi"] = entry.rssi;
-                network["secured"] = entry.secured;
-            }
-        }
+        appendScan(status.as<JsonObject>());
         String payload;
         serializeJson(status, payload);
         httpd_resp_set_type(request, "application/json");
@@ -360,9 +376,7 @@ int ProvisioningPortal::dispatch(httpd_req* request)
     {
         if (!_service->touchProvisioning())
             return reply(request, "409 Conflict", "Connection in progress");
-        const std::lock_guard<std::mutex> lock(_lock);
-        if (_scan != Scan::Running)
-            _scan = Scan::Requested;
+        requestScan();
         return reply(request, "202 Accepted", "Scan requested");
     }
     if (std::strcmp(path, "/setup/connect") != 0)

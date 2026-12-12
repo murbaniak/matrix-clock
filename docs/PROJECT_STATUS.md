@@ -4408,3 +4408,70 @@ forward move from IP Address. The single Wokwi Basic build
 Step 35.3 is complete within the agreed verification scope. Actual
 provisioning acceptance and active resource measurements remain in
 Step 32. Step 35.4 is next.
+
+### Step 35.4 System subpages and authenticated station Wi-Fi
+
+Implemented from `6abab17caad094b30db20a3ea3cba6768050762f` on `main`.
+System now has General, Network and Administration subpages. The
+former Network route opens System → Network. The station dialog uses
+the shared scan and candidate workflow, with no SoftAP or captive DNS.
+Acknowledgement and final outcome are separate. The Wi-Fi task
+reconnects with the previous credentials after failure, and matrix
+feedback displays the station IP after success. mDNS follows the
+existing REST listener. Production REST remains disabled.
+
+The focused Wi-Fi host fixture passed failed-acknowledgement handling,
+conflict rejection, simulated persistence failure, old-network
+reconnection and station operation without SoftAP. The existing
+HTTP fixture now includes the authentication and malformed-input
+checks for the new routes. Live HTTP and browser checks were left for
+manual acceptance. JavaScript syntax and `git diff --check` passed.
+
+| Build | Static RAM | Application flash | Change vs Step 35.3 |
+| --- | ---: | ---: | --- |
+| Production Basic | 73,932 B | 1,305,234 B | +32 B RAM, +1,040 B flash |
+| Wokwi Basic | 75,220 B | 1,360,522 B | +2,144 B RAM, +41,024 B flash |
+| Wokwi Extended, compile only | 63,272 B | 1,092,562 B | +2,152 B RAM, +42,876 B flash |
+
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` and an isolated Extended
+build both exited successfully. The final normal Wokwi filesystem
+passed `pio run -e esp32dev_wokwi -t buildfs` and verified its packaged
+assets. Gzip sizes are 3,293 B HTML, 2,737 B CSS, 18,091 B JavaScript
+and 2,389 B portal, totaling 26,510 B with 6,258 B of headroom.
+The partition layout and schema 18 are unchanged.
+
+Manual Wokwi Basic functional acceptance passed 27/27 checks. Observed
+free heap was 89,960 B, minimum free heap was 6,828 B and the largest
+block was 81,908 B. Resource assessment remains in Step 32. Actual scanning,
+network switching, rollback on hardware, mDNS, matrix feedback and
+active resource measurements are deferred to Step 32.
+[Smoke checklist](DEVELOPMENT.md#step-354-wokwi-smoke-test)
+· [Physical checklist](HARDWARE.md#wi-fi-provisioning)
+
+#### Step 35.4.1 Wi-Fi UI and notifications
+
+UX-30 and UX-31 split connection information and service settings into
+separate cards. UX-32 aligns Configure Wi-Fi with the administration
+dialogs and shows the SSID field only for manual entry.
+
+UX-33 came from the render path replaying historical station status
+whenever the notice was empty. Only the current submitted operation ID
+can now produce a result notice. Connection interruption leaves the
+result pending. For UX-34, success dismisses after five seconds, while
+failures and unresolved reconnect guidance stay until dismissed or
+superseded. Focused JavaScript checks passed without browser or
+simulator execution.
+
+#### Steps 35.4 and 35.4.1 final acceptance
+
+Manual functional acceptance passed 27/27 checks. The corrected Network
+subpage and Configure Wi-Fi dialog were visually accepted. Manual SSID
+field visibility and cancellation without a false success notice passed.
+UX-30 through UX-33 are closed. UX-34 is accepted within the focused
+host verification scope. Physical notification lifecycle verification
+remains in Step 32 alongside the existing networking and resource checks.
+
+The final verified compressed bundle is 26,954 B, with 5,814 B of
+headroom under the 32 KiB cap. Steps 35.4 and 35.4.1 are complete within
+the accepted scope. Parent Step 35 remains open. Step 35.5 is planned
+and remains unstarted.

@@ -3,6 +3,11 @@
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <ESPmDNS.h>
+#include <esp_mac.h>
+#include "WiFiService.h"
+#include "ProvisioningInput.h"
+#include "../app/SettingsMailbox.h"
 #include "DateTimeService.h"
 #include "RestBasicAuth.h"
 #include "RestRuntimeCommand.h"
@@ -61,6 +66,9 @@ namespace
     }
 
     constexpr char PasswordPath[] = "/api/v1/system/password";
+    constexpr char NetworkPath[] = "/api/v1/system/network";
+    constexpr char ScanPath[] = "/api/v1/system/network/scan";
+    constexpr char ConnectPath[] = "/api/v1/system/network/connect";
 
     esp_err_t sendAsset(httpd_req_t* request, const WebAssets::Asset& asset)
     {
@@ -351,18 +359,39 @@ namespace
 }
 
 void RestDevelopmentServer::initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
-                                       const ConfigurationManager& configuration, const DateTimeService& dateTime)
+                                       const ConfigurationManager& configuration, const DateTimeService& dateTime,
+                                       WiFiService& wifi, SettingsMailbox& settings)
 {
     _dateTime = &dateTime;
     _credentials = &credentials;
     _configuration = &configuration;
+    _wifi = &wifi;
+    _settings = &settings;
+    uint8_t mac[6];
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK)
+        std::snprintf(_hostname, sizeof(_hostname), "matrixclock-%02x%02x", mac[4], mac[5]);
     std::strcpy(_deviceName, config.device.name);
 }
 
 void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
 {
+    if (_wifiReservation.load() && !_wifi->stationBusy() && _wifiReservation.exchange(false))
+        _settings->releaseSystemOperation();
     _address.store(address);
     const bool allowed = address && _permitted.load();
+    if (_mdnsAddress && (!allowed || address != _mdnsAddress))
+    {
+        _mdnsReady = false;
+        MDNS.end();
+        _mdnsAddress = 0;
+    }
+    if (allowed && _serving.load() && !_mdnsAddress && _hostname[0])
+    {
+        _mdnsAddress = address;
+        _mdnsReady = MDNS.begin(_hostname);
+        if (_mdnsReady.load())
+            MDNS.addService("http", "tcp", 80);
+    }
     if (!allowed)
         _serving.store(false);
     if (_retrying && now - _nextAttempt < RetryMs)
@@ -397,7 +426,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     config.keep_alive_count = 2;
     config.recv_wait_timeout = 2;
     config.send_wait_timeout = 2;
-    config.max_uri_handlers = 10 + sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
+    config.max_uri_handlers = 13 + sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
     logHeap("before listener start");
     if (httpd_start(&_server, &config) == ESP_OK)
     {
@@ -445,6 +474,14 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
                 if (result != ESP_OK)
                     break;
                 uri.uri = path;
+                result = httpd_register_uri_handler(_server, &uri);
+            }
+            for (const auto* path : {ScanPath, ConnectPath, NetworkPath})
+            {
+                if (result != ESP_OK)
+                    break;
+                uri.uri = path;
+                uri.method = path == NetworkPath ? HTTP_GET : HTTP_POST;
                 result = httpd_register_uri_handler(_server, &uri);
             }
         }
@@ -549,15 +586,22 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
         _consecutiveFailures = 0;
         const auto route = RestReadModel::route(request->uri);
         const auto* asset = WebAssets::find(request->uri);
+        const bool networkRead = RestRequestPath::matches(request->uri, NetworkPath);
+        const bool networkWrite = RestRequestPath::matches(request->uri, ScanPath) ||
+                                  RestRequestPath::matches(request->uri, ConnectPath);
         const bool postPath = RestRequestPath::matches(request->uri, PasswordPath) ||
-            RestRuntimeCommand::route(request->uri) != RestRuntimeCommand::Route::None;
-        if (route == Route::Unknown && !postPath && !asset)
+            RestRuntimeCommand::route(request->uri) != RestRuntimeCommand::Route::None || networkWrite;
+        if (route == Route::Unknown && !postPath && !asset && !networkRead)
             result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
         else if (!registeredRoute)
         {
             httpd_resp_set_hdr(request, "Allow", postPath ? "POST" : route == Route::Config ? "GET, PATCH" : "GET");
             result = error(request, "405 Method Not Allowed", "method_not_allowed", "Method is unavailable for this endpoint");
         }
+        else if (networkRead || networkWrite)
+            result = network(request);
+        else if (request->method != HTTP_GET && _wifi->stationBusy())
+            result = rejectMutation(request, "409 Conflict", "busy", "Wi-Fi change in progress");
         else if (request->method != HTTP_GET)
             result = mutate(request);
         else if (request->content_len)
@@ -589,6 +633,76 @@ esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
         !_configuration->copySnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
         return error(request, "503 Service Unavailable", "unavailable", "Configuration snapshot unavailable");
     return respondSnapshot(request, std::move(exchange));
+}
+
+esp_err_t RestDevelopmentServer::network(httpd_req_t* request)
+{
+    if (request->method == HTTP_GET)
+    {
+        if (request->content_len)
+            return rejectMutation(request, "400 Bad Request", "invalid_request", "GET requires an empty body");
+        JsonDocument document;
+        auto root = document.to<JsonObject>();
+        _wifi->stationStatus(root);
+        root["ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String();
+        root["mac"] = WiFi.macAddress();
+        if (WiFi.status() == WL_CONNECTED)
+            root["rssi"] = WiFi.RSSI();
+        if (_hostname[0])
+        {
+            root["hostname"] = String(_hostname) + ".local";
+            root["mdns"] = _mdnsReady.load();
+        }
+        String encoded;
+        serializeJson(document, encoded);
+        return send(request, encoded.c_str(), encoded.length());
+    }
+    if (!sameOrigin(request))
+        return rejectMutation(request, "403 Forbidden", "forbidden", "Cross-origin mutation rejected");
+    if (RestRequestPath::matches(request->uri, ScanPath))
+    {
+        if (request->content_len)
+            return rejectMutation(request, "400 Bad Request", "invalid_request", "Scan requires an empty body");
+        if (!_wifi->requestStationScan())
+            return error(request, "409 Conflict", "busy", "Wi-Fi is busy");
+        httpd_resp_set_status(request, "202 Accepted");
+        return send(request, "{\"status\":\"accepted\"}", 21);
+    }
+    char type[32]{};
+    if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
+        std::strcmp(type, "application/octet-stream") != 0)
+        return rejectMutation(request, "415 Unsupported Media Type", "unsupported_media_type", "Expected octet-stream");
+    struct Input
+    {
+        char bytes[101]{};
+        WiFiCredentials candidate{};
+        ~Input() { mbedtls_platform_zeroize(this, sizeof(*this)); }
+    } input;
+    const size_t size = request->content_len;
+    if (size < 6 || size > sizeof(input.bytes))
+        return rejectMutation(request, "400 Bad Request", "invalid_request", "Invalid credentials");
+    if (!readBody(request, input.bytes, size))
+        return error(request, "400 Bad Request", "invalid_request", "Request body incomplete");
+    uint32_t id = 0;
+    for (size_t i = 0; i < 4; ++i)
+        id = (id << 8) | static_cast<uint8_t>(input.bytes[i]);
+    const size_t nameSize = static_cast<uint8_t>(input.bytes[4]);
+    if (!id || nameSize >= size - 4 ||
+        !ProvisioningInput::copy(input.bytes + 5, nameSize, input.bytes + 5 + nameSize,
+                                 size - 5 - nameSize, input.candidate))
+        return error(request, "400 Bad Request", "invalid_request", "Invalid credentials");
+    if (!_settings->reserveSystemOperation())
+        return error(request, "409 Conflict", "busy", "Another operation is active");
+    if (!_wifi->reserveStation(input.candidate, id))
+    {
+        _settings->releaseSystemOperation();
+        return error(request, "409 Conflict", "busy", "Wi-Fi is busy");
+    }
+    _wifiReservation = true;
+    httpd_resp_set_status(request, "202 Accepted");
+    const auto sent = send(request, "{\"status\":\"accepted\"}", 21);
+    _wifi->acknowledgeStation(sent == ESP_OK);
+    return sent;
 }
 
 esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)

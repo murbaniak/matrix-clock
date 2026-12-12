@@ -44,7 +44,6 @@
       <a href="#display">Display</a>
       <a href="#sensors">Sensors</a>
       <a href="#services">Services</a>
-      <a href="#network">Network</a>
       <a href="#system">System</a>
     </nav>
     <main id="main" tabindex="-1">
@@ -94,7 +93,7 @@
             <p class="sample" data-value="sensors-time"></p>
           </div>
           <div class="panel">
-            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-network"/></svg> Network</h2>
+            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-network"/></svg> <a href="#system-network">Network</a></h2>
             <dl class="metrics">
               <div><dt>Wi-Fi</dt><dd data-value="wifi">—</dd></div>
               <div><dt>IP address</dt><dd data-value="ip">—</dd></div>
@@ -123,23 +122,16 @@
         <h1 id="services-title" tabindex="-1">Services</h1>
         <div data-editor></div>
       </section>
-      <section id="network" aria-labelledby="network-title" hidden>
-        <h1 id="network-title" tabindex="-1">Network</h1>
-        <div class="panel">
-          <h2>Connection information</h2>
-          <dl class="metrics">
-            <div><dt>Wi-Fi</dt><dd data-value="wifi">—</dd></div>
-            <div><dt>IP address</dt><dd data-value="ip">—</dd></div>
-          </dl>
-          <p class="sample" data-value="system-time"></p>
-          <p class="sample" data-value="config-time"></p>
-        </div>
-      </section>
       <section id="system" aria-labelledby="system-title" hidden>
         <h1 id="system-title" tabindex="-1">System</h1>
-        <div class="panel">
+        <nav class="display-sections" aria-label="System section">
+          <a href="#system">General</a><a href="#system-network">Network</a><a href="#system-administration">Administration</a>
+        </nav>
+        <div class="panel" data-system-panel="general">
           <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-system"/></svg> Diagnostics</h2>
           <dl class="metrics">
+            <div><dt>Device</dt><dd data-value="device-name">—</dd></div>
+            <div><dt>Firmware</dt><dd data-value="firmware">—</dd></div>
             <div><dt>Uptime</dt><dd data-value="uptime"></dd></div>
             <div><dt>Free heap</dt><dd data-value="free">—</dd></div>
             <div><dt>Minimum free heap</dt><dd data-value="minimum">—</dd></div>
@@ -151,7 +143,51 @@
           </dl>
           <p class="sample" data-value="diagnostics-time"></p>
         </div>
-        <section class="administration" aria-labelledby="admin-title">
+        <section class="network-settings" data-system-panel="network" hidden>
+          <div class="panel">
+          <h2><svg class="icon" aria-hidden="true"><use href="#icon-network"/></svg> Wi-Fi Connection</h2>
+          <dl class="metrics">
+            <div><dt>Wi-Fi</dt><dd data-value="wifi">—</dd></div>
+            <div><dt>Connected SSID</dt><dd data-value="network-ssid">—</dd></div>
+            <div><dt>IP address</dt><dd data-value="ip">—</dd></div>
+            <div><dt>MAC address</dt><dd data-value="network-mac">—</dd></div>
+            <div><dt>Signal strength</dt><dd data-value="network-rssi">—</dd></div>
+            <div><dt>mDNS hostname</dt><dd data-value="network-hostname">—</dd></div>
+          </dl>
+          <div class="network-actions"><button id="configure-wifi" type="button">Configure Wi-Fi</button></div>
+          <div id="wifi-notice" class="network-notice" hidden>
+            <p id="wifi-status" role="status"></p>
+            <button id="wifi-dismiss" type="button" hidden>Dismiss</button>
+          </div>
+          </div>
+          <div class="panel">
+          <h2><svg class="icon" aria-hidden="true"><use href="#icon-config"/></svg> Wi-Fi Service</h2>
+          <dl class="metrics">
+            <div><dt>Wi-Fi service</dt><dd data-value="wifi-enabled">—</dd></div>
+            <div><dt>Connection timeout</dt><dd data-value="wifi-timeout">—</dd></div>
+            <div><dt>Reconnect delay</dt><dd data-value="wifi-delay">—</dd></div>
+            <div><dt>Polling interval</dt><dd data-value="wifi-poll">—</dd></div>
+          </dl>
+          </div>
+          <dialog id="wifi-dialog" aria-labelledby="wifi-title">
+            <form class="edit-grid" autocomplete="off">
+              <h2 id="wifi-title">Configure Wi-Fi</h2>
+              <p>Current network: <strong data-value="network-ssid">—</strong></p>
+              <div class="wifi-scan-row">
+                <label class="edit-field">Available networks <select id="wifi-networks"><option value="">Select a network</option></select></label>
+                <button id="wifi-rescan" type="button">Rescan</button>
+              </div>
+              <label class="edit-field"><input id="wifi-manual" type="checkbox"> Enter SSID manually</label>
+              <label id="wifi-ssid-field" class="edit-field" hidden>Network name (SSID) <input id="wifi-ssid" maxlength="32" disabled></label>
+              <label class="edit-field">Network password <input id="wifi-password" type="password" maxlength="64" autocomplete="new-password"></label>
+              <label class="edit-field"><input id="wifi-show" type="checkbox"> Show password</label>
+              <p>Changing networks temporarily interrupts this connection. Reopen the hostname shown in Network or the IP address shown on the matrix.</p>
+              <p id="wifi-dialog-status" role="status" hidden></p>
+              <div class="dialog-actions"><button id="wifi-cancel" type="button" autofocus>Cancel</button><button type="submit">Connect</button></div>
+            </form>
+          </dialog>
+        </section>
+        <section class="administration" data-system-panel="administration" aria-labelledby="admin-title" hidden>
           <h2 id="admin-title"><svg class="icon" aria-hidden="true"><use href="#icon-config"/></svg> Administration</h2>
           <p id="admin-status" role="status"></p>
           <div class="dashboard">

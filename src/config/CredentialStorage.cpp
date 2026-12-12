@@ -228,6 +228,11 @@ CredentialStorage::saveWiFiCredentials(
     strcpy(candidate.ssid, credentials.ssid);
     strcpy(candidate.password, credentials.password);
 
+    WiFiCredentials previous{};
+    const auto prior = loadWiFiCredentials(previous);
+    if (prior != CredentialStorageResult::Success && prior != CredentialStorageResult::CredentialsNotFound)
+        return CredentialStorageResult::ReadFailed;
+
     Preferences preferences;
 
     if (!preferences.begin(_namespace, false))
@@ -244,26 +249,23 @@ CredentialStorage::saveWiFiCredentials(
 
     preferences.end();
 
-    if (bytesWritten != sizeof(candidate))
-    {
-        return CredentialStorageResult::WriteFailed;
-    }
-
     WiFiCredentials verified{};
+    if (bytesWritten == sizeof(candidate) &&
+        loadWiFiCredentials(verified) == CredentialStorageResult::Success &&
+        strcmp(candidate.ssid, verified.ssid) == 0 &&
+        strcmp(candidate.password, verified.password) == 0)
+        return CredentialStorageResult::Success;
 
-    if (loadWiFiCredentials(verified) !=
-        CredentialStorageResult::Success)
+    // A write may have committed before readback failed. Restore the prior record.
+    if (prior == CredentialStorageResult::CredentialsNotFound)
+        clearWiFiCredentials();
+    else if (preferences.begin(_namespace, false))
     {
-        return CredentialStorageResult::WriteFailed;
+        if (preferences.putBytes(WiFiCredentialsKey, &previous, sizeof(previous)) != sizeof(previous))
+            Serial.println("[CREDENTIALS] Wi-Fi rollback write failed");
+        preferences.end();
     }
-
-    if (strcmp(candidate.ssid, verified.ssid) != 0 ||
-        strcmp(candidate.password, verified.password) != 0)
-    {
-        return CredentialStorageResult::WriteFailed;
-    }
-
-    return CredentialStorageResult::Success;
+    return CredentialStorageResult::WriteFailed;
 }
 
 CredentialStorageResult

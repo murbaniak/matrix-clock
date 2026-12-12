@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <ArduinoJson.h>
 
 class WiFiService;
 struct httpd_req;
@@ -23,6 +24,9 @@ public:
     bool running() const { return _http != nullptr; } // Wi-Fi task only.
     bool copyAccess(ProvisioningAccess& access) const;
     bool poll(bool canScan, bool candidatePending);
+    void requestScan();
+    void clearScan();
+    void appendScan(JsonObject status) const;
 
 private:
     struct Network

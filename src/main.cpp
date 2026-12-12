@@ -480,7 +480,8 @@ bool initializeApplicationConfiguration()
     }
 
 #if MATRIX_CLOCK_READ_ONLY_HTTP
-    restDevelopmentServer.initialize(*config, credentialStorage, configurationManager, dateTimeService);
+    restDevelopmentServer.initialize(*config, credentialStorage, configurationManager, dateTimeService,
+                                     wifiService, settingsMailbox);
 #endif
     if (!initializeServices(config->services))
     {

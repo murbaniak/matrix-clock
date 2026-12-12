@@ -7,12 +7,12 @@ x-wokwi-development:
   profile: "Wokwi Basic"
   security: [{"administrator":[]}]
   authenticationPrecedesRouteErrors: true
-  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics", "patchConfig", "changeAdministratorPassword", "navigateDisplay", "restartSystem", "factoryResetSystem"]
+  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics", "patchConfig", "changeAdministratorPassword", "navigateDisplay", "restartSystem", "factoryResetSystem", "getStationNetwork", "scanStationNetworks", "changeStationNetwork"]
   unsupportedMethodStatus: 405
-  unsupportedMethodAllow: "GET, PATCH for /config; POST for /display/navigation, /system/password, /system/restart and /system/factory-reset; GET for other implemented reads"
+  unsupportedMethodAllow: "GET, PATCH for /config; POST for runtime and station mutations; GET for other implemented reads"
   unknownPathStatus: 404
   errorSchema: "#/components/schemas/Error"
-servers: [{"url":"http://{host}/api/v1","variables":{"host":{"default":"matrix-clock.local","description":"Trusted intranet hostname or address. Do not expose directly to the internet."}}}]
+servers: [{"url":"http://{host}/api/v1","variables":{"host":{"default":"matrixclock-xxxx.local","description":"Trusted intranet hostname or address. Do not expose directly to the internet."}}}]
 security: [{"administrator":[]}]
 paths:
   "/system":
@@ -36,6 +36,47 @@ paths:
           "$ref": "#/components/responses/Error500"
         "503":
           "$ref": "#/components/responses/Error503"
+  "/system/network":
+    get:
+      operationId: "getStationNetwork"
+      summary: "Read station details, scan results and latest Wi-Fi operation"
+      responses:
+        "200":
+          description: "Station status. See REST_API.md for the response."
+        "401":
+          "$ref": "#/components/responses/Error401"
+  "/system/network/scan":
+    post:
+      operationId: "scanStationNetworks"
+      summary: "Request an asynchronous station scan"
+      responses:
+        "202":
+          description: "Scan accepted. Read the results through /system/network."
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "409":
+          "$ref": "#/components/responses/Error409"
+  "/system/network/connect":
+    post:
+      operationId: "changeStationNetwork"
+      summary: "Acknowledge and verify a candidate station network"
+      requestBody:
+        required: true
+        content:
+          "application/octet-stream":
+            schema:
+              type: "string"
+              format: "binary"
+              description: "Big-endian 32-bit operation ID, one SSID byte length, SSID bytes, then password bytes."
+      responses:
+        "202":
+          description: "Request accepted. This response does not establish successful verification."
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "409":
+          "$ref": "#/components/responses/Error409"
   "/config":
     get:
       summary: "Read coherent non-secret schema 18 configuration"

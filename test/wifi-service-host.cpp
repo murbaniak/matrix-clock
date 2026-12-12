@@ -16,6 +16,7 @@ namespace
     void* taskContext = nullptr;
     uint64_t now = 1000;
     unsigned commits = 0;
+    bool rejectCommit = false;
     unsigned portalsStarted = 0, portalsStopped = 0;
     WiFiCredentials saved{};
     struct Finished {};
@@ -55,6 +56,9 @@ bool ProvisioningPortal::start(WiFiService&)
 }
 void ProvisioningPortal::stop() { ++portalsStopped; _http = nullptr; }
 bool ProvisioningPortal::poll(bool, bool) { return true; }
+void ProvisioningPortal::requestScan() {}
+void ProvisioningPortal::clearScan() {}
+void ProvisioningPortal::appendScan(JsonObject) const {}
 bool ProvisioningPortal::copyAccess(ProvisioningAccess& access) const
 {
     access = {};
@@ -83,6 +87,8 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
     const WiFiCredentials& candidate, uint32_t expected)
 {
     assert(expected == getRevision());
+    if (rejectCommit)
+        return ConfigurationUpdateResult::PersistenceFailed;
     saved = candidate;
     ++commits;
     return ConfigurationUpdateResult::Success;
@@ -180,5 +186,27 @@ int main()
                      std::strcmp(saved.password, candidate.password) == 0); },
     });
     assert(portalsStarted == portalsStopped);
+    const auto portalCount = portalsStarted;
+    WiFi.disconnect();
+    WiFiService station;
+    assert(station.begin(config, original));
+    poll({
+        [&] { WiFi.connect(); },
+        [&] { assert(station.localAddress() && station.reserveStation(candidate, 1));
+              assert(!station.requestProvisioning() && !station.reserveStation(candidate, 2)); },
+        [&] { assert(WiFi.status() == WL_CONNECTED); station.acknowledgeStation(false); },
+        [&] { assert(WiFi.status() == WL_CONNECTED && station.reserveStation(candidate, 2));
+              station.acknowledgeStation(true); now += 500; },
+        [&] { assert(WiFi.status() != WL_CONNECTED && station.stationMode()); },
+        [&] { assert(station.provisioning() == Phase::Verifying); WiFi.connect(); rejectCommit = true; },
+        [&] { assert(station.provisioning() == Phase::Verified); station.commitVerifiedCandidate(manager); },
+        [&] { assert(station.stationBusy()); rejectCommit = false; },
+        [&] { assert(!station.stationBusy() && commits == 1); },
+        [&] { assert(WiFi.network == "existing"); WiFi.connect(); },
+        [&] { assert(station.localAddress()); JsonDocument status;
+              station.stationStatus(status.to<JsonObject>());
+              assert(status["id"] == 2 && status["state"] == "save_failed"); },
+    });
+    assert(portalsStarted == portalCount);
     std::puts("PASS interface policy, bounded inputs, concurrent submission, grace and terminal cleanup");
 }

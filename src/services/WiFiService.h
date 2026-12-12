@@ -43,8 +43,17 @@ public:
     bool provisioningVisible() const
     {
         const auto phase = provisioning();
+        if (_stationMode.load())
+            return _stationFeedback.load();
         return phase != Provisioning::Inactive && (phase != Provisioning::Succeeded || _portalOpen.load());
     }
+    enum class StationResult : uint8_t { None, Pending, Connected, Failed, SaveFailed };
+    bool reserveStation(const WiFiCredentials& candidate, uint32_t id);
+    void acknowledgeStation(bool sent);
+    bool requestStationScan();
+    bool stationMode() const { return _stationMode.load(); }
+    bool stationBusy() const { return _stationBusy.load(); }
+    void stationStatus(JsonObject root) const;
     enum class CandidateFailure : uint8_t { None, Connection, Persistence };
     CandidateFailure candidateFailure() const { return _candidateFailure.load(); }
     bool candidateQueued() const;
@@ -89,6 +98,12 @@ private:
     std::atomic<uint32_t> _verifiedAddress{0};
     uint64_t _completionStartMs = 0;
     bool _headlessSession = false;
+    std::atomic<bool> _stationMode{false}, _stationBusy{false}, _stationFeedback{false};
+    StationResult _stationResult = StationResult::None;
+    uint32_t _stationId = 0;
+    uint64_t _stationStartMs = 0, _stationFeedbackUntil = 0;
+    bool _stationScan = false;
+    bool _stationReserved = false;
 #ifdef WOKWI_SIMULATION
     bool _simulateGuest = false;
 #endif

@@ -124,12 +124,12 @@ async function check(browser, locale, hour) {
     await page.evaluate(() => { location.hash = '#clock-weather'; });
     await services.getByRole('heading', { name: 'Services', exact: true }).waitFor();
     assert.equal(await servicesLink.getAttribute('aria-current'), 'page');
-    await page.locator('nav a[href="#system"]').click();
+    await page.locator('.navigation a[href="#system"]').click();
     const system = page.locator('#system');
     await system.getByText('LittleFS used', { exact: true }).waitFor();
     assert.doesNotMatch(await system.textContent(), /Date and time synchronization|Successful syncs|Active sync interval/);
     assert.equal(await system.locator('[data-value="ntp"]').count(), 0);
-    await page.locator('nav a[href="#dashboard"]').click();
+    await page.locator('.navigation a[href="#dashboard"]').click();
 
     Object.assign(ntp, { status: 'simulated', hasSynchronized: false, successfulSyncCount: 0,
       lastSuccessfulSyncUtc: null, syncAgeMs: null, activeSyncIntervalMs: null });
@@ -141,7 +141,7 @@ async function check(browser, locale, hour) {
       await servicesLink.click();
       const postal = services.getByLabel('City or postal code', { exact: true });
       await postal.fill('4000');
-      await page.locator('nav a[href="#dashboard"]').click();
+      await page.locator('.navigation a[href="#dashboard"]').click();
       await dashboard.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
       await expect('weather-location', 'Zurich');
       let revision = 1;

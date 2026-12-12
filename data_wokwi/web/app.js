@@ -8,7 +8,7 @@ const requestError = document.getElementById('request-error');
 const meter = document.getElementById('brightness-meter');
 const values = [...document.querySelectorAll('[data-value]')];
 
-const intervals = { display: 2000, sensors: 5000, diagnostics: 10000, system: 10000, config: 2000 };
+const intervals = { 'system/network': 2500, display: 2000, sensors: 5000, diagnostics: 10000, system: 10000, config: 2000 };
 const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['system', 'diagnostics'] };
 const viewNames = new Map([
   ['time', 'Time'], ['date', 'Date'], ['indoor', 'Indoor temperature'],
@@ -35,6 +35,8 @@ let failures = 0;
 let confirmingBoot = false;
 let mutation = null;
 let administration = null;
+let wifiJob = null;
+let systemTab = 'general';
 
 class RestFailure extends Error {
   constructor(kind, message, response, body) {
@@ -55,7 +57,7 @@ async function readRest(route, edit, post) {
       credentials: 'same-origin', mode: 'same-origin', cache: 'no-store',
       signal: controller.signal,
       ...(post ? {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: post.body
+        method: 'POST', headers: { 'Content-Type': post.type || 'application/json' }, body: post.body
       } : edit && {
         method: 'PATCH', headers: { 'If-Match': edit.tag, 'Content-Type': 'application/merge-patch+json' },
         body: edit.body
@@ -97,6 +99,9 @@ const numericSample = (sample, key) => validSample(sample,
 function decode(route, response) {
   const { body, headers } = response;
   switch (route) {
+    case 'system/network':
+      if (Array.isArray(body.networks) && typeof body.state === 'string') return body;
+      break;
     case 'system':
       if (typeof body.deviceName === 'string' && typeof body.wifi?.connected === 'boolean' &&
           (typeof body.wifi.ipv4 === 'string' || body.wifi.ipv4 === null)) return body;
@@ -167,6 +172,8 @@ function formatUptime(ms) {
 function render() {
   const system = snapshots.system?.data;
   const config = snapshots.config?.data;
+  const network = snapshots['system/network']?.data;
+  const wifiConfig = config?.body.services?.wifi;
   const display = snapshots.display?.data;
   const sensors = snapshots.sensors?.data;
   const diagnostics = snapshots.diagnostics?.data;
@@ -203,6 +210,15 @@ function render() {
       value.moving && value.stationary ? 'Moving and stationary' :
         value.moving ? 'Moving' : value.stationary ? 'Stationary' : 'No presence'),
     uptime: formatUptime(system?.uptimeMs),
+    firmware: system?.firmware || '—',
+    'network-ssid': network?.ssid || '—',
+    'network-mac': network?.mac || '—',
+    'network-rssi': isNumber(network?.rssi) ? network.rssi + ' dBm' : '—',
+    'network-hostname': network?.hostname ? network.hostname + (network.mdns ? '' : ' (unavailable)') : '—',
+    'wifi-enabled': wifiConfig ? (wifiConfig.enabled ? 'Enabled' : 'Disabled') : '—',
+    'wifi-timeout': elapsed(wifiConfig?.connectionTimeoutMs),
+    'wifi-delay': elapsed(wifiConfig?.reconnectDelayMs),
+    'wifi-poll': elapsed(wifiConfig?.pollIntervalMs),
     ntp: ntp ? label(ntp.status) : '—',
     'ntp-time': ntp?.lastSuccessfulSyncUtc == null ? '—' : localTime(ntp.lastSuccessfulSyncUtc * 1000),
     'ntp-age': elapsed(ntp?.syncAgeMs),
@@ -243,9 +259,11 @@ function render() {
   requestError.hidden = !details;
   if (requestError.textContent !== details) requestError.textContent = details;
   renderEditors(config);
+  renderWifi(network);
 }
 
 function scopedRoutes() {
+  if (pageId === 'system' && systemTab === 'network') return ['system', 'system/network', 'config'];
   return pageRoutes[pageId] || [];
 }
 
@@ -263,6 +281,7 @@ function schedule() {
   if (document.hidden || activeRequest) return;
   if (administration) { timer = setTimeout(runNext, administration.until ? 1500 : 0); return; }
   if (mode === 'auth') return;
+  if (wifiJob) { timer = setTimeout(runNext, wifiJob.wait ? 1500 : 0); return; }
   const priority = mutation || nextUrgent();
   const next = priority ? Date.now() : Math.min(...pollRoutes().map(route => due[route] ?? 0));
   if (Number.isFinite(next))
@@ -296,6 +315,7 @@ async function runNext() {
   if (document.hidden || activeRequest) return;
   if (administration) { await runAdministration(); return; }
   if (mode === 'auth') return;
+  if (wifiJob) { await runWifiJob(); return; }
   if (Date.now() < retryAt) { schedule(); return; }
   const edit = mutation;
   const route = (edit && 'config') || nextUrgent() ||
@@ -359,7 +379,19 @@ function showPage(focusHeading) {
   }
 
   const requested = hash === '#clock-weather' ? 'services' : hash.slice(1) || 'dashboard';
-  const page = pages.find(section => section.id === requested);
+  const tab = requested === 'network' || requested === 'system-network' ? 'network' :
+    requested === 'system-administration' ? 'administration' : null;
+  systemTab = tab || 'general';
+  const systemSection = document.getElementById('system');
+  for (const panel of systemSection.querySelectorAll('[data-system-panel]'))
+    panel.hidden = panel.dataset.systemPanel !== systemTab;
+  for (const link of systemSection.querySelectorAll('nav a'))
+    link.setAttribute('aria-pressed', link.hash === (systemTab === 'general' ? '#system' : '#system-' + systemTab));
+  if (tab === 'network') {
+    urgent.add('system/network');
+    urgent.add('system');
+  }
+  const page = pages.find(section => section.id === (tab ? 'system' : requested));
   const active = page || pages[0];
   pageId = active.id;
   document.documentElement.classList.toggle('editing', Boolean(editors[pageId]));
@@ -1001,7 +1033,7 @@ function renderEditors(config) {
   const pending = drafts.filter(draft => draft.changed);
   const block = pending.find(({ editor }) => editor.block)?.editor.block;
   const invalid = pending.some(draft => draft.invalid);
-  const busy = Boolean(mutation || administration || drafts.some(({ editor }) => editor.reload));
+  const busy = Boolean(mutation || administration || wifiJob?.id || drafts.some(({ editor }) => editor.reload));
   for (const { editor, changed } of drafts) {
     const words = [
       mutation ? 'Applying configuration' : editor.reload ? 'Reloading configuration' :
@@ -1013,11 +1045,11 @@ function renderEditors(config) {
       pending.length && mode !== 'connected' && 'Apply unavailable offline'
     ].filter(Boolean).join(' · ');
     if (editor.status.textContent !== words) editor.status.textContent = words;
-    editor.content.disabled = Boolean(mutation || administration || editor.reload);
+    editor.content.disabled = Boolean(mutation || administration || wifiJob?.id || editor.reload);
     editor.apply.disabled = !pending.length || invalid || busy || Boolean(block ||
       confirmingBoot || mode !== 'connected' || !config);
     editor.discard.disabled = !changed || Boolean(mutation || editor.reload);
-    editor.load.disabled = Boolean(mutation || administration || editor.reload || mode === 'auth');
+    editor.load.disabled = Boolean(mutation || administration || wifiJob?.id || editor.reload || mode === 'auth');
   }
   sizeActionBar();
   if (mutation || pending.length) window.addEventListener('beforeunload', warnBeforeLeaving);
@@ -1111,7 +1143,7 @@ for (const button of adminButtons) button.onclick = () => {
     Object.values(editors).some(dirty)
       ? (action === reset ? 'Discard' : 'Apply or discard') + ' unsaved edits on all pages first.'
       : mode === 'auth' ? 'Reload and sign in first.' : '';
-  if (adminStatus.textContent || administration) return;
+  if (adminStatus.textContent || administration || wifiJob?.id) return;
   passwordFields.hidden = action !== 'password';
   dialog.classList.toggle('danger', action === reset);
   const heading = button.parentElement.querySelector('h3');
@@ -1209,6 +1241,169 @@ async function runAdministration() {
       if (op.until) adminStatus.textContent = 'New boot not verified. ' + reconnect;
       administration = null;
       for (const button of adminButtons) button.disabled = false;
+    }
+    activeRequest = null;
+    render();
+    schedule();
+  }
+}
+
+const wifi = id => document.getElementById('wifi-' + id);
+const wifiDialog = wifi('dialog');
+const wifiForm = wifiDialog.querySelector('form');
+const configureWifi = document.getElementById('configure-wifi');
+let wifiNoticeTimer;
+function wifiMessage(text, kind = '') {
+  clearTimeout(wifiNoticeTimer);
+  wifi('status').textContent = text;
+  wifi('notice').hidden = !text;
+  wifi('dismiss').hidden = kind !== 'problem';
+  if (kind === 'success')
+    wifiNoticeTimer = setTimeout(() => wifiMessage(''), 5000);
+}
+
+function wifiDialogMessage(text) {
+  wifi('dialog-status').textContent = text;
+  wifi('dialog-status').hidden = !text;
+}
+const stationResult = {
+  connected: 'Wi-Fi change verified and saved.',
+  failed: 'Could not connect to the requested network. Previous credentials retained.',
+  save_failed: 'Could not save the new credentials. Previous network restored.'
+};
+let listedNetworks = '';
+
+function renderWifi(data) {
+  configureWifi.disabled = Boolean(wifiJob?.id || administration || mutation || mode !== 'connected' ||
+    !snapshots.system?.data.wifi.connected);
+  if (!data) return;
+  if (!wifiDialog.open) return;
+  const key = JSON.stringify([data.ssid, data.networks]);
+  const select = wifi('networks');
+  if (key !== listedNetworks) {
+    const selected = select.value;
+    select.replaceChildren(new Option('Select a network', ''));
+    if (data.ssid && !data.networks.some(network => network.ssid === data.ssid))
+      select.add(new Option(data.ssid + ' · Current', data.ssid));
+    for (const network of data.networks) {
+      const tag = network.ssid === data.ssid ? ' · Current' : '';
+      select.add(new Option(network.ssid + ' · ' + network.rssi + ' dBm · ' +
+        (network.secured ? 'Secured' : 'Open') + tag, network.ssid));
+    }
+    select.value = selected || data.ssid || '';
+    if (select.selectedIndex < 0) select.selectedIndex = 0;
+    listedNetworks = key;
+  }
+  if (data.scan === 'running') wifiDialogMessage('Scanning…');
+  else if (data.scan === 'failed') wifiDialogMessage('Scan unavailable. Enter an SSID or rescan.');
+  else if (wifi('dialog-status').textContent === 'Scanning…') wifiDialogMessage('');
+}
+
+function scanWifi() {
+  if (wifiJob || administration || mutation) return;
+  wifiDialogMessage('Scanning…');
+  wifiJob = { action: 'scan' };
+  schedule();
+}
+
+configureWifi.onclick = () => {
+  if (Object.values(editors).some(dirty)) {
+    wifiMessage('Apply or discard unsaved edits first.', 'problem');
+    return;
+  }
+  listedNetworks = '';
+  wifi('networks').value = '';
+  wifiDialog.showModal();
+  renderWifi(snapshots['system/network']?.data);
+};
+wifi('rescan').onclick = scanWifi;
+wifi('cancel').onclick = () => wifiDialog.close();
+wifi('dismiss').onclick = () => wifiMessage('');
+wifi('manual').onchange = () => {
+  const manual = wifi('manual').checked;
+  wifi('ssid-field').hidden = !manual;
+  wifi('ssid').disabled = !manual;
+  wifi('networks').disabled = manual;
+};
+wifi('show').onchange = () => { wifi('password').type = wifi('show').checked ? 'text' : 'password'; };
+wifiDialog.onclose = () => {
+  wifiForm.reset();
+  wifi('manual').onchange();
+  wifi('show').onchange();
+  wifiDialogMessage('');
+};
+wifiForm.onsubmit = event => {
+  event.preventDefault();
+  if (wifiJob || administration || mutation || Object.values(editors).some(dirty)) return;
+  const encoder = new TextEncoder();
+  const name = encoder.encode(wifi('manual').checked ? wifi('ssid').value : wifi('networks').value);
+  const secret = encoder.encode(wifi('password').value);
+  if (!name.length || name.length > 32 || secret.length > 64 || name.includes(0) || secret.includes(0)) {
+    secret.fill(0);
+    wifiDialogMessage('Select a network or enter an SSID of 1–32 bytes. Password limit is 64 bytes.');
+    return;
+  }
+  const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+  const body = new Uint8Array(5 + name.length + secret.length);
+  new DataView(body.buffer).setUint32(0, id);
+  body[4] = name.length;
+  body.set(name, 5);
+  body.set(secret, 5 + name.length);
+  secret.fill(0);
+  wifiJob = { action: 'connect', id, body, type: 'application/octet-stream' };
+  wifiDialog.close();
+  wifiMessage('Submitting Wi-Fi change…');
+  render();
+  schedule();
+};
+
+async function runWifiJob() {
+  const job = wifiJob;
+  activeRequest = 'wifi';
+  const hostname = snapshots['system/network']?.data.hostname;
+  const reconnect = ' Reopen ' + (hostname ? hostname + ' or ' : '') + 'the IP address shown on the matrix.';
+  try {
+    if (!job.wait) {
+      try {
+        await readRest('system/network/' + job.action, null, job);
+      } finally {
+        job.body?.fill(0);
+        delete job.body;
+      }
+      if (!job.id) {
+        wifiJob = null;
+        urgent.add('system/network');
+      } else {
+        job.wait = Date.now() + 60000;
+        wifiMessage('Request accepted. Waiting for verified connection or rollback.' + reconnect);
+      }
+    } else {
+      const data = decode('system/network', await readRest('system/network'));
+      snapshots['system/network'] = { data, at: Date.now() };
+      if (data.id === job.id && stationResult[data.state]) {
+        wifiMessage(stationResult[data.state], data.state === 'connected' ? 'success' : 'problem');
+        wifiJob = null;
+      }
+    }
+  } catch (error) {
+    if (job.id && error.kind === 'network') {
+      job.wait ||= Date.now() + 60000;
+      wifiMessage('Connection interrupted. Waiting for the device to report the outcome.' + reconnect);
+    } else {
+      if (error.status === 401) mode = 'auth';
+      const message = error.detail?.message || error.message;
+      if (job.id) wifiMessage(message, 'problem');
+      else wifiDialogMessage(message);
+      wifiJob = null;
+    }
+  } finally {
+    if (job.wait && Date.now() >= job.wait && wifiJob) {
+      wifiMessage('Wi-Fi change outcome could not be verified.' + reconnect, 'problem');
+      wifiJob = null;
+    }
+    if (!wifiJob && job.id) {
+      urgent.add('system');
+      urgent.add('config');
     }
     activeRequest = null;
     render();

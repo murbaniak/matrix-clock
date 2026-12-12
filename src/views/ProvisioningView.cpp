@@ -26,7 +26,9 @@ void ProvisioningView::render(Graphics& graphics, uint64_t nowMs)
     ProvisioningAccess access{};
     char message[100]{};
     const char* text = "WIFI SETUP   SET TO CANCEL";
-    if (phase == Phase::Verifying || phase == Phase::Verified)
+    if (_wifi.stationMode() && phase != Phase::Succeeded)
+        text = phase == Phase::Inactive || phase == Phase::Failed ? "WI-FI CHANGE FAILED" : "CONNECTING TO WI-FI";
+    else if (phase == Phase::Verifying || phase == Phase::Verified)
         text = "CONNECTING   SET TO CANCEL";
     else if (phase == Phase::Succeeded)
     {

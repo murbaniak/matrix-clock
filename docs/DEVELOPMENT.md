@@ -1724,6 +1724,18 @@ belong to the [Step 32 physical checklist](HARDWARE.md#wi-fi-provisioning).
 The smoke test needs no simulator networking investigation, workarounds,
 additional harnesses or portal automation.
 
+### Step 35.4 Wokwi smoke test
+
+1. Confirm normal clock, Dashboard refresh and authenticated REST.
+2. Select System and switch among General, Network and Administration.
+   Follow the Dashboard network link and load the old `#network` route.
+3. Open Configure Wi-Fi, inspect its controls, and cancel. Leave scanning
+   and connection submission for Step 32.
+4. Check ordinary Apply and Discard and the administration dialog controls.
+   With an unsaved edit, confirm Configure Wi-Fi is guarded. Physical
+   scanning, switching, reconnection, mDNS and matrix feedback remain in
+   the [Step 32 checklist](HARDWARE.md#wi-fi-provisioning).
+
 | Phase | Workload |
 | --- | --- |
 | A | Wait for saved configuration, NTP synchronization and valid Weather. Take initial and settled snapshots. |

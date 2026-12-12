@@ -18,14 +18,16 @@ ASSETS = (("/", "index.html", "text/html; charset=utf-8"),
 def check(port, password, invalid_assets=False):
     auth = "Basic " + base64.b64encode(("admin:" + password).encode("ascii")).decode("ascii")
 
-    def get(path, encoding=None, authenticated=True):
+    def get(path, encoding=None, authenticated=True, method="GET", content_type=None):
         connection = http.client.HTTPConnection("localhost", port, timeout=10)
         try:
-            connection.putrequest("GET", path, skip_accept_encoding=True)
+            connection.putrequest(method, path, skip_accept_encoding=True)
             if authenticated:
                 connection.putheader("Authorization", auth)
             if encoding is not None:
                 connection.putheader("Accept-Encoding", encoding)
+            if content_type:
+                connection.putheader("Content-Type", content_type)
             connection.putheader("Connection", "close")
             connection.endheaders()
             try:
@@ -46,6 +48,12 @@ def check(port, password, invalid_assets=False):
             assert status == expected and "content-encoding" not in headers, (route, status, headers)
         print("Wokwi Basic HTTP checks passed for missing and unreadable isolated assets.")
         return
+
+    for method, suffix in (("GET", ""), ("POST", "/scan"), ("POST", "/connect")):
+        assert get("/api/v1/system/network" + suffix, authenticated=False, method=method)[0] == 401
+    assert get("/api/v1/system/network")[0] == 200
+    assert get("/api/v1/system/network/connect", method="POST",
+               content_type="application/octet-stream")[0] == 400
 
     for route, name, media_type in ASSETS:
         status, headers, body = get(route, "gzip")

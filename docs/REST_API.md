@@ -2,6 +2,26 @@
 
 **Approved Step 33.1 design.** Baseline `f5874114e84dc7271d89469cf6bb438345059f44`.
 The API version is v1 and its persistent configuration is schema 18.
+
+### Station Wi-Fi operations
+
+All three endpoints use the existing administrator authentication.
+`GET /api/v1/system/network` returns station SSID, MAC, RSSI, mDNS
+hostname and availability, scan state and bounded results, and the
+latest station operation ID and state. It never returns passwords.
+`POST /api/v1/system/network/scan` accepts an empty body.
+`POST /api/v1/system/network/connect` accepts `application/octet-stream`
+with a nonzero big-endian 32-bit operation ID, one SSID length byte,
+the SSID bytes and the remaining password bytes. SSID and password
+limits are 32 and 64 bytes respectively. Mutations follow the existing
+same-origin rules. Busy or conflicting operations return HTTP 409.
+
+HTTP 202 acknowledges a request. Station disconnect becomes eligible
+only after the HTTP send reports success. The later status for the same
+ID is `connected`, `failed` or `save_failed`. Polling can be interrupted
+by the network change. The previous network is retried on failure.
+Successful verification requires the candidate SSID and an IPv4 address
+before the existing owner commits credentials to NVS.
 Step 32 is temporarily deferred. The `step-31-complete` tag remains the
 pre-REST physical and runtime measurement baseline.
 
@@ -201,7 +221,7 @@ for the full accepted values and relationships.
 | `services.dateTime.{timezone,ntpServers,syncIntervalMs}` | Writable, live | POSIX timezone, one to three server slots replaced together, and 15,000–4,294,967,295 ms. The first server is required. The response pads omitted trailing server slots with empty strings. |
 | `services.weather.{enabled,provider,updateIntervalMs,retryIntervalMs,requestTimeoutMs,staleTimeoutMs}` | Writable, live | Boolean, `openMeteo`, update 5 min–24 h, retry 30 s through the update interval, request 1–30 s, stale greater than update and at most 48 h. |
 | `device.location.{countryCode,searchTerm}` | Writable, live through the weather owner | Assigned uppercase ISO 3166-1 alpha-2 code and a nonblank city name or postal code up to 63 UTF-8 bytes without ASCII controls. An input change clears the resolved name and coordinates and supersedes the previous lookup. An unmatched search is accepted and remains unresolved. |
-| `device.name`, `device.location.{name,latitude,longitude}`, `schemaVersion`, `services.wifi.*` | Read-only | Wi-Fi writes are deferred to Step 35. Credentials, internal flags and runtime state are outside PATCH. |
+| `device.name`, `device.location.{name,latitude,longitude}`, `schemaVersion`, `services.wifi.*` | Read-only | Wi-Fi service settings retain their existing read-only contract. Use the station operations for credential changes. |
 | Other brightness policy and sensor acquisition settings | Read-only | Includes automatic correction, brightness limits, fallback, filter, hysteresis and transition, and sensor sampling, retry, staleness and failure tuning. |
 
 Send complete sequence and curve arrays when those paths change. Under compact

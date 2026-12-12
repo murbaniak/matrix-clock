@@ -48,14 +48,14 @@ a { color: var(--accent); }
 .brand svg { color: var(--accent); flex: none; }
 .status { color: var(--muted); margin: 0; font-size: .9rem; }
 .header-status { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .9rem; }
-:is(.header-status, .administration) button {
+:is(.header-status, .administration, .network-settings) button {
   min-height: 2.75rem;
   padding: .35rem .75rem;
   border: 1px solid var(--line);
   border-radius: .4rem;
   background: var(--canvas);
 }
-:is(.header-status, .administration) button:not(:disabled):hover { border-color: var(--accent); cursor: pointer; }
+:is(.header-status, .administration, .network-settings) button:not(:disabled):hover { border-color: var(--accent); cursor: pointer; }
 
 .shell {
   display: grid;
@@ -89,7 +89,7 @@ a { color: var(--accent); }
 main { min-width: 0; padding: 1.5rem clamp(1rem, 4vw, 3rem) 3rem; }
 h1 { margin: 0 0 1rem; font-size: clamp(1.8rem, 4vw, 2.5rem); }
 h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
-:is(.panel, .administration dialog) {
+:is(.panel, .administration dialog, #wifi-dialog) {
   max-width: 54rem;
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid var(--line);
@@ -102,13 +102,13 @@ h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
 .administration h3 { margin: 0; }
 .administration .panel p { margin-bottom: .65rem; }
 .administration .panel button { margin-top: auto; align-self: start; }
-.administration dialog {
+:is(.administration dialog, #wifi-dialog) {
   width: min(28rem, calc(100% - 2rem));
   padding: 1.25rem;
   color: var(--text);
   box-shadow: 0 .5rem 2rem #0008;
 }
-.administration dialog::backdrop { background: #0009; }
+:is(.administration dialog, #wifi-dialog)::backdrop { background: #0009; }
 .administration dialog h2 { padding-inline-end: 2rem; }
 .administration dialog p { margin: 0; color: var(--muted); }
 .administration dialog:has(fieldset:not([hidden])) { padding-block: .8125rem; }
@@ -201,14 +201,16 @@ meter { width: 100%; margin-top: .65rem; }
 .config-editor { max-width: 54rem; margin-block: 1rem; }
 .edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
 .edit-actions p { flex-basis: 100%; margin: 0; color: var(--muted); }
-.config-editor button, .config-editor input, .config-editor select, .administration .edit-field input {
+.config-editor button, .config-editor input, .config-editor select, .administration .edit-field input,
+#wifi-dialog :is(input, select) {
   background: var(--canvas); border: 1px solid var(--line); border-radius: .35rem;
   padding: .35rem .6rem; min-height: 2.5rem;
 }
 .config-editor button:not(:disabled), .config-editor summary { cursor: pointer; }
 .config-editor button:hover:not(:disabled) { border-color: var(--accent); }
 .config-editor button:disabled { opacity: .6; }
-.config-editor [type=submit]:not(:disabled), .administration dialog:not(.danger) [type=submit] {
+.config-editor [type=submit]:not(:disabled), .administration dialog:not(.danger) [type=submit],
+#wifi-dialog [type=submit] {
   background: var(--active); color: var(--accent);
 }
 .edit-content { padding: 0; border: 0; margin: 0; min-width: 0; }
@@ -282,3 +284,14 @@ html.editing { scroll-padding-bottom: calc(var(--action-height, 0px) + 1rem); }
 .config-editor .field-error { color: var(--error); }
 .field-error:empty, .metrics small:empty { display: none; }
 .metrics small { display: block; color: var(--muted); }
+
+.display-sections a { padding: .45rem .7rem; border: 1px solid var(--line); border-radius: .4rem; text-decoration: none; }
+#wifi-dialog h2, #wifi-dialog p { margin: 0; }
+.network-settings { display: grid; gap: 1rem; }
+.network-actions, .network-notice { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }
+.network-actions, #wifi-dialog .dialog-actions { justify-content: flex-end; }
+.network-notice { flex-wrap: wrap; }
+#wifi-dialog form { grid-template-columns: minmax(0, 1fr); }
+#wifi-dialog .edit-field:has([type=checkbox]) { min-height: 1.5rem; }
+.wifi-scan-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: end; }
+.wifi-scan-row button { min-height: 2.5rem; }

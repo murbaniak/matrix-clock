@@ -140,3 +140,13 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 - Measure free heap, minimum heap, largest free block and task stack headroom
   before provisioning, during scanning and candidate verification, and after
   SoftAP, DNS, HTTP and scan resources are released.
+- On a REST-enabled physical test build, verify authenticated station
+  scan and switching, including new credentials for the same SSID,
+  rejected authentication and conflicts, acknowledgement before
+  disconnect, failure and persistence rollback, and success without
+  SoftAP or reboot. Confirm the matrix address and mDNS discovery after
+  reconnect or network change. Measure resources before, during and after.
+- Verify the physical station-change notification lifecycle (UX-34).
+  Confirm that interruption stays pending, a verified success clears
+  after five seconds, and failure or unresolved reconnect guidance
+  remains until dismissed or superseded.

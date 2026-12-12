@@ -90,7 +90,7 @@ Step numbers are unchanged.
 | 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
 | 33 | Next in execution order. Application services and comprehensive versioned REST API. |
 | 34 | Complete within the accepted Wokwi Basic scope. [Design and coverage review](WEB_INTERFACE.md). |
-| 35 | Wi-Fi provisioning and recovery. Steps 35.1–35.3 are complete within their verified scopes. Step 35.4 is next. |
+| 35 | Wi-Fi provisioning and recovery. Steps 35.1–35.4.1 are complete within their verified scopes. Step 35.5 is next. |
 | 36 | Final integration and release readiness |
 
 Future client work includes a mobile application and home automation integration.
@@ -101,11 +101,18 @@ focused host tests, standard builds, verified asset packaging and a brief
 manual Wokwi smoke test of existing functionality. Step 32 owns
 [actual provisioning runtime, end-to-end acceptance and active resource measurements](HARDWARE.md#wi-fi-provisioning).
 
-Step 35.4 will merge Network into System, with General, Network and
-Administration subpages. It will add authenticated web-based Wi-Fi
+Step 35.4 merges Network into System, with General, Network and
+Administration subpages. It adds authenticated web-based Wi-Fi
 configuration without SoftAP, reusing scanning, verification and
-credential persistence. It will also add mDNS discovery and matrix
-IP address feedback.
+credential persistence. It adds mDNS discovery and matrix IP address
+feedback. Physical runtime acceptance remains in Step 32.
+
+**Step 35.5 — Production web enablement and unified asset packaging**
+
+- Use a common web asset source directory.
+- Verify gzip packaging for both Production and Wokwi.
+- Retain environment-specific default configurations.
+- Enable REST, web administration and Wi-Fi provisioning in Production.
 
 ### Step 33 delivery order
 

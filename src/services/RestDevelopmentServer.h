@@ -11,12 +11,15 @@
 class CredentialStorage;
 class DateTimeService;
 class ConfigurationManager;
+class WiFiService;
+class SettingsMailbox;
 
 class RestDevelopmentServer
 {
 public:
     void initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
-                    const ConfigurationManager& configuration, const DateTimeService& dateTime);
+                    const ConfigurationManager& configuration, const DateTimeService& dateTime,
+                    WiFiService& wifi, SettingsMailbox& settings);
     void permit(bool permitted) { _permitted.store(permitted); }
     void updateNetwork(uint32_t address, uint64_t now);
     bool needsRuntime() const { return _serving.load(); }
@@ -31,12 +34,19 @@ private:
     esp_err_t respond(httpd_req_t* request, RestReadModel::Route route);
     esp_err_t respondConfig(httpd_req_t* request);
     esp_err_t mutate(httpd_req_t* request);
+    esp_err_t network(httpd_req_t* request);
     esp_err_t respondSnapshot(httpd_req_t* request, ConfigurationMailbox::Request snapshot);
     esp_err_t exchange(httpd_req_t* request, ConfigurationMailbox::Request command, bool password = false);
 
     const DateTimeService* _dateTime = nullptr;
     const ConfigurationManager* _configuration = nullptr;
     const CredentialStorage* _credentials = nullptr; // Published before listener startup.
+    WiFiService* _wifi = nullptr;
+    SettingsMailbox* _settings = nullptr;
+    std::atomic<bool> _wifiReservation{false};
+    std::atomic<bool> _mdnsReady{false};
+    uint32_t _mdnsAddress = 0;
+    char _hostname[17]{};
     unsigned _consecutiveFailures = 0; // HTTP task only.
     uint64_t _retryAuthenticationAt = 0;
 

@@ -45,7 +45,7 @@ async function check(browser) {
 
   try {
     await page.clock.install();
-    await page.goto('http://clock.test/#system');
+    await page.goto('http://clock.test/#system-administration');
     const uptime = text => page.locator('[data-value=uptime]').filter({ hasText: text }).waitFor();
     await uptime(/^1s$/);
     uptimeMs = 110000;

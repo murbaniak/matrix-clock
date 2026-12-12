@@ -442,3 +442,11 @@ through an internal snapshot for Step 35.3. The companion page is
 packaged as one gzip asset in both profiles. It counts toward the
 existing 32 KiB compressed asset cap. Provisioning confirmation uses
 an eight-second grace period to show the assigned station address.
+
+Step 35.4 adds authenticated station changes alongside physical
+provisioning. The station handler accepts one bounded request through
+the existing system-operation gate. It separates HTTP acknowledgement
+from candidate verification and persistence. The browser uses the
+operation ID to confirm the result, and never retries credential
+submission after losing connectivity. Production REST activation
+remains a separate decision.

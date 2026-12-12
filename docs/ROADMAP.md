@@ -89,8 +89,8 @@ Step numbers are unchanged.
 | --- | --- |
 | 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
 | 33 | Next in execution order. Application services and comprehensive versioned REST API. |
-| 34 | Lightweight embedded web interface. [Design and coverage review](WEB_INTERFACE.md). |
-| 35 | Wi-Fi provisioning and recovery |
+| 34 | Complete within the accepted Wokwi Basic scope. [Design and coverage review](WEB_INTERFACE.md). |
+| 35 | Next in the development sequence. Wi-Fi provisioning and recovery. |
 | 36 | Final integration and release readiness |
 
 Future client work includes a mobile application and home automation integration.
@@ -108,7 +108,7 @@ Future client work includes a mobile application and home automation integration
 | 33.4.3 | Display navigation, restart and factory reset complete. All seven planned manual groups passed. Wokwi Basic enables REST and localhost forwarding by default. |
 | 33.5 | Integration, security review and validation complete. Step 33 REST phase closed. Group J demonstrated overlap and settled recovery. Physical validation continues in Step 32. |
 
-Step 34 is ready to begin under the
+Step 34 completed under the
 [web interface resource constraints](DECISIONS.md#step-34-web-interface-resource-constraints).
 
 ### Step 34 delivery order
@@ -134,8 +134,8 @@ Step 34 is ready to begin under the
 | 34.6.1 | Complete. Accepted gzip level 6 and retention of the existing flash layout. |
 | 34.6.2 | Complete. Verified gzip-only Wokwi packaging and authenticated delivery passed all 62 Wokwi Basic acceptance checks. |
 | 34.6.3 | Complete within Wokwi Basic scope. The largest settled block held at 57,332 B across four focused refreshes. RES-01 remains open for Step 32 physical verification. |
-| 34.6.4 | Next. Verify storage and persistence robustness (RES-02). |
-| 34.6.5 | Complete final integration and stability acceptance. |
+| 34.6.4 | Complete within Wokwi Basic and deterministic host scope. Physical write interruption and power-loss verification remain in Step 32. |
+| 34.6.5 | Complete. Final acceptance reuses accepted Step 34 evidence and the final persistence-run REST smoke test. |
 
 **Step 34.4.2.1**
 
@@ -174,16 +174,18 @@ Step 34 is ready to begin under the
 **Step 34.6.2**
 
 - HTTP-01 is closed as a non-reproduced observation. The initial empty-header timeout has an unknown cause. See the [final acceptance record](PROJECT_STATUS.md#step-3462-final-acceptance).
-- Step 34.6.3 completed runtime resource verification within Wokwi Basic scope. Step 34.6.4 is next and retains RES-02. RES-01, UX-27 and the existing hardware findings remain open for Step 32.
+- RES-01, UX-27 and the existing hardware findings remain open for Step 32.
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
 observed during Step 34.4.2.1, plus the 3,444 B minimum and reduced largest free block observed during Step 34.4.3.1.
 
-Step 34.6.4 retains RES-02, maximum-sized configuration persistence and
-interrupted-write recovery. Step 32 retains the RES-01 resource and
-interruption checks, including the historical 1,280 B heap low-water
-mark, along with RT-03, sensor, cold-start and software restart verification.
+RES-02 is addressed for the accepted LittleFS layout and Wokwi Basic
+persistence workload. Step 32 retains native interrupted-write and
+physical power-loss verification on disposable storage. Step 32 also
+retains the RES-01 resource and interruption checks, including the
+historical 1,280 B heap low-water mark, along with RT-03, sensor, cold-start
+and software restart verification.
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited

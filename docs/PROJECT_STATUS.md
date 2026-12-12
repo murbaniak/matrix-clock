@@ -4163,4 +4163,79 @@ Firmware, schema, partitions and packaging were unchanged.
 `git diff --check` passed. The workloads, host fixture, builds and ELF
 checks were not repeated during finalization.
 
-Step 34.6.4 storage and persistence robustness is next and retains RES-02.
+### Step 34.6.4 storage and persistence verification
+
+The verification baseline was `main` at
+`60739a5a283129ece2b51ea7e5dc1473552434fc`. The disposable Wokwi Basic
+project used the accepted firmware and identical gzip assets. Its unpacked
+LittleFS fixture contained a malformed one-byte primary and a valid
+**16,384 B** schema 17 backup, padded with trailing JSON whitespace to
+exercise the exact read limit. POST completed, serial confirmed
+`Configuration recovered from backup`, and REST returned the recovered
+configuration with the expected runtime location resolution.
+
+The live persistence candidate exercised the maximum 32 sequence entries,
+255 bytes of scrolling text and two 253-byte NTP names while retaining the
+working first NTP server. An overlength hostname in the first probe
+correctly returned HTTP 422 without an accepted change. The corrected
+candidate serialized to **10,478 B** with the production ArduinoJson
+serializer. A saved readback and a software restart with a new boot ETag
+verified exact configuration equality. The 16,384 B fixture tests the
+maximum input size. Canonical writes omit input padding.
+
+The existing deterministic storage fixture was rebuilt against schema 17
+with local compatibility updates to its host stubs. It verified backup
+rotation by comparing the backup with the exact previous primary bytes
+across six candidate saves. It also verified temporary-file promotion
+failure and rollback, recovery with a damaged primary, and two
+allocation-failure paths.
+Physical write interruption and electrical power-loss testing remain
+open for Step 32.
+
+Six additional live save cycles each reported saved and matched the
+expected full configuration. The original configuration was restored
+and matched in full at saved revision 8. The corrected run took 196.8 s,
+with about 4 min 19 s elapsed from the initial fixture boot to the final
+smoke test, including the initial validation probe. It recorded 105 HTTP
+200 responses, one HTTP 202 restart response and one System probe timeout
+during the expected restart interval. The listener returned on the new
+boot and Configuration, Diagnostics, Sensors, System, Display and the
+gzip shell all passed the final smoke test.
+
+| Sample | Mounted LittleFS used / total (B) | Free heap (B) | Cumulative minimum (B) | Largest free block (B) | Display / Weather / HTTP stack headroom (B) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before candidate | 69,632 / 131,072 | 99,268 | 6,188 | 73,716 | 1,396 / 3,336 / 2,680 |
+| After candidate restart | 61,440 / 131,072 | 100,324 | 77,904 | 94,196 | 1,392 / 6,040 / 2,628 |
+| Sixth saved cycle | 65,536 / 131,072 | 98,004 | 1,904 | 90,100 | 1,392 / 3,412 / 2,548 |
+| Restored and saved | 61,440 / 131,072 | 97,988 | 1,904 | 90,100 | 1,392 / 3,412 / 2,548 |
+
+All six large-configuration cycle samples showed 65,536 B used. The
+fixture baseline included the deliberately padded backup. Final mounted
+headroom was 69,632 B. These are sampled allocation values and cannot
+establish peak allocation inside a save. No firmware allocation failure,
+watchdog, stack overflow or unexpected restart was observed. The 1,904 B
+watermark remains supporting evidence for RES-01. Local fixture, serial
+and JSON evidence is in `.pio/step3464-persistence/`.
+
+RES-02 is addressed within the accepted capacity, Wokwi Basic and
+deterministic host scope. The existing partition layout and compressed
+asset budget remain in force. Native interrupted-write recovery and
+electrical power-loss verification remain deferred to Step 32.
+
+### Step 34.6.5 final integration acceptance
+
+Step 34 is complete within the verified scope. Final acceptance reuses
+the accepted standard builds and ELF checks, HTTP and browser results,
+configuration persistence and administration acceptance, compressed
+packaging and delivery, and the Step 34.6.3 Wokwi runtime verification
+of 24 min 17 s and 859 successful HTTP requests. The Step 34.6.4 final
+REST and diagnostics smoke test supplies the last runtime sample.
+No separate stability workload was run.
+
+All nine normal artifacts matched the accepted Step 34.6.2 baseline.
+Normal LittleFS SHA-256 remains
+`7e7db373b90855ef28a93672d0666a5f214f9c3476a876382372a2a099fac1ad`.
+Firmware, schema 17, partitions and packaging are unchanged.
+`git diff --check` passed. RES-01, UX-27 and the existing physical
+findings remain open in Step 32. Step 35 Wi-Fi provisioning and
+recovery is next.

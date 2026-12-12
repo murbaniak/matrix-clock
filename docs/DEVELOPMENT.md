@@ -1664,6 +1664,23 @@ Listener startup retries are logged separately from the workload phases.
 Weather may also retry its upstream HTTPS request independently of the
 local REST listener.
 
+### Step 34.6.4 disposable persistence verification
+
+Use the accepted Wokwi Basic artifacts and the same disposable project
+layout. Unpack its copied LittleFS with the Group C geometry. For the
+recovery case, copy the valid configuration to `config.backup.json`,
+pad it with trailing JSON spaces to 16,384 B, and replace only the
+primary with malformed JSON. Repack and unpack the disposable image
+to check the fixture before launch. Confirm backup recovery in serial
+output. Use ETag-checked PATCH requests and wait for saved after each
+revision. Compare the entire configuration before and after restart,
+and verify full saved equality after restoration. Read mounted allocation
+from Diagnostics before and after the persistence cycles.
+
+The deterministic host fault covers configuration promotion and recovery
+logic. Step 32 retains native LittleFS and electrical power interruption
+verification on disposable physical storage.
+
 | Phase | Workload |
 | --- | --- |
 | A | Wait for saved configuration, NTP synchronization and valid Weather. Take initial and settled snapshots. |

@@ -133,8 +133,8 @@ Step 34 is ready to begin under the
 | 34.5.3 | Complete. Acceptance closed with UX-27 deferred and resource and storage work retained in Step 34.6. |
 | 34.6.1 | Complete. Accepted gzip level 6 and retention of the existing flash layout. |
 | 34.6.2 | Complete. Verified gzip-only Wokwi packaging and authenticated delivery passed all 62 Wokwi Basic acceptance checks. |
-| 34.6.3 | Next. Verify runtime memory and resource use (RES-01). |
-| 34.6.4 | Verify storage and persistence robustness (RES-02). |
+| 34.6.3 | Complete within Wokwi Basic scope. The largest settled block held at 57,332 B across four focused refreshes. RES-01 remains open for Step 32 physical verification. |
+| 34.6.4 | Next. Verify storage and persistence robustness (RES-02). |
 | 34.6.5 | Complete final integration and stability acceptance. |
 
 **Step 34.4.2.1**
@@ -174,18 +174,16 @@ Step 34 is ready to begin under the
 **Step 34.6.2**
 
 - HTTP-01 is closed as a non-reproduced observation. The initial empty-header timeout has an unknown cause. See the [final acceptance record](PROJECT_STATUS.md#step-3462-final-acceptance).
-- Step 34.6.3 is next for RES-01. Step 34.6.4 retains RES-02. UX-27 and the existing hardware findings remain open for Step 32.
+- Step 34.6.3 completed runtime resource verification within Wokwi Basic scope. Step 34.6.4 is next and retains RES-02. RES-01, UX-27 and the existing hardware findings remain open for Step 32.
 
 RES-01 also belongs to Step 32 physical validation. Investigate the 5,816 B
 minimum free heap observed during Step 34.4.2 and the 3,052 B minimum
 observed during Step 34.4.2.1, plus the 3,444 B minimum and reduced largest free block observed during Step 34.4.3.1.
 
-Step 34.6 retains RES-01, including the 1,280 B heap low-water mark observed in Step 34.4.4, continued RES-02 monitoring, controlled in-flight
-Weather and network interruption checks, maximum-sized configuration
-persistence, interrupted-write recovery and long-duration resource and
-stability verification. Step 32 retains physical resource, interruption
-and stability checks where applicable, plus RT-03, sensor, cold-start and
-software restart verification.
+Step 34.6.4 retains RES-02, maximum-sized configuration persistence and
+interrupted-write recovery. Step 32 retains the RES-01 resource and
+interruption checks, including the historical 1,280 B heap low-water
+mark, along with RT-03, sensor, cold-start and software restart verification.
 
 Keep endpoints within controlled development testing until HTTP Basic
 authentication is operational on every route. Initial deployment is limited
@@ -222,10 +220,14 @@ and runtime resource measurements. The full checklist remains open.
 - Verify native factory reset interruption and recovery, including credential
   clearing and preservation of unrelated storage.
 - Verify HTTP listener shutdown and single-instance restart after Wi-Fi loss
-  and recovery in a REST-capable build. Test concurrent clients and peak
-  overlap with weather HTTPS and persistence.
-- Record runtime free and minimum heap, largest contiguous free block and stack
-  headroom per task. Revisit long-running stability and fragmentation. Re-measure
+  and reconnection in a REST-capable build. Interrupt the actual Wi-Fi link
+  during Weather HTTPS and verify service recovery.
+- For RES-01, record cold-start and runtime free heap, the cumulative minimum,
+  largest contiguous free block and stack headroom per task. Repeat Weather
+  HTTPS retrieval with representative REST requests and configuration
+  persistence, and confirm the overlap. Assess the minimum watermark,
+  largest-block stability, heap recovery and long-duration resource stability.
+  Check for allocation failures, watchdogs and stack exhaustion. Re-measure
   HTTP task stack and heap once authentication and mutation endpoints exist.
   Measure detailed custom-authentication and password derivation timing,
   physical ESP32 performance, peak concurrent resource use and long-term stability.

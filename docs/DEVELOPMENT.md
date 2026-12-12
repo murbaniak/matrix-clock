@@ -1605,3 +1605,85 @@ boot, watchdog, stack overflow or allocation failure during the test.
 The probe writes `group-c-serial.log` into the fixture directory. Stop the
 isolated simulation when done. No rebuild or replacement of the normal image
 is needed.
+
+### Step 34.6.3 paced Wokwi Basic resource verification
+
+Use the accepted Basic firmware and gzip LittleFS package. Stop any previous
+simulator, close its tab, and launch a fresh normal Wokwi simulation. Let its
+listener become available at localhost:8180 and leave the simulator tab visible.
+Use disposable simulated flash, factory-default Weather and NTP enabled, and
+an administrator password for that session. Keep the web browser and other
+REST clients idle while the workload runs. A fresh tab allows the run's
+low-water mark to be attributed to this boot.
+
+Run the consolidated workload from the repository root. It prompts for the
+Wokwi administrator password.
+
+```powershell
+& "$env:USERPROFILE/.platformio/penv/Scripts/python.exe" test/runtime-resources.py
+```
+
+Allow approximately 15–20 minutes. No manual clicks are required during the
+workload. Retain the printed evidence directory and its `results.json`, which
+includes HTTP statuses and durations, boot and revision evidence, per-phase
+resource summaries and restoration status. Output defaults to the ignored
+`.pio/step3463-runtime` directory. If using a disposable project that already
+forwards the simulator UART with RFC2217, add `--serial-port <forwarded-port>`.
+This uses the existing PySerial dependency to capture timestamped
+`serial.log` without changing normal Wokwi or firmware configuration.
+The normal manifest has no UART forward.
+
+For the targeted RES-01 follow-up, use only the Weather mode. Open the
+disposable Wokwi project whose location is saved in
+`.pio/step3463-weather-fixture-path.txt`. Its accepted firmware and
+LittleFS copies are separate from the normal image and it forwards HTTP
+and RFC2217 on ports 8183 and 4183. Stop the normal simulator first. Run
+the command, then start the disposable diagram promptly so the capture
+can include startup. Use the simulator's administrator password at the
+prompt and leave the disposable simulator tab visible.
+
+To recreate the disposable project, copy `diagram.json`, `wokwi.toml`,
+`flasher_args.json`, the ELF and the binaries referenced by the flash
+manifest into an ignored directory, preserving the manifest-relative
+paths. In the copied `wokwi.toml` set `rfc2217ServerPort = 4183` under
+`[wokwi]` and change the forwarding source to `localhost:8183`.
+Open that copy as a separate VS Code folder and use a fresh simulation.
+
+```powershell
+& "$env:USERPROFILE/.platformio/penv/Scripts/python.exe" test/runtime-resources.py --weather-cycles 4 --port 8183 --serial-port 4183 --output .pio/step3463-weather
+```
+
+The focused report records the first observation and four further
+refreshes. Three use only the required Weather control requests and
+resource sampling. The third refresh also exercises a gzip request,
+configuration read and persisted display edit. The serial window and
+timed HTTP evidence determine whether these requests and saving overlap
+the Weather retrieval. The lowest sample within the window and the
+lowest sample while Weather was unavailable are reported separately.
+Listener startup retries are logged separately from the workload phases.
+Weather may also retry its upstream HTTPS request independently of the
+local REST listener.
+
+| Phase | Workload |
+| --- | --- |
+| A | Wait for saved configuration, NTP synchronization and valid Weather. Take initial and settled snapshots. |
+| B | Eight paced rounds of Configuration, System, Diagnostics, Sensors, Display and three gzip GETs. Four rounds overlap one configuration GET with the shell request. Assets must decode exactly to the source bytes. |
+| C | Ten ETag-checked small or combined display PATCHes. Check one revision per mutation, saved persistence, active display and periodically sampled resources. Restore all touched fields and verify the entire saved configuration matches the original. |
+| D | Disable and re-enable Weather through the normal writable controls to request one fresh observation. Pace REST and gzip requests alongside an ETag-checked display mutation and persistence sampling. Restore the original configuration again. |
+| E | Run the existing deterministic Weather host fixture separately for Wi-Fi gating, retry and obsolete-result handling. Live transport interruption remains deferred if the disposable simulator cannot reproduce it safely. |
+| F | Collect paced recovery samples for about five minutes and check saved configuration, Wi-Fi, display, Weather, NTP and boot continuity. |
+
+The D report distinguishes scheduled activity from evidence that a request
+ran inside a timestamped Weather retrieval window. A saved ETag observed
+inside that window is evidence of completed persistence there. Without a
+captured request window, overlap remains unproven even if a fresh Weather
+observation and a successful save were sampled. The cumulative minimum
+heap reflects this boot, and a decrease identifies an interval between
+samples. It does not identify the allocation responsible. Largest-block
+ratios describe the sampled distribution and do not diagnose fragmentation.
+
+The harness restores its own fields after a recoverable failure using a
+fresh ETag. An unexpected boot or an outside edit to a touched field
+blocks automatic restoration and is reported. If the process is stopped
+forcibly or the device remains unreachable, discard the disposable
+simulation and start from the accepted image.

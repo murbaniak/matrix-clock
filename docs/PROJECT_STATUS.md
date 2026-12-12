@@ -3899,3 +3899,268 @@ SHA-256 remains `7e7db373b90855ef28a93672d0666a5f214f9c3476a876382372a2a099fac1a
 The review found no reason to repeat builds, ELF checks or tests.
 `git diff --check` passed. Step 34.6.3 runtime memory and resource
 verification is next.
+
+### Step 34.6.3 runtime resource investigation
+
+Baseline `c77a66e651a762ba9d89188a1876ff489166531a`. This checkpoint
+uses the existing accepted Wokwi Basic firmware and normal gzip image.
+[The paced runtime harness](../test/runtime-resources.py) records HTTP
+status and durations, configuration revisions and save state, boot ID,
+asset fidelity and sampled resource metrics. It restores touched settings
+and compares the full saved configuration with the initial saved content.
+See the [run procedure](DEVELOPMENT.md#step-3463-paced-wokwi-basic-resource-verification).
+
+The Step 34.4.4 complete location workflow observed a 1,280 B boot-wide
+minimum, and Step 34.6.2 observed 9,976 B in its separate manual acceptance
+boot. The earlier save-path correction replaced fixed 16 KiB buffers with
+exact serialization and one compact comparison buffer. The original
+allocation failure was not identified. Current storage still allows up to
+16 KiB per file and verifies the staged file before promotion.
+[Storage serialization and comparison](../src/config/ConfigurationStorage.cpp#L297)
+
+The HTTP reader holds an owner snapshot, builds a JSON document and allocates
+the measured response bytes. PATCH can briefly hold incoming JSON, a canonical
+candidate document, and typed configuration and validation allocations.
+Deferred persistence adds candidate, exact serialization and comparison work.
+Compressed assets use a separate 1,024 B per-response buffer. Weather and
+geocoding run against the same HTTPS transport, with TLS state, an up-to-16 KiB
+response limit and JSON parsing. At startup, location resolution and its
+persistence can occur near the first Weather fetch. Cross-task overlap
+between HTTPS and configuration read, mutation or save work is a plausible
+peak path. It requires timing evidence to establish for an individual run.
+[HTTP response path](../src/services/RestDevelopmentServer.cpp#L757) ·
+[Configuration owner](../src/config/ConfigurationManager.cpp#L914) ·
+[HTTPS path](../src/services/HttpsJson.cpp#L131)
+
+The diagnostics sample internal byte-addressable heap. Current free heap,
+the cumulative minimum and the largest contiguous free block answer
+different questions. ESP-IDF adds per-region low-water marks, which may
+have occurred at different times. The minimum field is therefore not a
+simultaneous total-free sample. HTTP and Weather allocate 8,192 B stacks and the display
+task allocates 4,096 B. Diagnostics expose their task stack high-water marks.
+The HTTP resource sample itself is taken while handling a request. Measures
+from different boots or phases cannot identify an allocation without a matching
+trace. [REST diagnostics](../src/services/RestDevelopmentServer.cpp#L814) ·
+[ESP-IDF heap API](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-reference/system/mem_alloc.html)
+
+Phase E's existing Weather host fixture was compiled on the host and passed.
+It covers Wi-Fi gating, transient provider failure and retry, a generation
+change while a result is in flight, stale/obsolete result rejection and
+recovery through a later fresh observation. This does not exercise a real
+network outage. The normal Wokwi diagram has no controlled Wi-Fi/HTTPS fault
+fixture, and the REST API does not expose live Wi-Fi mutation. Physical or
+controlled transport interruption remains deferred to Step 32. No firmware or
+diagnostic-level changes were made.
+
+#### Wokwi Basic runtime results
+
+The bounded run took 936.1 seconds (15 min 36 s) on the accepted image and
+finished on one configuration boot ID. The harness recorded 428 successful
+HTTP requests, including one preflight request and 15 PATCHes. Both
+restoration passes reported saved and matched the original configuration
+digest. The last revision was 17. The live intervals below are sampled
+diagnostics. Values are bytes unless noted.
+
+| Phase | Free heap start → end (lowest sampled) | Cumulative minimum start → end | Largest block start → end (lowest sampled) | Largest / free start → end | LittleFS used start → end |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A — startup and baseline | 100,308 → 99,560 (39,112) | 79,932 → 1,300 | 94,196 → 90,100 (18,420) | 93.9% → 90.5% | 49,152 → 57,344 |
+| B — REST and gzip delivery | 99,152 → 99,604 (99,152) | 1,300 → 1,300 | 90,100 → 90,100 (90,100) | 90.9% → 90.5% | 57,344 → 57,344 |
+| C — configuration and persistence | 99,340 → 98,032 (98,032) | 1,300 → 1,300 | 90,100 → 90,100 (90,100) | 90.7% → 91.9% | 57,344 → 57,344 |
+| D — combined Weather activity | 98,032 → 98,892 (40,588) | 1,300 → 1,300 | 90,100 → 57,332 (17,396) | 91.9% → 58.0% | 57,344 → 57,344 |
+| E — interruption | Live deferred, host fixture passed | — | — | — | — |
+| F — recovery | 98,892 → 99,148 (98,888) | 1,300 → 1,300 | 57,332 → 57,332 (57,332) | 58.0% → 57.8% | 57,344 → 57,344 |
+
+| Phase | HTTP requests / failures | Min / median / max (ms) | Display / Weather / HTTP stack headroom start → end (B) |
+| --- | ---: | ---: | --- |
+| A | 21 / 0 | 156 / 218 / 3,156 | 1,336 / 6,044 / 2,904 → 1,336 / 3,336 / 2,676 |
+| B | 78 / 0 | 156 / 250 / 1,937 | 1,336 / 3,336 / 2,676 → 1,336 / 3,336 / 2,676 |
+| C | 171 / 0 | 156 / 312 / 2,828 | 1,336 / 3,336 / 2,676 → 1,336 / 3,336 / 2,596 |
+| D | 101 / 0 | 156 / 203 / 2,781 | 1,336 / 3,336 / 2,596 → 1,336 / 3,336 / 2,596 |
+| E | Host fixture only | — | — |
+| F | 56 / 0 | 156 / 187 / 2,110 | 1,336 / 3,336 / 2,596 → 1,336 / 3,336 / 2,596 |
+
+The 1,300 B cumulative low appeared in A between samples at 11,961 and
+23,071 ms uptime. Weather was still unavailable at the second sample.
+By 35,502 ms uptime Weather was valid, the resolved location revision
+reported saved and current free heap had recovered to 99,564 B. The
+watermark remained 1,300 B for the rest of the run. The interval
+identifies startup activity, but the responsible allocation and the
+instantaneous free heap at the low-water mark remain unknown.
+
+In D, sampled revision 16 was pending while Weather was unavailable and
+later reported saved with a fresh valid observation. Direct inspection
+of Wokwi terminal scrollback showed `retrieving`, authenticated REST
+traffic and an owner PATCH, then `Configuration saved` before the first
+fresh Weather observation. This establishes Weather, REST mutation and
+persistence overlap at the operation level. Exact allocator lifetimes and
+per-route timing are unavailable. The harness JSON records overlap as
+unproven by its automated rules because RFC2217 capture was not attached
+to this run. The supplemental console observation records the manual
+confirmation separately.
+
+Phase F ended with active display sequence, connected Wi-Fi, valid Weather,
+synchronized NTP and the original saved configuration. No HTTP failures or
+unexpected boot changes were recorded. Spot checks of the simulator terminal
+showed no unexpected failure markers. A continuous serial fault log was not
+collected. LittleFS reached 57,344 B during startup and stayed there through
+mutation, restoration and recovery.
+
+RES-01 remains open. Current heap recovered, and the largest block stayed
+57,332 B throughout recovery, 32,768 B below the settled pre-D reading.
+The ratio indicates a change in the distribution of free space on this
+boot. One trace cannot distinguish retained allocation placement from
+fragmentation or establish progressive degradation. The observed stack
+headroom and absence of request failures apply to this run. No firmware
+defect or universal threshold was established. Live Wi-Fi interruption
+and the physical checks remain for Step 32.
+
+Evidence is in the local ignored directory
+`.pio/step3463-runtime/20261212T092145210414Z/`, including `results.json`,
+`serial-observations.txt` and `overlap-observation.json`. The harness completed
+while the interaction was interrupted. The simulator was closed on resumption.
+Idle time after Phase F is outside the measured workload. The normal firmware
+artifacts, manifests and verified LittleFS image retained their accepted
+hashes. No firmware was rebuilt or modified.
+
+#### Targeted RES-01 source review
+
+The prior Step 34.4.4 location run also recorded a largest block settling
+at 57,332 B from 90,100 B. Several ESP32 memory-map entries are 32,768 B,
+and ESP-IDF coalesces adjacent compatible entries at heap initialization.
+The diagnostic reports the maximum allocatable block across eligible
+heaps with internal, byte-addressable memory. It does not identify the heap
+region or the allocation responsible for a change in that maximum.
+[ESP-IDF heap API](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-reference/system/mem_alloc.html)
+[ESP32 memory layout](https://github.com/espressif/esp-idf/blob/v5.5.5/components/heap/port/esp32/memory_layout.c#L61-L89)
+[Heap initialization](https://github.com/espressif/esp-idf/blob/v5.5.5/components/heap/heap_caps_init.c#L93-L125)
+
+The accepted SDK uses internal memory for Mbed TLS and symmetric
+16,384 B record-content limits. These limits do not include protocol
+overhead and do not describe a single 32,768 B allocation. The firmware
+uses a request-local secure client, ends the HTTP transaction before
+parsing JSON, and bounds the contiguous HTTPS body allocation at
+16,385 B. The configuration file cap is 16,384 B. These application
+bounds are below the prior settled 57,332 B block. That margin does not
+establish that the same space is available at overlapping transient peaks
+or for allocations with stricter capabilities. TLS teardown calls
+`mbedtls_ssl_free()`. Available diagnostics provide no per-region heap
+or allocation lifetime evidence to attribute the exact change to TLS,
+another allocation or allocator placement.
+[HTTPS implementation](../src/services/HttpsJson.cpp)
+[Configuration limit](../src/config/ConfigurationLimits.h)
+[Arduino secure client](https://github.com/espressif/arduino-esp32/blob/3.3.12/libraries/NetworkClientSecure/src/ssl_client.cpp)
+
+The Weather serial success message uses the general ESP-IDF heap APIs.
+Its free and minimum totals can differ from the capability-filtered REST
+diagnostics. The cycle measurements use the same REST counters throughout.
+
+#### Focused Wokwi Basic Weather run
+
+The follow-up used disposable copies of the accepted firmware and image
+at `c77a66e651a762ba9d89188a1876ff489166531a` on `main`. The serial
+capture showed POST completion, schema 17, Wi-Fi and NTP synchronization.
+The first Weather attempt returned retry status with no HTTP response at
+host monotonic time 35162.000 s. The scheduled retry produced a valid first
+observation at 35239.078 s. Basic serial does not log a second retrieval
+start marker while retrying. The startup in-window minimum therefore
+describes the first attempt. REST sampled 32,732 B free during the later
+retry interval before the observation was valid.
+
+At startup the first available REST sample showed a 94,196 B largest
+block. After the first Weather attempt the block recovered to 57,332 B
+and stayed at that value through startup settling. The focused run did
+not reproduce the exact prior 90,100 B pre-drop baseline. It did reach the
+same settled 57,332 B before any deliberate combined workload.
+
+Refreshes 1, 2 and 4 used Weather controls and diagnostics only. The
+enable operation itself uses normal saved configuration, so these cycles
+still include its routine persistence. Refresh 3 added a gzip shell GET,
+configuration GET and a persisted display timeout edit. The serial
+retrieval window was 35446.953–35463.468 s on the host monotonic clock.
+Inside that window, the owner PATCH completed at 35448.515 s, serial
+reported `Configuration saved` at 35458.578 s, and a configuration GET
+confirmed the new revision saved at 35458.703 s. The gzip shell returned
+HTTP 200 and decoded to the source bytes. It started before the serial
+boundary, so its exact overlap remains unconfirmed.
+
+| Cycle | Current free heap before / in-window minimum / settled (B) | Largest block before / phase minimum / settled (B) | Cumulative minimum at settle (B) | Host monotonic retrieval window (s) | Outcome |
+| --- | ---: | ---: | ---: | --- | --- |
+| Startup | 100,476 / 19,636 / 99,268 | 94,196 / 6,644 / 57,332 | 4,212 | 35146.562–35162.000 | First attempt retry, then valid |
+| 1 | 99,268 / 19,536 / 99,008 | 57,332 / 15,348 / 57,332 | 4,196 | 35285.421–35300.781 | Valid |
+| 2 | 99,008 / 22,048 / 99,008 | 57,332 / 11,252 / 57,332 | 4,196 | 35364.015–35379.578 | Valid |
+| 3, combined | 99,000 / 18,736 / 98,748 | 57,332 / 16,372 / 57,332 | 4,196 | 35446.953–35463.468 | Valid |
+| 4 | 98,488 / 31,144 / 98,748 | 57,332 / 16,372 / 57,332 | 4,196 | 35539.343–35558.015 | Valid |
+
+The minimum sampled Display, Weather and HTTP stack headroom in each
+cycle was 1,272 / 3,336 / 2,600 B. All cycles used boot ID
+`78b9d8866d00a2a59038b0212c745da1`. The timestamped serial log and
+REST samples are in `.pio/step3463-weather/20261212T104922419132Z/`.
+
+The run finished in 520.6 seconds with 431 HTTP 200 responses and one
+connection refusal before the listener became available. Serial captured
+one POST and no unexpected reboot, watchdog, stack overflow or confirmed
+allocation failure. The final schema 17 configuration matched the
+original in full and reported saved at revision 12. The final free heap
+was 98,748 B, and mounted LittleFS used 57,344 of 131,072 B.
+
+The settled largest block stayed at 57,332 B after the startup change
+and all four refreshes, including the combined cycle. The sampled
+transient blocks were smaller, and current free heap recovered
+after each cycle. This supports a bounded change in free-space distribution
+over the tested window. It does not establish the cause of the earlier
+exact 32,768 B change, allocator fragmentation or long-duration stability.
+Keep RES-01 open for Step 32 cold-start and overlapping Weather and
+persistence checks on physical hardware. Retain the prior 1,300 B and
+1,280 B watermark observations. A confirmed allocation failure,
+repeatable progression, or a demonstrated capacity shortfall would
+justify a narrower allocator investigation.
+
+The disposable simulator was stopped after restoration. All nine normal
+artifacts matched the accepted hash record, including both manifests
+and LittleFS SHA-256
+`7e7db373b90855ef28a93672d0666a5f214f9c3476a876382372a2a099fac1ad`.
+
+#### Step 34.6.3 final acceptance
+
+Complete within Wokwi Basic scope. Final review used `main` at
+`c77a66e651a762ba9d89188a1876ff489166531a` with the runtime changes applied.
+
+| Workload | Duration | Successful HTTP requests | Exceptions and limits |
+| --- | ---: | ---: | --- |
+| Initial runtime workload | 15 min 36 s | 428 | Zero HTTP failures |
+| Focused Weather workload | 8 min 41 s | 431 | One connection refusal before listener startup and one Weather retrieval without an HTTP response, followed by a successful automatic retry |
+| Combined | 24 min 17 s | 859 | Confirmed Weather and persistence overlap in both runs |
+
+Both runs verified full original configuration equality and saved status
+after restoration. No unexpected restart, confirmed allocation failure
+or stack exhaustion was observed. The existing deterministic Weather retry
+and obsolete-result fixture passed. Live Wi-Fi interruption is deferred
+to Step 32. Exact gzip delivery overlap in the focused run remains
+unconfirmed.
+
+RES-01 remains open for [Step 32 physical hardware verification](ROADMAP.md#step-32-physical-hardware-validation-milestone).
+Retain the historical 1,280 B watermark, the initial workload's 1,300 B
+watermark and the focused workload's 4,196 B watermark. The focused
+retrieval low was 18,736 B of sampled current free heap. The final
+settled free heap was 98,748 B and the settled largest block held at
+57,332 B across the four refreshes. No progressive largest-block
+degradation was observed and no progressive memory leak was confirmed.
+The earlier 32,768 B reduction remains unexplained.
+
+The cumulative watermark adds the individual minima of eligible heap
+regions, which can occur at different times. It cannot establish the
+simultaneous free-heap minimum or the allocation responsible. Periodic
+samples can miss shorter dips between observations. Settled allocation
+capacity cannot establish capacity at every overlapping peak. The current
+evidence does not justify firmware corrections or additional instrumentation.
+[ESP-IDF heap API](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-reference/system/mem_alloc.html)
+
+Final review covered bounded phases, socket inactivity timeouts, guarded
+configuration restoration, result reporting and reusable procedures.
+Runtime evidence remains in ignored local directories. The nine normal
+artifact hashes matched the accepted Step 34.6.2 baseline again.
+Firmware, schema, partitions and packaging were unchanged.
+`git diff --check` passed. The workloads, host fixture, builds and ELF
+checks were not repeated during finalization.
+
+Step 34.6.4 storage and persistence robustness is next and retains RES-02.

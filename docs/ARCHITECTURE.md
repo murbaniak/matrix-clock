@@ -101,6 +101,16 @@ inactivity timeout discard the candidate. Stored credentials remain
 available for normal reconnection. With no stored credentials, timeout
 leaves the service idle until an explicit request.
 
+The Wi-Fi task starts and stops SoftAP, handles bounded captive DNS
+requests and collects asynchronous scan results. The provisioning-only
+ESP-IDF HTTP server uses its own transient task so socket receives and
+sends cannot block radio polling. Its accepted sockets are bound to the
+AP interface. Handlers also require the AP local address and an associated
+client IP. Normal REST remains unavailable while the portal is open.
+Scan results are copied into twelve bounded slots and driver results
+are released. A verified and saved candidate keeps the portal open for
+eight seconds to report the station address before teardown.
+
 The sequence stores order and duration and can repeat a view. AUTO participates in
 automatic cycling through positive-duration slots and in SELECT navigation. MANUAL
 participates in SELECT navigation. OFF is skipped in both and cannot be activated

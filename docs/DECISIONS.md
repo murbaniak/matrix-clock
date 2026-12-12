@@ -436,5 +436,9 @@ verification. Provisioning expires after ten minutes without activity.
 Auto-submission of the open Wokwi guest credential is limited to the
 simulator and uses the same verification and NVS commit path.
 
-Step 35.2 owns SoftAP, captive DNS and portal integration. Step 35.1
-introduces no new user-facing provisioning entry point.
+Step 35.2 adds the WPA2 `MatrixClock-XXXX` access point and captive
+portal at `192.168.4.1`. The session uses a random password available
+through an internal snapshot for Step 35.3. The companion page is
+packaged as one gzip asset in both profiles. It counts toward the
+existing 32 KiB compressed asset cap. Provisioning confirmation uses
+an eight-second grace period to show the assigned station address.

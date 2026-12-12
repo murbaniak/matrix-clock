@@ -12,7 +12,7 @@ pio run -e esp32dev_wokwi
 | `esp32dev` | `data/` | Physical ESP32 profile, REST disabled |
 | `esp32dev_wokwi` | `data_wokwi/` | Basic diagnostics and REST on localhost port 8180 by default |
 
-[configure_wokwi.py](../scripts/configure_wokwi.py) checks and compresses the Wokwi web assets at build time. [prepare_filesystem.py](../scripts/prepare_filesystem.py) uses a verified input and image fingerprint to regenerate stale Wokwi images during normal builds. Explicit `pio run -e esp32dev_wokwi -t buildfs` always generates and verifies a fresh candidate. Production retains its existing `data` packaging and checks for a missing image, partition size changes, and newer `config.json`. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
+[configure_wokwi.py](../scripts/configure_wokwi.py) packages the Wokwi web assets and [configure_provisioning.py](../scripts/configure_provisioning.py) packages the standalone portal with the Production configuration. Both use verified gzip packaging and the 32 KiB compressed asset cap. [prepare_filesystem.py](../scripts/prepare_filesystem.py) uses input and image fingerprints for normal builds. Explicit `buildfs` builds and verifies a fresh candidate. [prepare_wokwi.py](../scripts/prepare_wokwi.py) stages `boot_app0.bin` and checks the firmware and flash artifacts after filesystem preparation.
 
 Launch Wokwi from the project in VS Code after building the simulation environment. [wokwi.toml](../wokwi.toml) points at the Wokwi ELF and [flasher_args.json](../flasher_args.json), which stages the bootloader at `0x1000`, partition table at `0x8000`, OTA initialization at `0xE000`, app at `0x10000` and LittleFS at `0x3D0000`. Both profiles use the same [4 MiB partition layout](HARDWARE.md#flash-layout). Recheck the manifest offsets if the board or partition table changes.
 
@@ -1705,6 +1705,18 @@ Run `python test/run-wifi-host.py` from a Visual Studio Developer PowerShell
 to exercise the provisioning task against deterministic radio and time
 substitutes. Extended diagnostics can be run separately using the
 [manual Extended and Basic restoration commands](#manual-extended-diagnostics).
+
+### Steps 35.2 and 35.3 Wokwi smoke test
+
+Use the standard builds, verified asset packaging and essential focused host
+tests for each increment. In normal Wokwi Basic, boot with the normal image
+and confirm Wi-Fi connects, REST responds through the usual forwarding and
+the Dashboard loads and refreshes. Stop after this brief smoke test.
+
+Actual Wi-Fi provisioning, portal interaction and active resource measurements
+belong to the [Step 32 physical checklist](HARDWARE.md#wi-fi-provisioning).
+The smoke test needs no simulator networking investigation, workarounds,
+additional harnesses or portal automation.
 
 | Phase | Workload |
 | --- | --- |

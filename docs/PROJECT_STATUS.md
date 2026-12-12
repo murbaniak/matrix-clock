@@ -4290,6 +4290,64 @@ Post-restart free heap was 99,380 B, with a 32,264 B minimum and a
 Display, Weather and HTTP stack headroom measured 1,336 B, 3,416 B and
 2,984 B respectively. NTP was synchronized.
 
-Physical credential erasure verification remains in Step 32. Step 35.2
-retains active provisioning resource assessment. No tests, builds or
+Physical credential erasure verification and active provisioning resource
+assessment remain in Step 32. No tests, builds or
 simulator runs were repeated for finalization.
+
+### Step 35.2 SoftAP and captive provisioning portal
+
+Implemented on `main` from `aedc0440ef22d575e67d881c05e9596f0611cdaa`.
+Provisioning starts a WPA2 access point and a standalone portal at
+`192.168.4.1`. The portal exposes asynchronous scanning, manual SSID
+entry, retry and cancellation. The Wi-Fi task keeps the existing
+verification and NVS commit path. After a successful save, the portal
+shows the station address during an eight-second completion window.
+The temporary access details are available through an internal snapshot
+for Step 35.3.
+
+The focused host fixture passed the AP endpoint address and association
+policy, input bounds, concurrent submission rejection, normal reconnect
+and teardown after success, cancellation and expiry. The six verified
+gzip packaging tests and portal script syntax check passed. Wokwi
+acceptance for Steps 35.2 and 35.3 is limited to a brief manual smoke
+test of existing connectivity, REST and Dashboard behavior. Actual
+provisioning runtime, end-to-end acceptance and active resource
+measurements are deferred to Step 32. No simulator or browser automation
+was run.
+[Wokwi smoke test](DEVELOPMENT.md#steps-352-and-353-wokwi-smoke-test)
+· [Physical provisioning checklist](HARDWARE.md#wi-fi-provisioning)
+
+Production Basic and Wokwi Basic passed
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` after a compile correction.
+Wokwi Extended passed a separate compile-only
+`pio run -e esp32dev_wokwi -j 6` with `-D DIAGNOSTICS_LEVEL=1`.
+
+| Build | Static RAM | Application flash | Change vs Step 35.1 |
+| --- | ---: | ---: | --- |
+| Production Basic | 73,756 B | 1,302,330 B | +664 B RAM, +44,932 B flash |
+| Wokwi Basic | 72,940 B | 1,317,642 B | +656 B RAM, +12,416 B flash |
+| Wokwi Extended, compile only | 60,976 B | 1,047,246 B | +648 B RAM, +144 B flash |
+
+The portal asset is 2,389 B gzip. The verified Wokwi bundle is
+24,165 B gzip, leaving 8,603 B under the 32 KiB cap. Production
+packages only the provisioning page with its configuration. Both
+images retain the 131,072 B LittleFS layout. The portal's HTTP server
+reserves a 6,144 B task stack while active. Active heap usage, stack
+headroom and recovery remain unmeasured on physical hardware.
+
+#### Step 35.2 final acceptance
+
+Accepted within the implementation, focused host, build, packaging and
+Wokwi Basic smoke verification scope. Manual smoke acceptance passed
+8/8 checks. Normal startup, Wi-Fi connectivity, NTP, Weather, matrix
+operation, Dashboard and REST functionality passed. REST confirmed
+schema 18.
+
+Final free heap was 98,640 B, with an 8,924 B minimum and a 90,100 B
+largest free block. Mounted LittleFS used 61,440 of 131,072 B. Display,
+Weather and HTTP stack headroom measured 1,328 B, 3,328 B and 2,836 B
+respectively. NTP was synchronized.
+
+Actual provisioning, end-to-end acceptance and active provisioning
+resource measurements remain deferred to Step 32. Step 35.3 remains
+unstarted. No tests, builds or simulator runs were repeated for finalization.

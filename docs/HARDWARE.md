@@ -114,3 +114,23 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
   backup and reset recovery, interrupted writes, and credential clearing.
 - Re-measure HTTP task stack and heap headroom once authentication and
   mutation endpoints are integrated.
+
+### Wi-Fi provisioning
+
+- On disposable storage, verify automatic entry with empty NVS and explicit
+  entry with stored credentials. Verify the Step 35.3 local controls and matrix
+  feedback, including session access details and their removal on exit.
+- Verify WPA2 association, a fresh temporary password per session, captive
+  discovery and direct portal access. Confirm LAN clients cannot use the portal
+  and AP clients cannot use normal administration routes.
+- Scan and rescan, check RSSI and security labels, and enter a hidden SSID.
+  Verify invalid credentials, retry, and rejection of concurrent submissions.
+  Check that a successfully verified candidate is saved, its IP is displayed
+  before teardown, and normal operation resumes without restarting.
+- Verify cancel and ten-minute inactivity with and without stored credentials.
+  Check that cancellation and failed verification preserve the previous NVS
+  record. Verify physical credential erasure and return to provisioning after
+  factory reset.
+- Measure free heap, minimum heap, largest free block and task stack headroom
+  before provisioning, during scanning and candidate verification, and after
+  SoftAP, DNS, HTTP and scan resources are released.

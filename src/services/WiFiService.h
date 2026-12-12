@@ -10,6 +10,7 @@
 
 #include "../config/WiFiConfig.h"
 #include "../config/WiFiCredentials.h"
+#include "ProvisioningPortal.h"
 
 class ConfigurationManager;
 
@@ -39,9 +40,15 @@ public:
     };
 
     Provisioning provisioning() const { return _provisioning.load(); }
+    enum class CandidateFailure : uint8_t { None, Connection, Persistence };
+    CandidateFailure candidateFailure() const { return _candidateFailure.load(); }
+    bool candidateQueued() const;
     bool requestProvisioning();
     bool submitCandidate(const WiFiCredentials& candidate);
     bool cancelProvisioning();
+    bool touchProvisioning();
+    bool copyProvisioningAccess(ProvisioningAccess& access) const { return _portal.copyAccess(access); }
+    uint32_t provisionedAddress() const { return _verifiedAddress.load(); }
     void commitVerifiedCandidate(ConfigurationManager& manager);
 
     uint32_t localAddress() const { return _localAddress.load(std::memory_order_relaxed); }
@@ -59,17 +66,24 @@ private:
     static constexpr UBaseType_t TaskPriority = 1;
     static constexpr BaseType_t TaskCore = 0;
     static constexpr uint64_t ProvisioningTimeoutMs = 10 * 60 * 1000;
+    static constexpr uint64_t CompletionGraceMs = 8000;
 
     std::atomic<uint32_t> _localAddress{0};
     WiFiConfig _config{};
     WiFiCredentials _credentials{};
     WiFiCredentials _candidate{};
-    std::mutex _provisioningMutex;
+    mutable std::mutex _provisioningMutex;
     std::atomic<Provisioning> _provisioning{Provisioning::Inactive};
+    std::atomic<CandidateFailure> _candidateFailure{CandidateFailure::None};
     uint64_t _lastProvisioningActivityMs = 0;
     bool _candidatePending = false;
     bool _cancelRequested = false;
     bool _disconnectCandidate = false;
+    ProvisioningPortal _portal;
+    std::atomic<bool> _portalOpen{false};
+    std::atomic<uint32_t> _verifiedAddress{0};
+    uint64_t _completionStartMs = 0;
+    bool _headlessSession = false;
 #ifdef WOKWI_SIMULATION
     bool _simulateGuest = false;
 #endif
@@ -85,7 +99,7 @@ private:
     void run();
 
     void update(uint64_t nowMs);
-    bool updateProvisioning(uint64_t nowMs, wl_status_t status);
+    bool updateProvisioning(uint64_t nowMs, wl_status_t status, bool scanReady);
     void discardCandidate();
 
     void startConnection();

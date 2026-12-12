@@ -4,6 +4,7 @@
 #include <initializer_list>
 
 #include "src/services/WiFiService.cpp"
+#include "src/services/ProvisioningInput.h"
 
 namespace
 {
@@ -13,6 +14,7 @@ namespace
     void* taskContext = nullptr;
     uint64_t now = 1000;
     unsigned commits = 0;
+    unsigned portalsStarted = 0, portalsStopped = 0;
     WiFiCredentials saved{};
     struct Finished {};
 
@@ -43,6 +45,15 @@ namespace
     }
 }
 
+bool ProvisioningPortal::start(WiFiService&)
+{
+    ++portalsStarted;
+    _http = this;
+    return true;
+}
+void ProvisioningPortal::stop() { ++portalsStopped; _http = nullptr; }
+bool ProvisioningPortal::poll(bool, bool) { return true; }
+
 void captureSerial(const char*) {}
 int64_t esp_timer_get_time() { return now * 1000; }
 void vTaskDelayUntil(TickType_t*, TickType_t delay) { now += delay; afterPoll(); }
@@ -67,6 +78,20 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
 
 int main()
 {
+    using namespace ProvisioningInput;
+    static_assert(acceptsPeer(Address, Address + 1, true));
+    static_assert(!acceptsPeer(Address, Address + 1, false));
+    static_assert(!acceptsPeer(0xc0a80101, Address + 1, true));
+    static_assert(!acceptsPeer(Address, 0xc0a80102, true));
+    static_assert(!acceptsPeer(Address, 0xc0a804ff, true));
+    WiFiCredentials parsed{};
+    const std::string longSsid(33, 's'), longPassword(65, 'p');
+    assert(copy("network", 7, "", 0, parsed) && parsed.password[0] == 0);
+    assert(!copy("", 0, "", 0, parsed));
+    assert(!copy(longSsid.data(), longSsid.size(), "", 0, parsed));
+    assert(!copy("network", 7, longPassword.data(), longPassword.size(), parsed));
+    assert(!copy("a\0b", 3, "", 0, parsed));
+
     ConfigurationManager manager;
     WiFiConfig config;
     config.enabled = true;
@@ -86,6 +111,7 @@ int main()
         [&] { expect(empty, Phase::Active, 0); assert(empty.cancelProvisioning()); },
         [&] { expect(empty, Phase::Inactive, 0); },
     });
+    assert(portalsStarted == 2 && portalsStopped == 2);
 
     WiFiService existing;
     assert(existing.begin(config, original));
@@ -94,7 +120,8 @@ int main()
         [&] { assert(existing.localAddress()); WiFi.disconnect(); },
         [&] { expect(existing, Phase::Inactive, 0); now += config.reconnectDelayMs; },
         [&] { expect(existing, Phase::Inactive, 0); assert(WiFi.starts == 2); assert(existing.requestProvisioning()); },
-        [&] { expect(existing, Phase::Active, 0); assert(existing.submitCandidate(candidate)); },
+        [&] { expect(existing, Phase::Active, 0); assert(existing.submitCandidate(candidate));
+              assert(!existing.submitCandidate(candidate)); },
         [&] { expect(existing, Phase::Verifying, 0); now += config.connectionTimeoutMs; },
         [&] { expect(existing, Phase::Failed, 0); assert(existing.submitCandidate(candidate)); },
         [&] { expect(existing, Phase::Verifying, 0); WiFi.connect(); },
@@ -108,9 +135,12 @@ int main()
         [&] { assert(existing.submitCandidate(candidate)); },
         [&] { expect(existing, Phase::Verifying, 0); WiFi.connect(); },
         [&] { expect(existing, Phase::Verified, 0); existing.commitVerifiedCandidate(manager); },
+        [&] { expect(existing, Phase::Succeeded, 1); assert(!existing.localAddress());
+              assert(!existing.requestProvisioning()); now += 8000; },
         [&] { expect(existing, Phase::Succeeded, 1); assert(existing.localAddress());
               assert(std::strcmp(saved.ssid, candidate.ssid) == 0 &&
                      std::strcmp(saved.password, candidate.password) == 0); },
     });
-    std::puts("PASS provisioning, verification, cancellation, inactivity, commit and reconnection");
+    assert(portalsStarted == portalsStopped);
+    std::puts("PASS interface policy, bounded inputs, concurrent submission, grace and terminal cleanup");
 }

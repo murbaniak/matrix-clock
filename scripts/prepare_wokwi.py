@@ -91,21 +91,5 @@ def prepare_wokwi(source, target, env):
     print()
 
 
-if set(COMMAND_LINE_TARGETS) & {"buildfs", "uploadfs", "uploadfsota"}:
-    def build_verified_filesystem(source, target, env):
-        env["WOKWI_FS_PACKAGE"](env, Path(target[0].get_abspath()), int(env["FS_SIZE"]),
-                                int(env["FS_PAGE"]), int(env["FS_BLOCK"]), force=True)
-
-    if "nobuild" not in COMMAND_LINE_TARGETS:
-        # Keep PlatformIO's filesystem target/emitter, but take ownership of the
-        # packer action so the accepted target is never written before verification.
-        image = env.File(env.subst("$BUILD_DIR/${ESP32_FS_IMAGE_NAME}.bin"))
-        env.Precious(image)
-        image.get_executor().set_action_list(
-            env.VerboseAction(build_verified_filesystem, "Building verified Wokwi LittleFS image")
-        )
-else:
-    env.AddPostAction(
-        "buildprog",
-        prepare_wokwi
-    )
+if not (set(COMMAND_LINE_TARGETS) & {"buildfs", "uploadfs", "uploadfsota"}):
+    env.AddPostAction("buildprog", prepare_wokwi)

@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
-ASSETS = ("index.html", "styles.css", "app.js")
+ASSETS = ("index.html", "styles.css", "app.js", "provision.html")
 GZIP_LEVEL = 6
 WEB_ASSET_BUDGET = 32 * 1024
 PACKER_ERROR = re.compile(r"\berror\b|file system is full|no more free space", re.I)
@@ -23,8 +23,9 @@ def compress(data):
     return output.getvalue()
 
 
-def load_package(data_dir):
-    sources = {f"web/{name}": (data_dir / "web" / name).read_bytes() for name in ASSETS}
+def load_package(data_dir, web_dir=None, assets=ASSETS):
+    web_dir = web_dir or data_dir / "web"
+    sources = {f"web/{name}": (web_dir / name).read_bytes() for name in assets}
     if any(not data for data in sources.values()):
         raise RuntimeError("Wokwi web assets must be nonempty")
     files = {"config.json": (data_dir / "config.json").read_bytes()}

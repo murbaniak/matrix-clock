@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi-Fi setup | Matrix Clock</title>
+<style>
+  :root{color-scheme:dark;font:16px system-ui,sans-serif;color:#e9eff7;background:#101720}
+  *{box-sizing:border-box}
+  body{margin:0;padding:clamp(1rem,5vw,3rem)}
+  main{max-width:32rem;margin:auto;padding:clamp(1rem,5vw,2rem);border:1px solid #354354;background:#19232f;border-radius:.85rem}
+  h1{font-size:1.5rem;margin:0 0 1.3rem}
+  label{display:block;margin:.95rem 0 .4rem}
+  input:not([type=checkbox]),select,button{min-height:2.75rem;font:inherit;border:1px solid #526478;border-radius:.4rem;padding:.5rem .65rem}
+  input:not([type=checkbox]),select{width:100%;background:#101720;color:inherit}
+  button{background:#26384b;color:inherit;cursor:pointer}
+  button[type=submit]{background:#86c8fc;color:#0c2237;font-weight:650}
+  button:disabled{opacity:.55;cursor:default}
+  .row{display:flex;gap:.55rem;align-items:center}
+  .actions{margin-top:1.2rem;justify-content:flex-end;flex-wrap:wrap}
+  #status{min-height:1.5rem;margin:1rem 0 0;color:#c7d7e8;overflow-wrap:anywhere}
+</style>
+<main>
+  <h1>Connect Matrix Clock to Wi-Fi</h1>
+  <form autocomplete="off">
+    <label for="networks">Available networks</label>
+    <div class="row">
+      <select id="networks"><option value="">Enter a network manually</option></select>
+      <button id="scan" type="button">Rescan</button>
+    </div>
+    <label for="ssid">Network name (SSID)</label>
+    <input id="ssid" maxlength="32" required spellcheck="false" autocapitalize="none">
+    <label for="password">Network password</label>
+    <input id="password" type="password" maxlength="64" autocomplete="new-password">
+    <label><input id="show" type="checkbox"> Show password</label>
+    <div class="row actions">
+      <button id="cancel" type="button">Cancel</button>
+      <button id="connect" type="submit">Connect</button>
+    </div>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const form = document.querySelector('form');
+const ssid = el('ssid'), password = el('password'), select = el('networks');
+const status = text => { el('status').textContent = text; };
+const encode = new TextEncoder();
+let stopped = false, submitting = false, waiting = false, knownNetworks = '';
+function busy(value) {
+  for (const id of ['networks', 'scan', 'ssid', 'password', 'show', 'connect']) el(id).disabled = value;
+}
+async function post(action, data) {
+  const headers = {'X-Provisioning': '1'};
+  if (data) headers['Content-Type'] = 'application/octet-stream';
+  const response = await fetch('/setup/' + action, {method:'POST', headers, body:data, cache:'no-store'});
+  if (!response.ok) throw new Error(await response.text());
+}
+async function scan() {
+  try { await post('scan'); status('Scanning for Wi-Fi networks…'); }
+  catch (error) { status(error.message); }
+}
+select.addEventListener('change', () => { ssid.value = select.value; });
+el('show').addEventListener('change', () => { password.type = el('show').checked ? 'text' : 'password'; });
+el('scan').addEventListener('click', scan);
+el('cancel').addEventListener('click', async () => {
+  try {
+    await post('cancel');
+    stopped = true;
+    password.value = '';
+    form.hidden = true;
+    status('Wi-Fi setup cancelled.');
+  } catch (error) { status(error.message); }
+});
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (submitting || waiting) return;
+  const name = encode.encode(ssid.value), secret = encode.encode(password.value);
+  if (!name.length || name.length > 32 || secret.length > 64) {
+    secret.fill(0);
+    status('Use an SSID of 1–32 bytes and a password of at most 64 bytes.');
+    return;
+  }
+  const body = new Uint8Array(1 + name.length + secret.length);
+  body[0] = name.length;
+  body.set(name, 1);
+  body.set(secret, 1 + name.length);
+  secret.fill(0);
+  password.value = '';
+  submitting = true;
+  busy(true);
+  try { await post('connect', body); waiting = true; status('Verifying the connection…'); }
+  catch (error) { busy(false); status(error.message); }
+  finally { body.fill(0); submitting = false; }
+});
+async function poll() {
+  if (stopped) return;
+  try {
+    const response = await fetch('/setup/status', {cache:'no-store'});
+    if (!response.ok) throw new Error();
+    const state = await response.json();
+    if (state.state === 'success') {
+      stopped = true;
+      password.value = '';
+      form.hidden = true;
+      status('Connected. Matrix Clock address: ' + state.ip);
+      return;
+    }
+    const networks = JSON.stringify(state.networks);
+    if (networks !== knownNetworks) {
+      const oldSelection = select.value;
+      select.replaceChildren(new Option('Enter a network manually', ''));
+      for (const network of state.networks)
+        select.add(new Option(network.ssid + ' · ' + network.rssi + ' dBm · ' + (network.secured ? 'Secured' : 'Open'), network.ssid));
+      select.value = oldSelection;
+      if (select.selectedIndex < 0) select.selectedIndex = 0;
+      knownNetworks = networks;
+    }
+    if (state.state === 'connecting') {
+      waiting = true;
+      busy(true);
+      status('Verifying the connection…');
+    } else if (state.state === 'failed' && waiting) {
+      waiting = false;
+      busy(false);
+      status(state.message || 'Connection failed. Check the network and retry.');
+    } else if (state.scan === 'failed' && !waiting && !submitting) {
+      status('Scan unavailable. Rescan or enter a network manually.');
+    } else if (state.scan === 'idle' && el('status').textContent.startsWith('Scanning')) {
+      status(state.networks.length ? 'Select a network or enter an SSID manually.' : 'No networks found. Enter an SSID manually or rescan.');
+    }
+  } catch { if (waiting) status('Reconnecting to the setup page…'); }
+  setTimeout(poll, 900);
+}
+scan();
+poll();
+</script>
+</html>

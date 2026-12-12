@@ -90,13 +90,16 @@ Step numbers are unchanged.
 | 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
 | 33 | Next in execution order. Application services and comprehensive versioned REST API. |
 | 34 | Complete within the accepted Wokwi Basic scope. [Design and coverage review](WEB_INTERFACE.md). |
-| 35 | Wi-Fi provisioning and recovery. Step 35.1 is complete within the verified scope. Step 35.2 is next. |
+| 35 | Wi-Fi provisioning and recovery. Steps 35.1 and 35.2 are complete within their verified scopes. Step 35.3 is next. |
 | 36 | Final integration and release readiness |
 
 Future client work includes a mobile application and home automation integration.
 
-Step 35.2 will integrate SoftAP and the captive portal with the Step 35.1
-lifecycle and assess resource use during active provisioning.
+Step 35.2 integrates SoftAP and the captive portal. Step 35.3 will connect
+the local controls and matrix feedback. Both increments use essential
+focused host tests, standard builds, verified asset packaging and a brief
+manual Wokwi smoke test of existing functionality. Step 32 owns
+[actual provisioning runtime, end-to-end acceptance and active resource measurements](HARDWARE.md#wi-fi-provisioning).
 
 ### Step 33 delivery order
 

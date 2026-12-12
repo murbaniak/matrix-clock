@@ -96,7 +96,18 @@ def prepare_filesystem(source, target, env):
 
 # Prevent recursive execution when building LittleFS.
 
-if "buildfs" not in COMMAND_LINE_TARGETS:
+if set(COMMAND_LINE_TARGETS) & {"buildfs", "uploadfs", "uploadfsota"} and "WOKWI_FS_PACKAGE" in env:
+    def build_verified_filesystem(source, target, env):
+        env["WOKWI_FS_PACKAGE"](env, Path(target[0].get_abspath()), int(env["FS_SIZE"]),
+                                int(env["FS_PAGE"]), int(env["FS_BLOCK"]), force=True)
+
+    if "nobuild" not in COMMAND_LINE_TARGETS:
+        image = env.File(env.subst("$BUILD_DIR/${ESP32_FS_IMAGE_NAME}.bin"))
+        env.Precious(image)
+        image.get_executor().set_action_list(
+            env.VerboseAction(build_verified_filesystem, "Building verified LittleFS image")
+        )
+else:
     env.AlwaysBuild("buildprog")
 
     env.AddPostAction(

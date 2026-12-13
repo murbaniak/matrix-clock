@@ -4699,3 +4699,55 @@ exercise those paths. RES-01 remains open for Step 32 physical hardware
 validation, and the OperationScheduler decision remains deferred.
 
 [Manual acceptance](DEVELOPMENT.md#step-357-manual-startup-sequencing-acceptance)
+
+### Step 35.8 Dashboard UI refinements
+
+Implemented on `main` from `13f8fefb6b8330c371731ff0a1b44356e0894792`.
+Display and Sensors lead the Dashboard, followed by Date & Time and
+Weather, then Network and Configuration. The card links use existing
+settings pages. Configuration opens System General, and Weather targets the
+Weather group in Services. Indicators follow the readings and use the
+existing REST states. Browser connectivity and device Wi-Fi remain separate.
+The sensor endpoint reports effective availability, validity and freshness.
+The Dashboard shows a waiting indicator while the first sensor response is
+pending. A received unavailable status does not identify its underlying cause.
+
+The old Refresh button already queued a Dashboard GET for System, Config,
+Display, Sensors and Diagnostics. Network and Configuration were covered
+by the first two routes. It had no progress feedback, and repeated clicks
+could re-add a route that had already completed. The button now tracks a
+single manual batch through the existing serialized poller. Snapshot
+timestamps advance only after successful reads. Manual browser acceptance
+confirmed the layout, hyperlinks, right-aligned status indicators and
+Refresh behavior. Step 35.8 is complete.
+
+JavaScript syntax, all 14 frontend host checks, the mocked Chromium
+Dashboard regression in three locales, and all six asset-budget tests
+passed. `pio run -e esp32dev -e esp32dev_wokwi -t buildfs` verified both
+normal LittleFS packages. The shared gzip assets total 27,814 B, leaving
+4,954 B under the 32 KiB cap. The normal Wokwi manifest resolves to the
+previously accepted Step 35.7 Basic firmware and the updated LittleFS image.
+This step made no firmware changes or rebuilds. Finalization reused the
+accepted test and packaging results.
+
+#### RES-01 normal Wokwi observation
+
+| Metric | Observed (B) |
+| --- | ---: |
+| Current free heap | 89,804 |
+| Cumulative minimum free heap | 7,248 |
+| Largest free block | 73,716 |
+| LittleFS used / total | 65,536 / 131,072 |
+| HTTP stack headroom | 2,708 |
+| Display stack headroom | 1,392 |
+| Weather stack headroom | 3,140 |
+
+The user observed significantly faster initial Weather retrieval following
+Step 35.7. The cumulative watermark was lower than in the controlled
+Step 35.7 startup trace. Additional browser activity is a possible
+contributor, and the cause remains unknown. The cumulative watermark sums
+per-region minima and is separate from the current free heap sample.
+RES-01 remains open for Step 32 physical validation. The
+OperationScheduler decision remains deferred.
+
+[Dashboard acceptance checklist](DEVELOPMENT.md#step-358-dashboard-acceptance)

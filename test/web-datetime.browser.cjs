@@ -32,6 +32,7 @@ async function check(browser, locale, hour) {
     littleFs: { usedBytes: 102400, totalBytes: 131072 },
     taskStackHeadroomBytes: { http: 3000, display: 1500, weather: 3300 }, ntp
   };
+  let holdSystem;
   await page.clock.install({ time: timestamp });
   await page.route('http://clock.test/**', async route => {
     const { pathname } = new URL(route.request().url());
@@ -39,7 +40,9 @@ async function check(browser, locale, hour) {
     switch (pathname) {
       case '/': return route.fulfill({ path: 'web/index.html' });
       case '/api/v1/config': return json(config, headers);
-      case '/api/v1/system': return json({ deviceName: 'Clock', wifi: { connected: true, ipv4: '10.0.0.1' } });
+      case '/api/v1/system':
+        if (holdSystem) await holdSystem;
+        return json({ deviceName: 'Clock', wifi: { connected: true, ipv4: '10.0.0.1' } });
       case '/api/v1/display': return json({ viewId: 'time', mode: 'manual', brightnessMode: 'manual', outputBrightness: 128 });
       case '/api/v1/sensors': return json(sensors);
       case '/api/v1/diagnostics': return json(diagnostics);
@@ -51,7 +54,12 @@ async function check(browser, locale, hour) {
     const dashboard = page.locator('#dashboard');
     const cards = dashboard.locator('.panel');
     assert.deepEqual(await cards.locator('h2').allTextContents().then(labels => labels.map(label => label.trim())),
-      ['Date & Time', 'Weather', 'Display', 'Sensors', 'Network', 'Configuration']);
+      ['Display', 'Sensors', 'Date & Time', 'Weather', 'Network', 'Configuration']);
+    assert.deepEqual(await cards.locator('h2 a').evaluateAll(links => links.map(link => link.hash)),
+      ['#display', '#sensors', '#services', '#clock-weather', '#system-network', '#system']);
+    assert.deepEqual(await dashboard.locator('.panel').nth(3).locator('dt').allTextContents()
+      .then(labels => labels.map(label => label.trim())),
+    ['Weather status', 'Outdoor temperature', 'Resolved location', 'Sample age']);
     const columns = () => cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
     await page.setViewportSize({ width: 1280, height: 900 });
     let positions = await columns();
@@ -73,6 +81,11 @@ async function check(browser, locale, hour) {
     await expect('outdoor-age', '2 s');
     await expect('light', 'Disabled');
     await expect('presence', 'Unavailable');
+    for (const [name, icon] of [['indoor', 'success'], ['light', 'unavailable'], ['presence', 'error']]) {
+      assert.equal(await dashboard.locator(`[data-status-icon="${name}"]`).getAttribute('href'), '#icon-' + icon);
+      assert.ok(await value(name).locator('..').getAttribute('title'));
+    }
+    assert.equal(await page.locator('[data-status-icon="connection"]').getAttribute('href'), '#icon-success');
     assert.match(await value('outdoor').textContent(), /10.*C/);
     assert.equal(await dashboard.locator('[data-value="ntp-count"]').count(), 0);
 
@@ -137,10 +150,27 @@ async function check(browser, locale, hour) {
     await expect('ntp', 'Simulated');
     assert.equal(await value('ntp-time').textContent(), '\u2014');
     if (locale === 'en-US') {
+      let releaseSystem;
+      holdSystem = new Promise(resolve => { releaseSystem = resolve; });
+      try {
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        const refreshing = page.getByRole('button', { name: 'Refreshing…', exact: true });
+        await refreshing.waitFor();
+        assert.equal(await refreshing.getAttribute('aria-busy'), 'true');
+        await refreshing.evaluate(button => { button.click(); button.click(); });
+      } finally {
+        releaseSystem();
+        holdSystem = null;
+      }
+      await page.getByRole('button', { name: 'Refresh', exact: true }).waitFor();
       // Keep a Services draft while the device accepts new locations.
       await servicesLink.click();
       const postal = services.getByLabel('City or postal code', { exact: true });
       await postal.fill('4000');
+      const refreshButton = page.getByRole('button', { name: 'Refresh', exact: true });
+      await refreshButton.click();
+      await refreshButton.waitFor();
+      assert.equal(await postal.inputValue(), '4000');
       await page.locator('.navigation a[href="#dashboard"]').click();
       await dashboard.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
       await expect('weather-location', 'Zurich');

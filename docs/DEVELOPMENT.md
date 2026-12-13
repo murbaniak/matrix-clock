@@ -1887,3 +1887,27 @@ configuration between runs.
   along with recovered current free heap and largest block. Record any
   improvement without treating the warm reference readings (22,604 B and
   22,600 B) as thresholds.
+
+### Step 35.8 Dashboard acceptance
+
+Open the normal Wokwi project with the verified LittleFS image and refresh
+the browser to load the updated assets.
+
+- Check two-column order: Display / Sensors, Date & Time / Weather,
+  Network / Configuration. Narrow the viewport and check the same order
+  in one column. Tab through all six linked headings and confirm their
+  destinations, including Weather in Services and Network under System.
+- Check that Weather starts with its status, followed by temperature,
+  resolved location and sample age. Check the Wi-Fi status and Persistence
+  status labels, the Restart required row and the card footers.
+- Check that icons appear after their text, align at the right and match
+  the state. Check sensor sample-age alignment and hover descriptions.
+  Verify a valid zero or no-presence reading is healthy, and inspect
+  disabled, waiting, stale, invalid and unavailable readings where available.
+- Compare the global browser connection indicator with device Wi-Fi.
+  Press Refresh and check the progress label, then check the updated
+  timestamps after successful responses. Repeat clicks during a slow
+  response and check that progress clears after completion or failure.
+  When a read fails, its previous timestamp should remain Last known.
+- Leave a draft in a settings page, press Refresh and confirm the input
+  and unsaved state remain intact. Discard the draft when finished.

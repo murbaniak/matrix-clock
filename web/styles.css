@@ -8,6 +8,7 @@
   --accent: #88e2cf;
   --active: #203d3d;
   --error: #ffadab;
+  --warning: #f2c578;
 }
 
 * { box-sizing: border-box; }
@@ -155,7 +156,19 @@ h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
 }
 .status-icon { color: var(--muted); }
 .status-icon:has([href="#icon-success"]) { color: var(--accent); }
-.status-icon:has([href="#icon-warning"]) { color: var(--error); }
+.status-icon:has([href="#icon-warning"]) { color: var(--warning); }
+.status-icon:has([href="#icon-error"]) { color: var(--error); }
+.status-icon, #refresh .icon { width: 1rem; height: 1rem; }
+.metrics dd.status-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1rem;
+  column-gap: .35rem;
+  align-items: baseline;
+}
+.status-reading .icon { align-self: start; margin-top: .28em; }
+.sensor-reading small { grid-column: 1; }
+.header-status .status, #refresh { display: inline-flex; align-items: center; gap: .35rem; }
+#refresh[aria-busy="true"] { cursor: progress; }
 .metrics { margin: .4rem 0 0; }
 .metrics div {
   display: flex;

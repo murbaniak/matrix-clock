@@ -18,6 +18,60 @@ function fixture() {
   return script => vm.runInContext(script, context);
 }
 
+test('Dashboard status glyphs represent reported state rather than value truthiness', () => {
+  const run = fixture();
+  for (const [glyph, states] of Object.entries({
+    success: ['valid', 'synchronized', 'saved', 'connected'],
+    warning: ['pending', 'stale', 'overdue', 'waiting', 'connecting', 'retrying', 'throttled'],
+    error: ['invalid', 'unavailable', 'disconnected', 'offline', 'auth', 'failed'],
+    unavailable: ['disabled', 'simulated', null]
+  }))
+    for (const state of states) assert.equal(run(`statusGlyph(${JSON.stringify(state)})`), glyph);
+  assert.equal(run("reading({ status: 'valid', lux: 0 }, sample => sample.lux)"), 0);
+  assert.equal(run("reading({ status: 'valid', moving: false, stationary: false }, () => 'No presence')"),
+    'No presence');
+});
+
+test('Dashboard Refresh coalesces clicks and uses the serialized poller', async () => {
+  const run = fixture();
+  run(`
+    const requested = [];
+    let resolveRead;
+    render = () => {};
+    schedule = () => {};
+    decode = (_route, response) => response;
+    observeConfig = () => {};
+    readRest = (route, edit) => {
+      if (edit) throw new Error('Unexpected write');
+      requested.push(route);
+      return new Promise(resolve => { resolveRead = resolve; });
+    };
+    let pending;
+    mode = 'connected';
+    refresh(true);
+    pending = runNext();
+  `);
+  assert.equal(run("activeRequest === 'system' && manualRefresh.size === 5"), true);
+  await run('refresh(true); runNext()');
+  assert.equal(run('requested.join()'), 'system');
+  await run("resolveRead({ wifi: { connected: true } }); pending");
+  for (const route of ['config', 'display', 'sensors', 'diagnostics']) {
+    run('pending = runNext()');
+    assert.equal(run('activeRequest'), route);
+    await run('resolveRead({}); pending');
+  }
+  assert.equal(run('requested.join()'), 'system,config,display,sensors,diagnostics');
+  assert.equal(run('manualRefresh.size'), 0);
+  assert.equal(run('Object.values(snapshots).every(entry => entry.at > 0)'), true);
+  await run(`
+    const previous = snapshots.system;
+    readRest = () => { throw new RestFailure('network', 'Connection failed'); };
+    refresh(true);
+    runNext()
+  `);
+  assert.equal(run("mode === 'offline' && manualRefresh.size === 0 && snapshots.system === previous"), true);
+});
+
 test('System uptime uses whole seconds and keeps subordinate units across boundaries', () => {
   const run = fixture();
   const cases = [

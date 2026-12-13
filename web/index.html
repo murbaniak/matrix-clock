@@ -21,6 +21,7 @@
     <symbol id="icon-system" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/><rect x="10" y="10" width="4" height="4"/></symbol>
     <symbol id="icon-success" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
     <symbol id="icon-warning" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 7v4m0 3h.01"/></symbol>
+    <symbol id="icon-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
     <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></symbol>
     <symbol id="icon-restart" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></symbol>
     <symbol id="icon-unavailable" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
@@ -34,8 +35,8 @@
       <span data-value="device-name">Matrix Clock</span>
     </a>
     <div class="header-status">
-      <p id="connection" class="status" role="status">Connecting</p>
-      <button id="refresh" type="button">Refresh status</button>
+      <p id="connection" class="status" role="status"><span id="connection-text">Connecting</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="connection" href="#icon-unavailable"/></svg></p>
+      <button id="refresh" type="button"><span id="refresh-label">Refresh</span><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-restart"/></svg></button>
     </div>
   </header>
   <div class="shell">
@@ -54,26 +55,7 @@
         <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
         <div class="dashboard">
           <div class="panel">
-            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-clock"/></svg> Date &amp; Time</h2>
-            <dl class="metrics">
-              <div><dt>NTP status</dt><dd><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="ntp" href="#icon-unavailable"/></svg> <span data-value="ntp">Unavailable</span></dd></div>
-              <div><dt>Last successful sync</dt><dd data-value="ntp-time">&#8212;</dd></div>
-              <div><dt>Sync age</dt><dd data-value="ntp-age">&#8212;</dd></div>
-            </dl>
-            <p class="sample" data-value="diagnostics-time"></p>
-          </div>
-          <div class="panel">
-            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-weather"/></svg> Weather</h2>
-            <dl class="metrics">
-              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-temperature"/></svg> Outdoor temperature</dt><dd data-value="outdoor">&#8212;</dd></div>
-              <div><dt>Resolved location</dt><dd data-value="weather-location">&#8212;</dd></div>
-              <div><dt>Weather status</dt><dd><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="weather" href="#icon-unavailable"/></svg> <span data-value="weather">Unavailable</span></dd></div>
-              <div><dt>Sample age</dt><dd data-value="outdoor-age">&#8212;</dd></div>
-            </dl>
-            <p class="sample" data-value="sensors-time"></p>
-          </div>
-          <div class="panel">
-            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-display"/></svg> Display</h2>
+            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-display"/></svg> <a href="#display">Display</a></h2>
             <dl class="metrics">
               <div><dt>Current view</dt><dd data-value="view">—</dd></div>
               <div><dt>Operating state</dt><dd data-value="mode">—</dd></div>
@@ -84,26 +66,45 @@
             <p class="sample" data-value="display-time"></p>
           </div>
           <div class="panel">
-            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-presence"/></svg> Sensors</h2>
+            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-presence"/></svg> <a href="#sensors">Sensors</a></h2>
             <dl class="metrics">
-              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-temperature"/></svg> Indoor temperature</dt><dd><span data-value="indoor">&#8212;</span><small data-value="indoor-age"></small></dd></div>
-              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-light"/></svg> Ambient light</dt><dd><span data-value="light">&#8212;</span><small data-value="light-age"></small></dd></div>
-              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-presence"/></svg> Presence</dt><dd><span data-value="presence">&#8212;</span><small data-value="presence-age"></small></dd></div>
+              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-temperature"/></svg> Indoor temperature</dt><dd class="status-reading sensor-reading"><span data-value="indoor">&#8212;</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="indoor" href="#icon-unavailable"/></svg><small data-value="indoor-age"></small></dd></div>
+              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-light"/></svg> Ambient light</dt><dd class="status-reading sensor-reading"><span data-value="light">&#8212;</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="light" href="#icon-unavailable"/></svg><small data-value="light-age"></small></dd></div>
+              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-presence"/></svg> Presence</dt><dd class="status-reading sensor-reading"><span data-value="presence">&#8212;</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="presence" href="#icon-unavailable"/></svg><small data-value="presence-age"></small></dd></div>
+            </dl>
+            <p class="sample" data-value="sensors-time"></p>
+          </div>
+          <div class="panel">
+            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-clock"/></svg> <a href="#services">Date &amp; Time</a></h2>
+            <dl class="metrics">
+              <div><dt>NTP status</dt><dd class="status-reading"><span data-value="ntp">Unavailable</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="ntp" href="#icon-unavailable"/></svg></dd></div>
+              <div><dt>Last successful sync</dt><dd data-value="ntp-time">&#8212;</dd></div>
+              <div><dt>Sync age</dt><dd data-value="ntp-age">&#8212;</dd></div>
+            </dl>
+            <p class="sample" data-value="diagnostics-time"></p>
+          </div>
+          <div class="panel">
+            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-weather"/></svg> <a href="#clock-weather">Weather</a></h2>
+            <dl class="metrics">
+              <div><dt>Weather status</dt><dd class="status-reading"><span data-value="weather">Unavailable</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="weather" href="#icon-unavailable"/></svg></dd></div>
+              <div><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-temperature"/></svg> Outdoor temperature</dt><dd data-value="outdoor">&#8212;</dd></div>
+              <div><dt>Resolved location</dt><dd data-value="weather-location">&#8212;</dd></div>
+              <div><dt>Sample age</dt><dd data-value="outdoor-age">&#8212;</dd></div>
             </dl>
             <p class="sample" data-value="sensors-time"></p>
           </div>
           <div class="panel">
             <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-network"/></svg> <a href="#system-network">Network</a></h2>
             <dl class="metrics">
-              <div><dt>Wi-Fi</dt><dd data-value="wifi">—</dd></div>
+              <div><dt>Wi-Fi status</dt><dd class="status-reading"><span data-value="wifi">—</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="wifi" href="#icon-unavailable"/></svg></dd></div>
               <div><dt>IP address</dt><dd data-value="ip">—</dd></div>
             </dl>
             <p class="sample" data-value="system-time"></p>
           </div>
           <div class="panel">
-            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-config"/></svg> Configuration</h2>
+            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-config"/></svg> <a href="#system">Configuration</a></h2>
             <dl class="metrics">
-              <div><dt>Persistence</dt><dd data-value="persistence">—</dd></div>
+              <div><dt>Persistence status</dt><dd class="status-reading"><span data-value="persistence">—</span><svg class="icon status-icon" aria-hidden="true" focusable="false"><use data-status-icon="persistence" href="#icon-unavailable"/></svg></dd></div>
               <div><dt>Restart required</dt><dd data-value="restart">—</dd></div>
             </dl>
             <p class="sample" data-value="config-time"></p>

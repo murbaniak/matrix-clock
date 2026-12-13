@@ -123,6 +123,11 @@ passed after sequencing resolved-location persistence with Weather HTTPS.
 RES-01 retains its Step 32 physical verification scope. The
 OperationScheduler decision remains deferred.
 
+**Step 35.8 follow-up is complete.** Manual browser acceptance confirmed the
+Dashboard layout, card links, status indicators and Refresh behavior.
+The additional normal Wokwi resource observation remains under RES-01
+for Step 32 physical validation.
+
 ### Step 33 delivery order
 
 | Step | Scope |

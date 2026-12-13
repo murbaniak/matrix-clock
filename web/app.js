@@ -3,7 +3,9 @@
 const links = [...document.querySelectorAll('.navigation a')];
 const pages = [...document.querySelectorAll('main > section')];
 const navigationError = document.getElementById('navigation-error');
-const connection = document.getElementById('connection');
+const connection = document.getElementById('connection-text');
+const refreshButton = document.getElementById('refresh');
+const refreshLabel = document.getElementById('refresh-label');
 const requestError = document.getElementById('request-error');
 const meter = document.getElementById('brightness-meter');
 const values = [...document.querySelectorAll('[data-value]')];
@@ -26,6 +28,7 @@ const snapshots = {};
 const due = {};
 const errors = {};
 const urgent = new Set(['system', 'config']);
+const manualRefresh = new Set();
 let pageId = 'dashboard';
 let mode = 'connecting';
 let activeRequest = null;
@@ -150,6 +153,17 @@ function reading(sample, format) {
   return sample.status === 'valid' ? format(sample) : label(sample.status);
 }
 
+function statusGlyph(state) {
+  switch (state) {
+    case 'synchronized': case 'valid': case 'connected': case 'saved': return 'success';
+    case 'connecting': case 'waiting': case 'retrying': case 'throttled':
+    case 'pending': case 'stale': case 'overdue': return 'warning';
+    case 'offline': case 'auth': case 'disconnected': case 'failed':
+    case 'invalid': case 'unavailable': return 'error';
+    default: return 'unavailable';
+  }
+}
+
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const localTime = ms => new Date(ms).toLocaleString();
 const elapsed = ms => !isCount(ms) ? '—' : ms >= 3600000 ? number.format(ms / 3600000) + ' h' :
@@ -180,7 +194,21 @@ function render() {
   const ntp = diagnostics?.ntp;
   const weather = sensors?.weather;
   const location = config?.body.device?.location;
-  const statuses = { ntp: ntp?.status, weather: weather?.status };
+  const wifiState = system?.wifi.connected ? 'connected' :
+    wifiConfig?.enabled === false ? 'disabled' : system ? 'disconnected' : undefined;
+  const sensorState = (sample, settings) => sample?.status ??
+    (settings?.enabled === false ? 'disabled' :
+      !errors.sensors && ['connecting', 'connected'].includes(mode) ? 'waiting' : undefined);
+  const sensorSettings = config?.body.sensors;
+  const sensorStates = {
+    indoor: sensorState(sensors?.indoorTemperature, sensorSettings?.temperature),
+    light: sensorState(sensors?.ambientLight, sensorSettings?.ambientLight),
+    presence: sensorState(sensors?.presence, sensorSettings?.presence)
+  };
+  const statuses = {
+    ...sensorStates, ntp: ntp?.status, weather: weather?.status,
+    wifi: wifiState, persistence: config?.persistence, connection: mode
+  };
   const fahrenheit = config?.unit === 'fahrenheit';
   const temperature = ({ celsius }) =>
     number.format(fahrenheit ? celsius * 9 / 5 + 32 : celsius) + (fahrenheit ? ' °F' : ' °C');
@@ -222,7 +250,7 @@ function render() {
     ntp: ntp ? label(ntp.status) : '—',
     'ntp-time': ntp?.lastSuccessfulSyncUtc == null ? '—' : localTime(ntp.lastSuccessfulSyncUtc * 1000),
     'ntp-age': elapsed(ntp?.syncAgeMs),
-    wifi: system ? (system.wifi.connected ? 'Connected' : 'Disconnected') : '—',
+    wifi: wifiState ? label(wifiState) : '—',
     ip: system?.wifi.ipv4 || '—',
     persistence: config ? label(config.persistence) : '—',
     restart: config ? (config.restart ? 'Yes' : 'No') : '—',
@@ -245,15 +273,20 @@ function render() {
     if (node.textContent !== next) node.textContent = next;
   }
   for (const icon of document.querySelectorAll('[data-status-icon]')) {
-    const state = statuses[icon.dataset.statusIcon];
-    const glyph = ['synchronized', 'valid'].includes(state) ? 'success' :
-      ['overdue', 'stale', 'invalid'].includes(state) ? 'warning' : 'unavailable';
-    const href = '#icon-' + glyph;
+    const key = icon.dataset.statusIcon;
+    const state = statuses[key];
+    const href = '#icon-' + statusGlyph(state);
     if (icon.getAttribute('href') !== href) icon.setAttribute('href', href);
+    if (Object.hasOwn(sensorStates, key))
+      icon.closest('dd').title = state === 'valid' ? 'Sensor operational' : 'Sensor ' + (state || 'status unknown');
   }
   meter.hidden = !display;
   if (display) meter.value = display.outputBrightness;
   if (connection.textContent !== statusText[mode]) connection.textContent = statusText[mode];
+  const refreshing = manualRefresh.size > 0;
+  refreshLabel.textContent = refreshing ? 'Refreshing…' : 'Refresh';
+  refreshButton.setAttribute('aria-busy', refreshing);
+  refreshButton.setAttribute('aria-disabled', refreshing || Boolean(administration || wifiJob));
   const details = [...new Set(['system', 'config', ...scopedRoutes()])].filter(route => errors[route])
     .map(route => label(route) + ': ' + errors[route]).join(' · ');
   requestError.hidden = !details;
@@ -330,9 +363,17 @@ async function runNext() {
     const response = await readRest(route, edit);
     if (!relevant()) return;
     const data = decode(route, response);
-    if (route === 'config' && snapshots.config && snapshots.config.data.boot !== data.boot) invalidateRuntime();
+    if (route === 'config' && snapshots.config && snapshots.config.data.boot !== data.boot) {
+      invalidateRuntime();
+      if (manualRefresh.size) {
+        for (const name of ['system', ...scopedRoutes()].filter(name => name !== 'config')) {
+          manualRefresh.add(name);
+          urgent.add(name);
+        }
+      }
+    }
     snapshots[route] = { data, at: Date.now() };
-    if (route === 'config') observeConfig(data, edit, reloads);
+    if (route === 'config') observeConfig(data, edit, reloads, manualRefresh.has(route));
     if (route === 'config') confirmingBoot = false;
     delete errors[route];
     mode = 'connected';
@@ -346,6 +387,9 @@ async function runNext() {
     if (intervals[route]) due[route] = Date.now() + intervals[route];
     activeRequest = null;
     if (edit) mutation = null;
+    if (mode !== 'connected') manualRefresh.clear();
+    else if (!edit) manualRefresh.delete(route);
+    else if (manualRefresh.has(route)) urgent.add(route);
     render();
     schedule();
   }
@@ -360,13 +404,16 @@ function invalidateRuntime() {
   urgent.add('system');
 }
 
-function refresh() {
+function refresh(manual = false) {
+  if (manual && (manualRefresh.size || administration || wifiJob)) return;
   if (mode === 'auth') {
     mode = 'connecting';
     for (const route of Object.keys(errors)) delete errors[route];
   }
-  for (const route of ['system', 'config', ...scopedRoutes()])
+  for (const route of ['system', 'config', ...scopedRoutes()]) {
+    if (manual) manualRefresh.add(route);
     if (route !== activeRequest) urgent.add(route);
+  }
   render();
   schedule();
 }
@@ -398,6 +445,8 @@ function showPage(focusHeading) {
   if (editors[pageId] && activeRequest !== 'config') urgent.add('config');
   for (const route of urgent)
     if (route !== 'system' && route !== 'config' && !scopedRoutes().includes(route)) urgent.delete(route);
+  for (const route of manualRefresh)
+    if (route !== 'system' && route !== 'config' && !scopedRoutes().includes(route)) manualRefresh.delete(route);
   navigationError.hidden = Boolean(page);
   for (const section of pages) section.hidden = section !== active;
   for (const link of links) {
@@ -407,12 +456,13 @@ function showPage(focusHeading) {
 
   const heading = active.querySelector('h1');
   document.title = heading.textContent + ' | Matrix Clock';
-  if (focusHeading) heading.focus();
   render();
+  if (focusHeading)
+    (hash === '#clock-weather' && document.getElementById('clock-weather') || heading).focus();
   schedule();
 }
 
-document.getElementById('refresh').addEventListener('click', refresh);
+refreshButton.addEventListener('click', () => refresh(true));
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden)
     for (const route of pollRoutes()) due[route] = 0;
@@ -873,6 +923,8 @@ function clockFields(editor, parent) {
   location.append(element('p', 'City names are recommended. Postal code availability varies by country.'));
   groupError(editor, 'location', location);
   const weather = enabledGroup(editor, parent, 'Weather', 'services.weather');
+  weather.id = 'clock-weather';
+  weather.tabIndex = -1;
   fields(editor, weather, 'services.weather', [
     ['provider', 'Provider', [['openMeteo', 'Open-Meteo']]],
     ['updateIntervalMs', 'Update interval (s)', seconds(300000, 86400000)],
@@ -974,11 +1026,13 @@ function dirty(editor) {
   return Boolean(editor.base && Object.keys(pagePatch(editor)).length);
 }
 
-function observeConfig(config, edit, reloads = []) {
+function observeConfig(config, edit, reloads = [], manual = false) {
   for (const editor of Object.values(editors)) {
     const reload = reloads.includes(editor);
     const applied = edit && (edit.editor === editor || edit.editors?.includes(editor));
-    if (edit || reload || (!editor.block && !dirty(editor))) {
+    const clean = !edit && !reload && !editor.block && !dirty(editor);
+    if (manual && clean && editor.content?.contains(document.activeElement)) continue;
+    if (edit || reload || clean) {
       if (reload) editor.reload = false;
       editor.block = '';
       if (applied) editor.notice = 'Configuration accepted.';

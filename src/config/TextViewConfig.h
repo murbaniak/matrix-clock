@@ -7,10 +7,10 @@
 #include "ConfigurationLimits.h"
 #include "ViewAppearanceConfig.h"
 
-struct ScrollingTextViewConfig
+struct TextViewConfig
 {
     char text[
-        ConfigurationLimits::MaxScrollingTextLength + 1
+        ConfigurationLimits::MaxTextLength + 1
     ] = "MATRIX CLOCK";
 
     ViewAppearanceConfig appearance{MatrixColors::Green};

@@ -99,7 +99,7 @@ test('minimal page-scoped changes, complete arrays and no-op suppression', () =>
     sequence.push({ id: 'time', durationMs: 0 });
     const patch = pagePatch(editor);
     patch.display.sequence.length === config.display.sequence.length + 1 &&
-      patch.display.sequence[0].id === 'scrolling' &&
+      patch.display.sequence[0].id === 'text' &&
       patch.display.sequence.filter(row => row.id === 'time').length === 2 &&
       patch.display.sequence.at(-1).durationMs === 0 &&
       patch.display.views.time.blinkColon === false && !('future' in patch.display) &&

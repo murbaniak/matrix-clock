@@ -106,6 +106,9 @@ namespace
         check(!ConfigurationValidator::validate(config, validation), "Invalid stale timeout", passed);
 
         original["schemaVersion"] = 1;
+        useLegacyTextView(original);
+        useLegacyWiFi(original);
+        useLegacyTemperatureUnits(original);
         useLegacyRegionalFields(original);
         useLegacyAmbientLight(original);
         for (auto entry : original["display"]["sequence"].as<JsonArray>())

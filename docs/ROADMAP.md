@@ -128,6 +128,10 @@ Dashboard layout, card links, status indicators and Refresh behavior.
 The additional normal Wokwi resource observation remains under RES-01
 for Step 32 physical validation.
 
+**Step 36 — TextView refactoring is complete.** Schema 19 renames the Text
+view and its sequence and configuration identifiers. All 16 manual Wokwi
+acceptance tests passed.
+
 ### Step 33 delivery order
 
 | Step | Scope |

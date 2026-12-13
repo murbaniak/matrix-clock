@@ -50,7 +50,7 @@ namespace
         {SettingProperty::DateMode, EditorType::Enumeration, ViewModeChoices, 3},
         {SettingProperty::IndoorMode, EditorType::Enumeration, ViewModeChoices, 3},
         {SettingProperty::OutdoorMode, EditorType::Enumeration, ViewModeChoices, 3},
-        {SettingProperty::ScrollingMode, EditorType::Enumeration, ViewModeChoices, 3}
+        {SettingProperty::TextMode, EditorType::Enumeration, ViewModeChoices, 3}
     };
     constexpr EditorBinding PresenceEnabledEditor{SettingProperty::PresenceEnabled, EditorType::Boolean};
     constexpr EditorBinding PresenceTimeoutEditor{
@@ -92,7 +92,7 @@ namespace
         {NormalViewIds[1], "Date", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[1]},
         {NormalViewIds[2], "Indoor Temperature", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[2]},
         {NormalViewIds[3], "Outdoor Temperature", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[3]},
-        {NormalViewIds[4], "Scrolling Text", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[4]}
+        {NormalViewIds[4], "Text", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[4]}
     };
     constexpr MenuItem FormatItems[] = {
         {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor},

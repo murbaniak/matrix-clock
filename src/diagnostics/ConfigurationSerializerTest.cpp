@@ -496,7 +496,7 @@ namespace
         sequence.entries[2] = {"indoor", 6000};
         sequence.entries[3] = {"time", 8000};
         sequence.entries[4] = {"outdoor", 6000};
-        sequence.entries[5] = {"scrolling", 15000};
+        sequence.entries[5] = {"text", 15000};
 
         // Time view
 
@@ -522,18 +522,18 @@ namespace
         views.outdoor.appearance.foregroundColor = MatrixColor(130, 140, 150, 160);
         views.outdoor.showIcon = false;
 
-        // Scrolling text view, including JSON escaping
+        // Text view, including JSON escaping
         // and a multibyte UTF-8 character.
 
         strcpy(
-            views.scrolling.text,
+            views.text.text,
             "TEST \"CLOCK\" \\ 23\xC2\xB0"
         );
 
-        views.scrolling.appearance.foregroundColor =
+        views.text.appearance.foregroundColor =
             MatrixColor(170, 180, 190, 200);
 
-        views.scrolling.appearance.presentation.scrollSpeed = 25;
+        views.text.appearance.presentation.scrollSpeed = 25;
     }
 
 
@@ -656,11 +656,11 @@ namespace
             MatrixColors::Black;
 
         fillMaximumString(
-            views.scrolling.text,
+            views.text.text,
             'X'
         );
 
-        views.scrolling.appearance.presentation.scrollSpeed =
+        views.text.appearance.presentation.scrollSpeed =
             std::numeric_limits<uint16_t>::max();
     }
 
@@ -1078,7 +1078,7 @@ namespace
                                    ScrollMode::Once, 13, 1400, 800, 9};
         ViewAppearanceConfig* otherAppearances[] = {
             &fixture.restored.display.views.date.appearance, &fixture.restored.display.views.indoor.appearance,
-            &fixture.restored.display.views.outdoor.appearance, &fixture.restored.display.views.scrolling.appearance,
+            &fixture.restored.display.views.outdoor.appearance, &fixture.restored.display.views.text.appearance,
             &fixture.restored.display.overlays.brightness.appearance, &fixture.restored.display.overlays.settings.appearance
         };
         uint8_t offset = 1;
@@ -1137,6 +1137,36 @@ namespace
 
         check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
               "Schema 14 round-trips the editing color");
+        JsonDocument schema18 = legacy;
+        schema18["schemaVersion"] = 18;
+        auto text = schema18["display"]["views"]["text"];
+        text["text"] = "CUSTOM TEST TEXT";
+        text["mode"] = "off";
+        text["appearance"]["scrollMode"] = "once";
+        text["appearance"]["scrollSpeed"] = 31;
+        auto sequence18 = schema18["display"]["sequence"].as<JsonArray>();
+        sequence18[0]["id"] = "text";
+        sequence18[0]["durationMs"] = 12345;
+        sequence18[4]["id"] = "time";
+        useLegacyTextView(schema18);
+        uint16_t schema18Version = 0;
+        fixture.restoredJson.clear();
+        check(statistics, serializeJson(schema18, fixture.restoredJson) != 0 &&
+              ConfigurationSerializer::deserialize(
+                  reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
+                  fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema18Version) &&
+              migrated && schema18Version == 18 && fixture.restored.schemaVersion == 19 &&
+              std::strcmp(fixture.restored.display.views.text.text, "CUSTOM TEST TEXT") == 0 &&
+              fixture.restored.display.views.text.mode == ViewMode::Off &&
+              fixture.restored.display.views.text.appearance.presentation.scrollMode == ScrollMode::Once &&
+              fixture.restored.display.views.text.appearance.presentation.scrollSpeed == 31 &&
+              std::strcmp(fixture.restored.display.sequence.entries[0].id, "text") == 0 &&
+              fixture.restored.display.sequence.entries[0].durationMs == 12345 &&
+              std::strcmp(fixture.restored.display.sequence.entries[4].id, "time") == 0,
+              "Schema 18 migrates the Text view and sequence references");
+
+        useLegacyTextView(legacy);
+        useLegacyWiFi(legacy);
         useLegacyRegionalFields(legacy);
         JsonDocument schema16 = legacy;
         schema16["schemaVersion"] = 16;
@@ -1295,9 +1325,9 @@ namespace
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
               fixture.restored.display.views.date.mode == ViewMode::Off &&
               fixture.restored.display.views.date.duration.policy == ViewDurationPolicy::Timed &&
-              fixture.restored.display.views.scrolling.duration.policy == ViewDurationPolicy::Extended &&
-              fixture.restored.display.views.scrolling.duration.minimumDurationMs == 3000 &&
-              fixture.restored.display.views.scrolling.duration.maximumDurationMs == 120000 &&
+              fixture.restored.display.views.text.duration.policy == ViewDurationPolicy::Extended &&
+              fixture.restored.display.views.text.duration.minimumDurationMs == 3000 &&
+              fixture.restored.display.views.text.duration.maximumDurationMs == 120000 &&
               fixture.restored.display.manualViewTimeoutMs == 7400 &&
               fixture.restored.display.sequence.entries[0].durationMs == 0,
               "Schema 9 migrates to default policies without changing availability or timeouts");
@@ -1331,7 +1361,7 @@ namespace
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
               fixture.restored.display.views.outdoor.mode == ViewMode::Auto &&
-              fixture.restored.display.views.scrolling.mode == ViewMode::Off,
+              fixture.restored.display.views.text.mode == ViewMode::Off,
               "Schema 8 migrates enabled positive slots and absent disabled views");
 
         JsonObject scrolling = legacySequence.add<JsonObject>();
@@ -1384,7 +1414,7 @@ namespace
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() &&
               migrated && appearance.presentation == ContentPresentationConfig{} &&
               appearance.backgroundBrightness == 60 &&
-              fixture.restored.display.views.scrolling.appearance.presentation == ContentPresentationConfig{
+              fixture.restored.display.views.text.appearance.presentation == ContentPresentationConfig{
                   ContentAlignment::Left, ContentOverflow::Scroll, ScrollMode::Loop,
                   23, 0, 0, BoardConfig::MATRIX_WIDTH} &&
               fixture.restored.display.manualViewTimeoutMs == 7400,
@@ -1429,8 +1459,8 @@ namespace
 
         testModifiedJson(
             fixture, statistics, "Legacy scrolling speed rejected in schema 5",
-            [](JsonDocument& doc) { doc["display"]["views"]["scrolling"]["pixelsPerSecond"] = 23; },
-            Code::UnknownProperty, "display.views.scrolling.pixelsPerSecond"
+            [](JsonDocument& doc) { doc["display"]["views"]["text"]["pixelsPerSecond"] = 23; },
+            Code::UnknownProperty, "display.views.text.pixelsPerSecond"
         );
 
         testModifiedJson(
@@ -1752,11 +1782,11 @@ namespace
             "Unsigned 16-bit overflow",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["scrolling"]["appearance"]
+                doc["display"]["views"]["text"]["appearance"]
                 ["scrollSpeed"] = 65536;
             },
             Code::ValueOutOfRange,
-            "display.views.scrolling.appearance.scrollSpeed"
+            "display.views.text.appearance.scrollSpeed"
         );
 
         testModifiedJson(
@@ -1857,20 +1887,20 @@ namespace
         testModifiedJson(
             fixture,
             statistics,
-            "Oversized scrolling text",
+            "Oversized Text view content",
             [](JsonDocument& doc)
             {
                 char value[
-                    ConfigurationLimits::MaxScrollingTextLength + 2
+                    ConfigurationLimits::MaxTextLength + 2
                 ];
 
                 fillMaximumString(value, 'X');
 
-                doc["display"]["views"]["scrolling"]["text"] =
+                doc["display"]["views"]["text"]["text"] =
                     String(value);
             },
             Code::InvalidString,
-            "display.views.scrolling.text"
+            "display.views.text.text"
         );
 
         testModifiedJson(
@@ -2511,13 +2541,13 @@ namespace
         check(
             statistics,
             strcmp(
-                config.display.views.scrolling.text,
+                config.display.views.text.text,
                 "TEST \"CLOCK\" \\ 23\xC2\xB0"
             ) == 0 &&
-            config.display.views.scrolling.appearance.presentation.scrollSpeed == 25 &&
-            config.display.views.scrolling.appearance.foregroundColor ==
+            config.display.views.text.appearance.presentation.scrollSpeed == 25 &&
+            config.display.views.text.appearance.foregroundColor ==
                 MatrixColor(170, 180, 190, 200),
-            "Scrolling text settings restored"
+            "Text view settings restored"
         );
     }
 

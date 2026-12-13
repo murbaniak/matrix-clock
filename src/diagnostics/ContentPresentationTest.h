@@ -7,7 +7,7 @@
 #include <initializer_list>
 #include "../graphics/Font5x7.h"
 #include "../graphics/FontSymbols.h"
-#include "../views/ScrollingTextView.h"
+#include "../views/TextView.h"
 
 namespace ContentPresentationTest
 {
@@ -104,8 +104,8 @@ namespace ContentPresentationTest
         if (!any)
             return false;
 
-        ScrollingTextView view;
-        ScrollingTextViewConfig text;
+        TextView view;
+        TextViewConfig text;
         text.appearance.presentation.alignment = ContentAlignment::Right;
         text.appearance.presentation.overflow = ContentOverflow::Clip;
         text.appearance.presentation.scrollMode = ScrollMode::Bounce;
@@ -315,8 +315,8 @@ namespace ContentPresentationTest
         Graphics graphics(buffer);
         Font5x7 font;
         graphics.setFont(font);
-        ScrollingTextView view;
-        ScrollingTextViewConfig config;
+        TextView view;
+        TextViewConfig config;
         std::strcpy(config.text, "ABCDEFGHIJK!");
         auto& presentation = config.appearance.presentation;
         presentation.overflow = ContentOverflow::Scroll;
@@ -385,8 +385,8 @@ namespace ContentPresentationTest
         Graphics graphics(buffer);
         Font5x7 font;
         graphics.setFont(font);
-        ScrollingTextView view;
-        ScrollingTextViewConfig config;
+        TextView view;
+        TextViewConfig config;
         config.duration = extended;
         config.appearance.presentation.overflow = ContentOverflow::Scroll;
         config.appearance.presentation.scrollMode = ScrollMode::Once;

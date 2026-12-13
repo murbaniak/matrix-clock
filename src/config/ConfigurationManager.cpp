@@ -50,8 +50,8 @@ namespace
                a.indoor.showIcon == b.indoor.showIcon &&
                a.outdoor.appearance == b.outdoor.appearance && sameDuration(a.outdoor.duration, b.outdoor.duration) &&
                a.outdoor.showIcon == b.outdoor.showIcon &&
-               a.scrolling.appearance == b.scrolling.appearance && sameDuration(a.scrolling.duration, b.scrolling.duration) &&
-               std::strcmp(a.scrolling.text, b.scrolling.text) == 0;
+               a.text.appearance == b.text.appearance && sameDuration(a.text.duration, b.text.duration) &&
+               std::strcmp(a.text.text, b.text.text) == 0;
     }
 
     void restoreStartupViews(ViewsConfig& target, const ViewsConfig& saved)
@@ -758,7 +758,7 @@ namespace
         VIEW_PATHS("display.views.date"), "display.dateFormat",
         VIEW_PATHS("display.views.indoor"), "display.views.indoor.showIcon",
         VIEW_PATHS("display.views.outdoor"), "display.views.outdoor.showIcon",
-        VIEW_PATHS("display.views.scrolling"), "display.views.scrolling.text",
+        VIEW_PATHS("display.views.text"), "display.views.text.text",
         APPEARANCE_PATHS("display.overlays.brightness"), "display.overlays.brightness.durationMs",
         APPEARANCE_PATHS("display.overlays.settings"), "display.overlays.settings.inactivityTimeoutMs",
         "display.overlays.settings.editingForegroundColor",

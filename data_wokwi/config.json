@@ -1,6 +1,6 @@
 
 {
-  "schemaVersion": 18,
+  "schemaVersion": 19,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -148,7 +148,7 @@
         "durationMs": 3000
       },
       {
-        "id": "scrolling",
+        "id": "text",
         "durationMs": 7000
       }
     ],
@@ -234,7 +234,7 @@
           "scrollGapPixels": 5
         }
       },
-      "scrolling": {
+      "text": {
         "mode": "manual",
         "durationPolicy": "extended",
         "minimumDurationMs": 3000,

@@ -4751,3 +4751,55 @@ RES-01 remains open for Step 32 physical validation. The
 OperationScheduler decision remains deferred.
 
 [Dashboard acceptance checklist](DEVELOPMENT.md#step-358-dashboard-acceptance)
+
+### Step 36 TextView refactoring
+
+Implemented on `main` from `b6743918a3978485c27e595f7e4093dbbb1397ce`.
+Step 36 is complete. TextView uses the existing static,
+clipping and scrolling implementation. The registry, physical menu,
+REST configuration and display representations, and web bindings use
+`text`. The schema 19 decoder and REST writes use
+`display.views.text`. Both packaged and compiled profile defaults use
+schema 19, including the defaults used by factory reset.
+
+The legacy reader maps the old view key and sequence ID before validating
+and persisting the canonical configuration. It preserves text, appearance,
+view availability, sequence order and durations and applies the existing
+rules for older schemas. Existing recovery copies may retain their original
+schema until rotated. RES-01 remains open for Step 32 and the
+OperationScheduler decision is deferred.
+
+Focused host checks covered customized schema 18 and 17 inputs against both
+profiles, exact canonical comparison after save and reload, historical
+migration, owner-side REST edits and legacy-name rejection, display sequence
+and TextView rendering, and the physical Text menu binding. JavaScript
+syntax, 14 frontend host tests, the mocked Chromium configuration fixture
+and six asset-budget tests passed.
+
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` passed for both Basic
+targets, including verified LittleFS packaging. Sizes are compared with
+the accepted Step 35.7 firmware carried forward at the Step 35.8 baseline.
+
+| Build | Static RAM (B) | Application flash (B) | RAM / flash delta (B) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 76,548 | 1,379,582 | 0 / +1,204 |
+| Wokwi Basic | 75,244 | 1,362,130 | 0 / +1,240 |
+
+The four shared gzip files total 27,807 B, leaving 4,961 B under the
+32 KiB cap. The normal Wokwi manifest and partition layout were unchanged.
+
+#### Step 36 final acceptance
+
+All 16 manual Wokwi acceptance tests passed. The user confirmed migration,
+configuration preservation, persistence across restart, rendering, physical
+menu and web administration behavior, manual and automatic navigation,
+factory reset and general regression smoke checks.
+
+Live REST reported `schemaVersion: 19`, `display.views.text` and the
+`text` sequence identifier. The legacy `display.views.scrolling` key
+was absent. Text content, appearance, scrolling attributes, mode and
+duration policy matched the accepted configuration.
+
+Finalization reused the accepted builds, packages and automated results.
+
+[Wokwi acceptance checklist](DEVELOPMENT.md#step-36-textview-acceptance).

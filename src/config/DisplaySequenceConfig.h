@@ -25,6 +25,6 @@ struct DisplaySequenceConfig
         { "date",      DefaultDurationsMs[1] },
         { "indoor",    DefaultDurationsMs[2] },
         { "outdoor",   DefaultDurationsMs[3] },
-        { "scrolling", DefaultDurationsMs[4] }
+        { "text", DefaultDurationsMs[4] }
     };
 };

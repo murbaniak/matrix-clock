@@ -3,12 +3,12 @@
 #include "TimeViewConfig.h"
 #include "DateViewConfig.h"
 #include "TemperatureViewConfig.h"
-#include "ScrollingTextViewConfig.h"
+#include "TextViewConfig.h"
 
 #include <array>
 #include <cstring>
 
-inline constexpr const char* NormalViewIds[] = {"time", "date", "indoor", "outdoor", "scrolling"};
+inline constexpr const char* NormalViewIds[] = {"time", "date", "indoor", "outdoor", "text"};
 inline constexpr size_t NormalViewCount = sizeof(NormalViewIds) / sizeof(NormalViewIds[0]);
 using ViewModes = std::array<ViewMode, NormalViewCount>;
 
@@ -38,10 +38,10 @@ struct ViewsConfig
         true
     };
 
-    ScrollingTextViewConfig scrolling;
+    TextViewConfig text;
     ViewModes modes() const
     {
-        return {time.mode, date.mode, indoor.mode, outdoor.mode, scrolling.mode};
+        return {time.mode, date.mode, indoor.mode, outdoor.mode, text.mode};
     }
 
     void setModes(const ViewModes& modes)
@@ -50,6 +50,6 @@ struct ViewsConfig
         date.mode = modes[1];
         indoor.mode = modes[2];
         outdoor.mode = modes[3];
-        scrolling.mode = modes[4];
+        text.mode = modes[4];
     }
 };

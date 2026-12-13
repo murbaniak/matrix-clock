@@ -66,7 +66,7 @@ values. The firmware remains the authoritative validator.
 | --- | --- | --- |
 | Dashboard | System GET gives device name, firmware, profile, uptime, Wi-Fi connected and IPv4. Display GET gives normal view ID or null, sequence/manual/modal mode, brightness mode, effective output level, presence restriction and overlay flag. Sensors GET gives indoor and weather Celsius, lux, moving/stationary signals, status and sample age. Navigation POST requests next view. Config headers provide persistence and restart-required state. | No device clock, RSSI, runtime SSID, live configured brightness target, actual sequence entry index or LED preview. Show the effective level from Display GET and configured manual/automatic values from config. Handle navigation conflicts without changing configuration. |
 | Display → Brightness and sequence | **Live** brightness mode, manual percentage, manual view timeout, curve and sequence array. | Advanced brightness policy fields are read-only. |
-| Display → Views and overlays | **Live** view modes, appearance, duration policies, date format, icons, scrolling text and overlay settings. | Place duration and content tuning in collapsed advanced sections. Regional presentation controls are in Display General. |
+| Display → Views and overlays | **Live** view modes, appearance, duration policies, date format, icons, text content and overlay settings. | Place duration and content tuning in collapsed advanced sections. Regional presentation controls are in Display General. |
 | Sensors | **Live** ambient and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. **Read** live values, validity and age via Sensors GET. | Sensor sampling, retry, staleness and failure tuning are configuration reads only. Preserve unavailable and disabled values as distinct states. |
 | Services | **Live** temperature unit, 12/24-hour format, colon blink and country/postal inputs. **Live** timezone, NTP servers and sync interval. **Live** weather settings. | One to three NTP slots are accepted and three are returned. Resolution is asynchronous. |
 | Network | **Read** connection and IPv4 from System GET and configured Wi-Fi parameters from Config GET. | Wi-Fi configuration stays read-only until Step 35. Label the SSID as configured. Passwords, provisioning and recovery stay in Step 35. |
@@ -124,7 +124,7 @@ scrolling or matrix graphics. Appearance and scrolling content apply live. [RGBW
 ## Sequence and curve editors
 
 Keep sequence rows separate from the five registered view definitions
-(`time`, `date`, `indoor`, `outdoor`, `scrolling`). Provide add, remove
+(`time`, `date`, `indoor`, `outdoor`, `text`). Provide add, remove
 and accessible up/down controls with per-row `id` and `durationMs`.
 Schema 16 accepts 1–32 ordered rows and repeated IDs. Duration is an
 unsigned 32-bit millisecond integer. There is no per-entry enable flag.
@@ -281,7 +281,7 @@ browser displays time controls in seconds.
 
 | Page | Controls |
 | --- | --- |
-| Display | Temperature unit, manual view timeout, brightness mode and manual percentage, curve, sequence, five view modes and duration policies, time format and colon blink, date format, temperature icons, scrolling text, and all appearance fields for views and overlays. Overlay-specific controls cover brightness duration, settings inactivity and editing foreground color. |
+| Display | Temperature unit, manual view timeout, brightness mode and manual percentage, curve, sequence, five view modes and duration policies, time format and colon blink, date format, temperature icons, text content, and all appearance fields for views and overlays. Overlay-specific controls cover brightness duration, settings inactivity and editing foreground color. |
 | Sensors | Ambient light and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. Live readings remain visible. |
 | Services | POSIX timezone, three NTP slots and sync interval, country and city/postal search, weather enable, provider and update/retry/request/stale intervals. Open-Meteo is the sole provider. The Dashboard shows the resolved location. |
 | Read-only and protected | Effective output is a live reading. Configured automatic correction is read-only. Remaining brightness and sensor acquisition tuning are omitted. Wi-Fi remains read-only. Schema metadata, derived fields, device name and credentials are outside PATCH. |

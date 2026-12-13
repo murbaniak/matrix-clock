@@ -354,9 +354,9 @@ namespace
             config.showIcon;
     }
 
-    void serializeScrollingTextView(
+    void serializeTextView(
         JsonObject object,
-        const ScrollingTextViewConfig& config)
+        const TextViewConfig& config)
     {
         object["text"] = config.text;
 
@@ -389,9 +389,9 @@ namespace
             config.outdoor
         );
 
-        serializeScrollingTextView(
-            object["scrolling"].to<JsonObject>(),
-            config.scrolling
+        serializeTextView(
+            object["text"].to<JsonObject>(),
+            config.text
         );
     }
 
@@ -2118,14 +2118,14 @@ namespace
     }
 
     // --------------------------------------------------
-    // Scrolling text view deserialization
+    // Text view deserialization
     // --------------------------------------------------
 
     template<uint8_t Version>
-    bool deserializeScrollingTextView(
+    bool deserializeTextView(
         JsonVariantConst value,
         const char* path,
-        ScrollingTextViewConfig& config,
+        TextViewConfig& config,
         ValidationResult& result)
     {
         JsonObjectConst object;
@@ -2192,7 +2192,7 @@ namespace
             "date",
             "indoor",
             "outdoor",
-            "scrolling"
+            Version < 19 ? "scrolling" : "text"
         };
 
         if (!validateProperties(
@@ -2230,9 +2230,9 @@ namespace
         );
 
         valid &= readProperty(
-            object, path, "scrolling",
-            config.scrolling, result,
-            deserializeScrollingTextView<Version>
+            object, path, properties[4],
+            config.text, result,
+            deserializeTextView<Version>
         );
 
         return valid;
@@ -2405,7 +2405,8 @@ namespace
             schemaVersion == 9 ? deserializeViews<9> :
             schemaVersion < 14 ? deserializeViews<10> :
             schemaVersion < 16 ? deserializeViews<14> :
-            schemaVersion < 17 ? deserializeViews<16> : deserializeViews<17>
+            schemaVersion < 17 ? deserializeViews<16> :
+            schemaVersion < 19 ? deserializeViews<17> : deserializeViews<19>
         );
 
         if (schemaVersion >= 17)
@@ -2419,6 +2420,16 @@ namespace
         else if (valid)
             valid &= readTemperatureUnit(object["views"]["indoor"]["unit"], "display.views.indoor.unit",
                                          config.temperatureUnit, result);
+
+        if (valid && schemaVersion < 19)
+        {
+            for (size_t i = 0; i < config.sequence.entryCount; ++i)
+            {
+                auto& entry = config.sequence.entries[i];
+                if (std::strcmp(entry.id, "scrolling") == 0)
+                    std::strcpy(entry.id, "text");
+            }
+        }
 
         if (valid && schemaVersion < 9)
         {

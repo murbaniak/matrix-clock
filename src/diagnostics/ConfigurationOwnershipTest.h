@@ -191,16 +191,16 @@ namespace ConfigurationOwnershipTest
                 manager->copySnapshot(*snapshot) &&
                 snapshot->revision.revision == revision.revision + expectedDelta;
         };
-        constexpr const char* original = R"({"display":{"brightness":{"mode":"automatic","manualPercent":100},"views":{"scrolling":{"text":"MATRIX CLOCK","appearance":{"foregroundColor":"lime"}}}},"services":{"dateTime":{"ntpServers":["ch.pool.ntp.org","pool.ntp.org","time.google.com"]}}})";
+        constexpr const char* original = R"({"display":{"brightness":{"mode":"automatic","manualPercent":100},"views":{"text":{"text":"MATRIX CLOCK","appearance":{"foregroundColor":"lime"}}}},"services":{"dateTime":{"ntpServers":["ch.pool.ntp.org","pool.ntp.org","time.google.com"]}}})";
         return apply(original, 0) &&
             apply(R"({"display":{"brightness":{"mode":"manual","manualPercent":40}}})", 1) &&
             apply(R"({"display":{"brightness":{"manualPercent":80}}})", 1) &&
             snapshot->config.display.brightness.mode == BrightnessMode::Manual &&
             snapshot->config.display.brightness.manualPercent == 80 &&
-            apply(R"({"display":{"views":{"scrolling":{"text":"REST API TEST","appearance":{"foregroundColor":"red"}}}}})", 1) &&
+            apply(R"({"display":{"views":{"text":{"text":"REST API TEST","appearance":{"foregroundColor":"red"}}}}})", 1) &&
             !snapshot->restartRequired &&
-            std::strcmp(snapshot->config.display.views.scrolling.text, "REST API TEST") == 0 &&
-            snapshot->config.display.views.scrolling.appearance.foregroundColor == MatrixColor(255, 0, 0) &&
+            std::strcmp(snapshot->config.display.views.text.text, "REST API TEST") == 0 &&
+            snapshot->config.display.views.text.appearance.foregroundColor == MatrixColor(255, 0, 0) &&
             apply(R"({"services":{"dateTime":{"ntpServers":["pool.ntp.org","time.google.com"]}}})", 1) &&
             !snapshot->restartRequired && !snapshot->config.services.dateTime.ntpServers[2][0] &&
             apply(original, 1) && apply(original, 0) && !snapshot->restartRequired;
@@ -231,6 +231,8 @@ namespace ConfigurationOwnershipTest
 
         const char* invalid[] = {
             R"({"display":{"sequence":[]}})",
+            R"({"display":{"views":{"scrolling":{"text":"LEGACY"}}}})",
+            R"({"display":{"sequence":[{"id":"time","durationMs":1},{"id":"date","durationMs":1},{"id":"indoor","durationMs":1},{"id":"outdoor","durationMs":1},{"id":"scrolling","durationMs":1}]}})",
             R"({"display":{"sequence":[{"id":"settings","durationMs":10}]}})",
             R"({"display":{"sequence":[{"id":"time","durationMs":-1}]}})",
             R"({"display":{"sequence":[{"id":"time","durationMs":4294967296}]}})",
@@ -263,7 +265,7 @@ namespace ConfigurationOwnershipTest
         constexpr const char* edit = R"({
             "display":{
                 "sequence":[{"id":"date","durationMs":1},{"id":"time","durationMs":4294967295},{"id":"outdoor","durationMs":2},{"id":"time","durationMs":0},{"id":"indoor","durationMs":3}],
-                "dateFormat":"monthDay","views":{"scrolling":{"mode":"manual"},"date":{"appearance":{"foregroundColor":"#12345678","backgroundColor":"#11223344","backgroundBrightness":9,"scrollSpeed":30,"scrollGapPixels":0}}},
+                "dateFormat":"monthDay","views":{"text":{"mode":"manual"},"date":{"appearance":{"foregroundColor":"#12345678","backgroundColor":"#11223344","backgroundBrightness":9,"scrollSpeed":30,"scrollGapPixels":0}}},
                 "overlays":{"brightness":{"durationMs":4000,"appearance":{"scrollEndDelayMs":10}},"settings":{"editingForegroundColor":"#01020304","appearance":{"scrollStartDelayMs":0}}}
             },
             "device":{"location":{"searchTerm":"8134"}},
@@ -329,7 +331,7 @@ namespace ConfigurationOwnershipTest
         if (!apply(R"({"display":{"temperatureUnit":"fahrenheit","manualViewTimeoutMs":7000,"brightness":{"mode":"manual","manualPercent":65},"use24HourFormat":false,"dateFormat":"monthDay","views":{"time":{"blinkColon":false},"indoor":{"showIcon":false}},"overlays":{"brightness":{"durationMs":8500},"settings":{"inactivityTimeoutMs":9000}}}})", 100) ||
             snapshot->restartRequired || snapshot->persistence == ConfigurationPersistence::Saved)
             return false;
-        if (!apply(R"({"display":{"overlays":{"brightness":{"durationMs":10000}},"views":{"scrolling":{"text":"LIVE DISPLAY"}}}})", 200))
+        if (!apply(R"({"display":{"overlays":{"brightness":{"durationMs":10000}},"views":{"text":{"text":"LIVE DISPLAY"}}}})", 200))
             return false;
 
         uint32_t revision = 0;
@@ -338,7 +340,7 @@ namespace ConfigurationOwnershipTest
                display->brightness.mode == BrightnessMode::Manual && display->brightness.manualPercent == 65 &&
                display->dateFormat == DateFormat::MonthDay && !display->use24HourFormat &&
                !display->views.time.blinkColon && !display->views.indoor.showIcon &&
-               std::strcmp(display->views.scrolling.text, "LIVE DISPLAY") == 0 &&
+               std::strcmp(display->views.text.text, "LIVE DISPLAY") == 0 &&
                display->overlays.settings.inactivityTimeoutMs == 9000 &&
                display->overlays.brightness.durationMs == 10000 &&
                !manager->copyDisplayConfig(*display, revision) && !manager->settingsSaveReady(5199) &&

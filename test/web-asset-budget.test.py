@@ -51,7 +51,7 @@ class WebAssetBudgetTest(unittest.TestCase):
         self.data.mkdir()
         self.web = self.root / "web"
         self.web.mkdir()
-        (self.data / "config.json").write_bytes(b'{"schemaVersion":18}\r\n')
+        (self.data / "config.json").write_bytes(b'{"schemaVersion":19}\r\n')
         for name in fs.ASSETS:
             (self.web / name).write_bytes((name * 14000).encode())
         self.tool = self.root / "packer.exe"

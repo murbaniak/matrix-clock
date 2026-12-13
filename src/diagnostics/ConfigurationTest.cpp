@@ -1086,34 +1086,34 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     expect("Maximum RGBW colour", valid());
 
-    // Test 11: Empty scrolling text.
+    // Test 11: Empty Text view content.
 
     reset();
 
-    views.scrolling.text[0] = '\0';
+    views.text.text[0] = '\0';
 
     expect(
-        "Empty scrolling text",
+        "Empty Text view content",
         invalid(
-            "display.views.scrolling.text",
+            "display.views.text.text",
             ValidationErrorCode::RequiredValueMissing
         )
     );
 
-    // Test 12: Unterminated scrolling text.
+    // Test 12: Unterminated Text view content.
 
     reset();
 
     std::memset(
-        views.scrolling.text,
+        views.text.text,
         'X',
-        sizeof(views.scrolling.text)
+        sizeof(views.text.text)
     );
 
     expect(
-        "Unterminated scrolling text",
+        "Unterminated Text view content",
         invalid(
-            "display.views.scrolling.text",
+            "display.views.text.text",
             ValidationErrorCode::InvalidString
         )
     );
@@ -1123,13 +1123,13 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::memset(
-        views.scrolling.text,
+        views.text.text,
         'X',
-        sizeof(views.scrolling.text) - 1
+        sizeof(views.text.text) - 1
     );
 
-    views.scrolling.text[
-        sizeof(views.scrolling.text) - 1
+    views.text.text[
+        sizeof(views.text.text) - 1
     ] = '\0';
 
     expect("Maximum text length", valid());
@@ -1139,7 +1139,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "Z\xC3\xBC" "rich 23\xC2\xB0"
     );
 
@@ -1150,7 +1150,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "\xE2\x82\xAC"
     );
 
@@ -1161,7 +1161,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "\xF0\x9F\x98\x80"
     );
 
@@ -1172,14 +1172,14 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "\xC3" "X"
     );
 
     expect(
         "Invalid UTF-8 continuation",
         invalid(
-            "display.views.scrolling.text",
+            "display.views.text.text",
             ValidationErrorCode::InvalidString
         )
     );
@@ -1189,14 +1189,14 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "\xE2\x82"
     );
 
     expect(
         "Truncated UTF-8 sequence",
         invalid(
-            "display.views.scrolling.text",
+            "display.views.text.text",
             ValidationErrorCode::InvalidString
         )
     );
@@ -1206,14 +1206,14 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "\xC0\xAF"
     );
 
     expect(
         "Overlong UTF-8 encoding",
         invalid(
-            "display.views.scrolling.text",
+            "display.views.text.text",
             ValidationErrorCode::InvalidString
         )
     );
@@ -1223,14 +1223,14 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "\xED\xA0\x80"
     );
 
     expect(
         "Unicode surrogate code point",
         invalid(
-            "display.views.scrolling.text",
+            "display.views.text.text",
             ValidationErrorCode::InvalidString
         )
     );
@@ -1240,14 +1240,14 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     reset();
 
     std::strcpy(
-        views.scrolling.text,
+        views.text.text,
         "\xF4\x90\x80\x80"
     );
 
     expect(
         "Invalid Unicode code point",
         invalid(
-            "display.views.scrolling.text",
+            "display.views.text.text",
             ValidationErrorCode::InvalidString
         )
     );
@@ -1256,12 +1256,12 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.scrolling.appearance.presentation.scrollSpeed = 0;
+    views.text.appearance.presentation.scrollSpeed = 0;
 
     expect(
         "Zero scrolling speed",
         invalid(
-            "display.views.scrolling.appearance.scrollSpeed",
+            "display.views.text.appearance.scrollSpeed",
             ValidationErrorCode::ValueOutOfRange
         )
     );
@@ -1270,7 +1270,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     reset();
 
-    views.scrolling.appearance.presentation.scrollSpeed = 1;
+    views.text.appearance.presentation.scrollSpeed = 1;
 
     expect("Minimum scrolling speed", valid());
 
@@ -1284,7 +1284,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
     config.display.temperatureUnit =
         static_cast<TemperatureUnit>(255);
 
-    views.scrolling.appearance.presentation.scrollSpeed = 0;
+    views.text.appearance.presentation.scrollSpeed = 0;
 
     expect(
         "Multiple simultaneous errors",
@@ -2227,7 +2227,7 @@ void testDefaults(ApplicationConfig& applicationConfig)
 
     applicationConfig.display.views.time.blinkColon = false;
 
-    applicationConfig.display.views.scrolling.text[0] = '\0';
+    applicationConfig.display.views.text.text[0] = '\0';
 
     // Restore factory defaults.
 

@@ -14,7 +14,7 @@ struct ContentPosition
 class LoopCoverage
 {
 public:
-    static constexpr int32_t MaxColumns = ConfigurationLimits::MaxScrollingTextLength *
+    static constexpr int32_t MaxColumns = ConfigurationLimits::MaxTextLength *
         (Font5x7::MaxGlyphWidth + Font5x7::GlyphSpacing) - Font5x7::GlyphSpacing;
 
 private:

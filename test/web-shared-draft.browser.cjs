@@ -98,6 +98,9 @@ async function check(browser) {
     assert.equal(await duration().inputValue(), '20');
     assert.doesNotMatch(await page.locator('#display .edit-actions').textContent(), /externally|Unsaved/);
 
+    await tab('Views');
+    await page.getByLabel('View editor', { exact: true }).selectOption({ label: 'Text' });
+    await page.getByLabel('Text', { exact: true }).fill('SCHEMA NINETEEN');
     await editDuration(21);
     await tab('General');
     await page.getByLabel('Manual view timeout (s)', { exact: true }).fill('9');
@@ -116,8 +119,10 @@ async function check(browser) {
     assert.doesNotMatch(await page.locator('#sensors .edit-actions').textContent(), /Restart required/);
     assert.equal(patches[1].patch.display.use24HourFormat, false);
     assert.equal(patches[1].patch.display.dateFormat, 'monthDay');
+    assert.equal(patches[1].patch.display.views.text.text, 'SCHEMA NINETEEN');
+    assert.ok(!('scrolling' in config.display.views));
     assert.equal(patches[1].patch.device.location.searchTerm, 'Z\u00fcrich Stadt');
-    assert.equal(config.schemaVersion, 18);
+    assert.equal(config.schemaVersion, 19);
     assert.deepEqual(config.device, { ...unrelated, location: { ...unrelated.location, searchTerm: 'Z\u00fcrich Stadt' } });
 
     await section('Services');
@@ -126,7 +131,7 @@ async function check(browser) {
     const started = new Promise(resolve => {
       heldRead = { started: resolve, release: new Promise(release => { releaseRead = release; }) };
     });
-    await button('Refresh status').click();
+    await button('Refresh').click();
     await started;
     await apply(() => {
       assert.equal(patches.length, 2, 'PATCH must wait for the outstanding GET');
@@ -139,7 +144,7 @@ async function check(browser) {
     await section('Services');
     revision++;
     config.display.sequence[timeIndex].durationMs = 23000;
-    await button('Refresh status').click();
+    await button('Refresh').click();
     await status('Configuration changed externally.');
     assert.equal(await button('Apply').isDisabled(), true);
     await section('Display');

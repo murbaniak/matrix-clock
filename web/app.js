@@ -14,7 +14,7 @@ const intervals = { 'system/network': 2500, display: 2000, sensors: 5000, diagno
 const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['system', 'diagnostics'] };
 const viewNames = new Map([
   ['time', 'Time'], ['date', 'Date'], ['indoor', 'Indoor temperature'],
-  ['outdoor', 'Outdoor temperature'], ['scrolling', 'Scrolling text']
+  ['outdoor', 'Outdoor temperature'], ['text', 'Text']
 ]);
 const statusText = {
   connecting: 'Connecting',
@@ -114,7 +114,7 @@ function decode(route, response) {
       const persistence = headers.get('X-Config-Persistence');
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
-      if (body.schemaVersion === 18 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
+      if (body.schemaVersion === 19 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
           Array.isArray(body.display.brightness?.curve) &&
           Array.isArray(body.display.sequence) && body.display.views && body.display.overlays &&
@@ -812,7 +812,7 @@ function displayFields(editor, parent) {
     date: [],
     indoor: [['showIcon', 'Show icon', toggle]],
     outdoor: [['showIcon', 'Show icon', toggle]],
-    scrolling: [['text', 'Scrolling text', line(255)]]
+    text: [['text', 'Text', line(255)]]
   };
   for (const [id, name] of viewNames) {
     const prefix = 'display.views.' + id;

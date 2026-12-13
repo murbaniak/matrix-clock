@@ -55,7 +55,7 @@
 #include "views/DateView.h"
 #include "views/IndoorTemperatureView.h"
 #include "views/OutdoorTemperatureView.h"
-#include "views/ScrollingTextView.h"
+#include "views/TextView.h"
 #include "views/SettingsView.h"
 #include "views/ProvisioningView.h"
 
@@ -142,7 +142,7 @@ DateView dateView;
 IndoorTemperatureView indoorTemperatureView;
 OutdoorTemperatureView outdoorTemperatureView;
 
-ScrollingTextView scrollingTextView;
+TextView textView;
 SettingsView settingsView;
 ProvisioningView provisioningView(wifiService);
 AmbientLightService ambientLightService(eventQueue);
@@ -169,7 +169,7 @@ void applyDisplaySettings()
     dateView.configure(views.date, displayConfig.dateFormat, nowMs);
     indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, nowMs);
     outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, nowMs);
-    scrollingTextView.configure(views.scrolling, nowMs);
+    textView.configure(views.text, nowMs);
     displayEngine.configureManualViewTimeout(displayConfig.manualViewTimeoutMs);
     displayEngine.replaceSequence(displayConfig.sequence, views.modes());
     inputController.configureBrightnessOverlay(displayConfig.overlays.brightness);
@@ -342,7 +342,7 @@ bool registerViews()
         viewRegistry.registerView("date", dateView) &&
         viewRegistry.registerView("indoor", indoorTemperatureView) &&
         viewRegistry.registerView("outdoor", outdoorTemperatureView) &&
-        viewRegistry.registerView("scrolling", scrollingTextView);
+        viewRegistry.registerView("text", textView);
 }
  
 bool initializeDisplaySequence(
@@ -460,7 +460,7 @@ bool initializeApplicationConfiguration()
     dateView.configure(views.date, config->display.dateFormat);
     indoorTemperatureView.configure(views.indoor, config->display.temperatureUnit);
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
-    scrollingTextView.configure(views.scrolling);
+    textView.configure(views.text);
 
     if (!initializeDisplaySequence(config->display.sequence))
     {

@@ -8,7 +8,7 @@
 enum class SettingProperty : uint8_t
 {
     BrightnessMode, ManualViewTimeout, BlinkColon, TimeFormat,
-    ClockMode, DateMode, IndoorMode, OutdoorMode, ScrollingMode,
+    ClockMode, DateMode, IndoorMode, OutdoorMode, TextMode,
     PresenceEnabled, PresenceInactivityTimeout, PresenceInactiveMode, PresenceDimBrightness, AmbientLightEnabled,
     TemperatureUnit, TemperatureEnabled
 };

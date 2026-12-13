@@ -294,11 +294,11 @@ namespace
     bool testLiveReplacement()
     {
         ViewRegistry registry;
-        TestView time, date, scrolling;
+        TestView time, date, text;
         registry.registerView("time", time);
         registry.registerView("date", date);
-        registry.registerView("scrolling", scrolling);
-        scrolling.setMode(ViewMode::Manual);
+        registry.registerView("text", text);
+        text.setMode(ViewMode::Manual);
         DisplaySequence sequence(registry);
         sequence.addEntry("time", 1000);
         sequence.addEntry("time", 2000);
@@ -317,11 +317,11 @@ namespace
             sequence.getEntry(1) != nullptr)
             return false;
 
-        const size_t manual = DisplaySequence::MaxEntries + normalViewIndex("scrolling");
+        const size_t manual = DisplaySequence::MaxEntries + normalViewIndex("text");
         replacement.entryCount = 2;
-        replacement.entries[1] = {"scrolling", 0};
+        replacement.entries[1] = {"text", 0};
         return sequence.replace(replacement, manual, SequenceSelection::Manual, index) &&
-               index == 1 && sequence.getEntry(index)->view == &scrolling &&
+               index == 1 && sequence.getEntry(index)->view == &text &&
                sequence.getEntry(manual) == nullptr;
     }
 

@@ -629,10 +629,10 @@ void ConfigurationValidator::validateViews(
     validateAppearance(config.date.appearance, "display.views.date.appearance", result);
     validateAppearance(config.indoor.appearance, "display.views.indoor.appearance", result);
     validateAppearance(config.outdoor.appearance, "display.views.outdoor.appearance", result);
-    validateAppearance(config.scrolling.appearance, "display.views.scrolling.appearance", result);
+    validateAppearance(config.text.appearance, "display.views.text.appearance", result);
 
     const ViewDurationConfig durations[] = {config.time.duration, config.date.duration,
-        config.indoor.duration, config.outdoor.duration, config.scrolling.duration};
+        config.indoor.duration, config.outdoor.duration, config.text.duration};
     for (size_t i = 0; i < NormalViewCount; ++i)
     {
         const auto& duration = durations[i];
@@ -652,14 +652,14 @@ void ConfigurationValidator::validateViews(
 
     // Every byte value is valid for appearance channels and brightness.
     // The JSON reader checks those bounds before narrowing.
-    validateScrollingTextView(
-        config.scrolling,
+    validateTextView(
+        config.text,
         result
     );
 }
 
-void ConfigurationValidator::validateScrollingTextView(
-    const ScrollingTextViewConfig& config,
+void ConfigurationValidator::validateTextView(
+    const TextViewConfig& config,
     ValidationResult& result
 )
 {
@@ -667,7 +667,7 @@ void ConfigurationValidator::validateScrollingTextView(
             config.text,
             sizeof(config.text),
             true,
-            "display.views.scrolling.text",
+            "display.views.text.text",
             result))
     {
         if (!isValidUtf8(
@@ -676,7 +676,7 @@ void ConfigurationValidator::validateScrollingTextView(
         {
             result.addError(
                 ValidationErrorCode::InvalidString,
-                "display.views.scrolling.text",
+                "display.views.text.text",
                 "Text must contain valid UTF-8"
             );
         }

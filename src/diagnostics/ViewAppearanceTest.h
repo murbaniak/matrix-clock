@@ -4,7 +4,7 @@
 #include "../display/TemporaryOverlay.h"
 #include "../graphics/Font5x7.h"
 #include "../views/OutdoorTemperatureView.h"
-#include "../views/ScrollingTextView.h"
+#include "../views/TextView.h"
 #include "../views/SettingsView.h"
 #include "../views/TimeView.h"
 
@@ -69,16 +69,16 @@ namespace ViewAppearanceTest
             }
         }
 
-        ScrollingTextView scrolling;
-        ScrollingTextViewConfig text;
+        TextView textView;
+        TextViewConfig text;
         text.appearance = {MatrixColors::Blue, MatrixColors::White, 128, 32};
         text.appearance.presentation.overflow = ContentOverflow::Scroll;
-        scrolling.configure(text);
-        scrolling.onEnter(0);
-        render(scrolling, 0);
+        textView.configure(text);
+        textView.onEnter(0);
+        render(textView, 0);
         if (buffer.getPixel(0, 0) != MatrixColor(0, 0, 0, 32))
             return false;
-        render(scrolling, 1800);
+        render(textView, 1800);
         bool hasForeground = false;
         for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
             hasForeground |= buffer.data()[i] == MatrixColor(0, 0, 128, 0);

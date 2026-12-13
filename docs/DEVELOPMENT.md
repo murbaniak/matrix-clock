@@ -1911,3 +1911,23 @@ the browser to load the updated assets.
   When a read fails, its previous timestamp should remain Last known.
 - Leave a draft in a settings page, press Refresh and confirm the input
   and unsaved state remain intact. Discard the draft when finished.
+
+### Step 36 TextView acceptance
+
+Use Wokwi Basic with the matching verified LittleFS image. Keep a
+disposable copy for migration and factory-reset checks.
+
+1. Boot with a customized schema 18 configuration in the disposable
+   LittleFS image. Include `display.views.scrolling` with custom text,
+   appearance and scroll settings, plus at least one `scrolling` sequence
+   entry. Verify REST reports schema 19 and saved `display.views.text`.
+   Compare content, appearance, mode, sequence order and durations to the
+   original. Restart and verify the same saved configuration.
+2. In Display settings, edit Text and try static or clipped content and
+   longer scrolling content. Confirm live rendering, Apply and Discard,
+   and the Text entry in the sequence editor. When active, the Dashboard
+   should show Text and `GET /api/v1/display` should report `viewId: "text"`.
+3. In the physical Views menu, change Text availability and verify manual
+   navigation and automatic sequencing. On the disposable copy, factory
+   reset and confirm a saved schema 19 configuration with the default Text
+   settings.

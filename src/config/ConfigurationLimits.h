@@ -6,7 +6,7 @@
 namespace ConfigurationLimits
 {
     // Configuration schema
-    constexpr uint16_t SchemaVersion = 18;
+    constexpr uint16_t SchemaVersion = 19;
     constexpr uint32_t MaxBrightnessFilterTimeMs = 60000;
     constexpr size_t MaxLocationSearchTermLength = 63;
     constexpr size_t MaxLocationNameLength = 63;
@@ -26,8 +26,8 @@ namespace ConfigurationLimits
     // Display brightness
     constexpr size_t MaxBrightnessCurvePoints = 16;
 
-    // Scrolling text
-    constexpr size_t MaxScrollingTextLength = 255;
+    // Text view
+    constexpr size_t MaxTextLength = 255;
 
     // Display views and sequence
     constexpr size_t MaxRegisteredViews = 16;

@@ -147,6 +147,9 @@ namespace
             return;
         }
         legacy["schemaVersion"] = 1;
+        useLegacyTextView(legacy);
+        useLegacyWiFi(legacy);
+        useLegacyTemperatureUnits(legacy);
         useLegacyRegionalFields(legacy);
         useLegacyAmbientLight(legacy);
         for (auto entry : legacy["display"]["sequence"].as<JsonArray>())
@@ -352,31 +355,31 @@ namespace
 
         auto& sequence = fixture.snapshot.display.sequence;
         sequence.entryCount = 4;
-        fixture.snapshot.display.views.scrolling.mode = ViewMode::Manual;
-        const SettingChange makeAuto{SettingProperty::ScrollingMode, ChoiceValue{1}, ChoiceValue{0}};
+        fixture.snapshot.display.views.text.mode = ViewMode::Manual;
+        const SettingChange makeAuto{SettingProperty::TextMode, ChoiceValue{1}, ChoiceValue{0}};
         uint8_t appended = NormalViewCount;
         check(statistics, manager->replaceConfiguration(fixture.snapshot, manager->getRevision(),
                                                          registry, fixture.validation) == UpdateResult::Success &&
                           manager->applySetting(makeAuto, 11020, registry, &appended) == UpdateResult::Success &&
-                          appended == normalViewIndex("scrolling") &&
+                          appended == normalViewIndex("text") &&
                           manager->applySetting(makeAuto, 11021, registry) == UpdateResult::RevisionConflict &&
                           manager->getSnapshot(fixture.snapshot, revision) && sequence.entryCount == 5 &&
-                          std::strcmp(sequence.entries[4].id, "scrolling") == 0 &&
+                          std::strcmp(sequence.entries[4].id, "text") == 0 &&
                           sequence.entries[4].durationMs == DisplaySequenceConfig::DefaultDurationsMs[4],
               "Enabling an absent auto view appends its factory slot once");
 
         check(statistics, manager->commitBrightness({70, 0}, registry) == UpdateResult::Success &&
                           storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
                               ConfigurationStorageResult::Success &&
-                          sequence.entryCount == 4 && fixture.snapshot.display.views.scrolling.mode == ViewMode::Manual &&
+                          sequence.entryCount == 4 && fixture.snapshot.display.views.text.mode == ViewMode::Manual &&
                           manager->persistSettings(16020, registry, {75, 0}) == UpdateResult::Success &&
                           storage.loadConfiguration(fixture.snapshot, registry, fixture.validation) ==
                               ConfigurationStorageResult::Success &&
-                          sequence.entryCount == 5 && fixture.snapshot.display.views.scrolling.mode == ViewMode::Auto &&
+                          sequence.entryCount == 5 && fixture.snapshot.display.views.text.mode == ViewMode::Auto &&
                           fixture.snapshot.display.brightness.manualPercent == 75,
               "Availability and appended slot defer together and can save with brightness");
 
-        fixture.snapshot.display.views.scrolling.mode = ViewMode::Manual;
+        fixture.snapshot.display.views.text.mode = ViewMode::Manual;
         for (size_t i = 4; i < ConfigurationLimits::MaxDisplaySequenceEntries; ++i)
             sequence.entries[i] = sequence.entries[0];
         sequence.entryCount = ConfigurationLimits::MaxDisplaySequenceEntries;

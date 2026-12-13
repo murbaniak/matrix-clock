@@ -1,15 +1,15 @@
 #pragma once
 
 #include "View.h"
-#include "../config/ScrollingTextViewConfig.h"
+#include "../config/TextViewConfig.h"
 
-class ScrollingTextView : public View
+class TextView : public View
 {
 public:
-    ScrollingTextView() = default;
+    TextView() = default;
 
     void configure(
-        const ScrollingTextViewConfig& config, uint64_t nowMs = 0
+        const TextViewConfig& config, uint64_t nowMs = 0
     );
 
     const char* name() const override;
@@ -24,7 +24,7 @@ protected:
     const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
 
 private:
-    ScrollingTextViewConfig _config{};
+    TextViewConfig _config{};
 
 };
 

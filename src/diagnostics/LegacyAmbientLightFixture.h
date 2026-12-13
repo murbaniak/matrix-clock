@@ -1,6 +1,34 @@
 #pragma once
 
 #include <ArduinoJson.h>
+#include <cstring>
+
+inline void useLegacyTextView(JsonDocument& doc)
+{
+    auto display = doc["display"];
+    auto views = display["views"];
+    views["scrolling"].set(views["text"].as<JsonVariantConst>());
+    views.remove("text");
+    for (auto entry : display["sequence"].as<JsonArray>())
+        if (const char* id = entry["id"]; id && std::strcmp(id, "text") == 0)
+            entry["id"] = "scrolling";
+}
+
+inline void useLegacyWiFi(JsonDocument& doc)
+{
+    auto wifi = doc["services"]["wifi"];
+    wifi["ssid"] = "Legacy fixture";
+    wifi["channel"] = 0;
+}
+
+inline void useLegacyTemperatureUnits(JsonDocument& doc)
+{
+    auto display = doc["display"];
+    const char* unit = display["temperatureUnit"];
+    display["views"]["indoor"]["unit"] = unit;
+    display["views"]["outdoor"]["unit"] = unit;
+    display.remove("temperatureUnit");
+}
 
 inline void useLegacyRegionalFields(JsonDocument& doc)
 {

@@ -98,8 +98,8 @@ private:
     );
 
 
-    static void validateScrollingTextView(
-        const ScrollingTextViewConfig& config,
+    static void validateTextView(
+        const TextViewConfig& config,
         ValidationResult& result
     );
 

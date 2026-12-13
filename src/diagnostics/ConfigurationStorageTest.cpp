@@ -1418,16 +1418,16 @@ namespace
         );
 
         memset(
-            fixture.source.display.views.scrolling.text,
+            fixture.source.display.views.text.text,
             'X',
             sizeof(
-                fixture.source.display.views.scrolling.text
+                fixture.source.display.views.text.text
             ) - 1
         );
 
-        fixture.source.display.views.scrolling.text[
+        fixture.source.display.views.text.text[
             sizeof(
-                fixture.source.display.views.scrolling.text
+                fixture.source.display.views.text.text
             ) - 1
         ] = '\0';
 
@@ -1475,7 +1475,7 @@ namespace
         // --------------------------------------------
 
         strcpy(
-            fixture.source.display.views.scrolling.text,
+            fixture.source.display.views.text.text,
             "CLOCK"
         );
 
@@ -1573,7 +1573,7 @@ namespace
             ) == 0 &&
             strcmp(
                 fixture.destination.display
-                    .views.scrolling.text,
+                    .views.text.text,
                 "CLOCK"
             ) == 0,
             "Updated configuration values restored"
@@ -2023,12 +2023,12 @@ namespace
         configuration.display.views.date.appearance.foregroundColor =
             MatrixColors::Black;
 
-        auto& scrolling =
-            configuration.display.views.scrolling;
+        auto& textView =
+            configuration.display.views.text;
 
-        fillStorageTestString(scrolling.text, 'X');
+        fillStorageTestString(textView.text, 'X');
 
-        scrolling.appearance.presentation.scrollSpeed = UINT16_MAX;
+        textView.appearance.presentation.scrollSpeed = UINT16_MAX;
     }
 
     void testMaximumConfigurationPersistence(
@@ -2152,11 +2152,11 @@ namespace
             statistics,
             strlen(
                 fixture.destination.display.views
-                    .scrolling.text
+                    .text.text
             ) ==
                 ConfigurationLimits::
-                    MaxScrollingTextLength,
-            "Maximum scrolling text restored"
+                    MaxTextLength,
+            "Maximum Text view content restored"
         );
     }
 

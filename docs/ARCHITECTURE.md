@@ -48,7 +48,7 @@ or the last navigation action.
 | Submenu | Items |
 | --- | --- |
 | Display | Brightness Mode, Manual View Timeout |
-| Views | Clock, Date, Indoor Temperature, Outdoor Temperature, Scrolling Text |
+| Views | Clock, Date, Indoor Temperature, Outdoor Temperature, Text |
 | Format | Time Format, Temperature Unit |
 | Sensors | Presence, Ambient Light, Temperature |
 | System | IP Address, Restart, Factory Reset, Exit |
@@ -155,7 +155,7 @@ intended for potential mobile and home automation clients.
 
 ## Display
 
-[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. Time, date, indoor and outdoor temperature, and scrolling text have view implementations.
+[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. Time, date, indoor and outdoor temperature, and text have view implementations.
 
 Views draw through [Graphics](../src/graphics/Graphics.cpp) into a [FrameBuffer](../src/graphics/FrameBuffer.cpp) using the 5 × 7 font. The display controller coordinates brightness and output. The brightness controller interpolates changes, and the power limiter estimates current before [LedMatrixDriver](../src/display/LedMatrixDriver.cpp) sends pixels through NeoPixelBus. POST uses the graphics path before handing ownership to the display task. The display task continues to report frame rate, stack headroom, brightness and power limiting from its own state. The Basic startup report reads system, storage and service status without reading driver state.
 
@@ -172,7 +172,7 @@ colored symbols, with spacing only between glyphs. [HorizontalScroller](../src/g
 horizontal position from monotonic elapsed time and presentation settings. Each consumer
 owns its state, and the renderer clips to the consumer's viewport. Views reset their state
 on entry. Changes to the glyph sequence, viewport width or presentation restart timing. A
-blinking glyph keeps its place in the measured sequence. ScrollingTextView uses the
+blinking glyph keeps its place in the measured sequence. TextView uses the
 same presentation path as other text views. Overlays can use the same graphics and
 scroller APIs independently of the view registry.
 
@@ -492,7 +492,7 @@ change contains no configuration snapshot.
 Manual brightness changes use the existing display settings event and
 supersede an earlier pending manual brightness save. The configuration
 owner keeps saved values for deferred-write isolation. Step 34.4.3.1
-applies scrolling text and appearance on the display task.
+applies text content and appearance on the display task.
 
 ### Step 33.4.2 configuration snapshot publication
 

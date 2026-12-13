@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 18 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 19 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -178,17 +178,17 @@ defaults to 5000. Each manual selection restarts the timeout. Expiry resumes at 
 first automatic entry when one exists. A manual-only configuration keeps its current
 view until the next selection. Compiled defaults put all five views in AUTO with
 their established ordering and durations. The deployable Wokwi profile keeps
-scrolling text manual. Factory Reset uses the compiled profile defaults. The
+the Text view manual. Factory Reset uses the compiled profile defaults. The
 default slot durations in order are 10, 4, 4, 4, and 7 seconds for `time`,
-`date`, `indoor`, `outdoor`, and `scrolling`.
+`date`, `indoor`, `outdoor`, and `text`.
 
 For example, these are the availability and sequence fields from a configuration
 with scrolling on demand. Keep the other required view properties alongside `mode`.
 
 ```json
 {
-  "views": { "scrolling": { "mode": "manual" } },
-  "sequence": [{ "id": "scrolling", "durationMs": 7000 }]
+  "views": { "text": { "mode": "manual" } },
+  "sequence": [{ "id": "text", "durationMs": 7000 }]
 }
 ```
 
@@ -199,11 +199,11 @@ The production and Wokwi profiles declare all three fields.
 
 | Property | Values | Factory default |
 | --- | --- | --- |
-| `durationPolicy` | `timed`, `content`, `extended` | `extended` for `scrolling`, `timed` for other views |
+| `durationPolicy` | `timed`, `content`, `extended` | `extended` for `text`, `timed` for other views |
 | `minimumDurationMs` | Unsigned integer, including zero | 3000 |
 | `maximumDurationMs` | Positive unsigned integer greater than or equal to the minimum | 120000 |
 
-For example, the duration fields of the scrolling view can be set as follows.
+For example, the duration fields of the Text view can be set as follows.
 
 ```json
 {
@@ -313,7 +313,7 @@ Centered, clipped temperature views use their established split icon and right-a
 value layout. A different alignment or scroll overflow presents the icon and value as
 one measured run inside the one-pixel margins.
 
-The scrolling text view uses these same settings. Schemas 5 and later use `scrollSpeed` and
+The Text view uses these same settings. Schemas 5 and later use `scrollSpeed` and
 rejects `pixelsPerSecond`. The `legacyMarquee` runtime flag was removed. Compatibility
 with older scrolling configurations is handled during schema migration.
 
@@ -429,8 +429,12 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 17 migrate to schema 18 through the existing validated
-save path. Schema 17 copies `device.location.postalCode` exactly to
+Versions 1 through 18 migrate to schema 19 through the existing validated
+save path. The reader maps legacy `display.views.scrolling` and sequence ID
+`scrolling` to `display.views.text` and `text` before validation. View mode,
+text content, appearance, scrolling attributes and sequence order and
+durations are preserved. Canonical schema 19 and REST writes use only the
+new identifiers. Schema 17 copies `device.location.postalCode` exactly to
 `device.location.searchTerm`, including leading zeroes, while preserving
 resolved name and coordinates. It reads legacy nested regional fields into
 `display.use24HourFormat` and `display.dateFormat`. The saved canonical
@@ -464,7 +468,7 @@ brightness conversion and feedback defaults.
 The old `manualLevel` maps to its nearest percentage, with a floor of 5%. Migration also
 adds automatic correction at 100% and the default overlay. Schemas before 5 receive
 presentation defaults.
-For the scrolling text view, migration from schemas before 5 maps legacy `pixelsPerSecond` to `scrollSpeed` and selects left
+For the Text view, migration from schemas before 5 maps legacy `pixelsPerSecond` to `scrollSpeed` and selects left
 alignment, scroll overflow, loop mode, zero delays, and a display-width gap. This keeps
 the speed and spacing of the former marquee. With generic presentation, oversized
 text starts at its left edge and text that fits stays static. Version 4 appearance
@@ -513,7 +517,7 @@ The existing clock preference
 remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 18 or its JSON projection. Factory reset erases and verifies absence
+schema 19 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -522,12 +526,12 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 18 codec. The owner
+of required fields before decoding with the schema 19 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
 NTP replacement through PATCH accepts one to three entries and replaces
-the entire array. Empty trailing slots keep the persisted schema 18
+the entire array. Empty trailing slots keep the persisted schema 19
 three-slot representation and do not retain servers from the old array.
 The primary server remains required.
 
@@ -544,7 +548,7 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The existing schema 18 paths and validation constraints apply.
+The existing schema 19 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
 DateTime, Weather, country and location search, ambient light enablement,

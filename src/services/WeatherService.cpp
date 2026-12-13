@@ -42,10 +42,41 @@ bool WeatherService::takeResolution(Resolution& resolution)
     return _resolutionQueue && xQueueReceive(_resolutionQueue, &resolution, 0) == pdTRUE;
 }
 
+bool WeatherService::tryBeginLocationPersistence()
+{
+    return tryBeginHttps(0);
+}
+
+void WeatherService::finishLocationPersistence(uint64_t generation)
+{
+    portENTER_CRITICAL(&_locationLock);
+    _completedLocation = generation;
+    _locationOperationActive = false;
+    portEXIT_CRITICAL(&_locationLock);
+}
+
+bool WeatherService::tryBeginHttps(uint64_t pendingLocation)
+{
+    portENTER_CRITICAL(&_locationLock);
+    const bool ready = !_locationOperationActive &&
+        (!pendingLocation || _completedLocation == pendingLocation);
+    if (ready)
+        _locationOperationActive = true;
+    portEXIT_CRITICAL(&_locationLock);
+    return ready;
+}
+
+void WeatherService::finishHttps()
+{
+    portENTER_CRITICAL(&_locationLock);
+    _locationOperationActive = false;
+    portEXIT_CRITICAL(&_locationLock);
+}
+
 void WeatherService::reportHealth() const
 {
     constexpr const char* states[] =
-        {"disabled", "waiting", "resolving", "unresolved", "retrieving", "ready", "retrying", "failed"};
+        {"disabled", "waiting", "resolving", "persisting", "unresolved", "retrieving", "ready", "retrying", "failed"};
     constexpr const char* statuses[] = {"unavailable", "valid", "stale"};
     Serial.printf("[WEATHER] Open-Meteo, enabled: %s, state: %s, location: %s, "
                   "retrieved: %s, data: %s, stack free: %u bytes\r\n",
@@ -83,16 +114,20 @@ void WeatherService::run()
     uint32_t retryAfterMs = 0;
     bool retrying = false;
     bool terminalLocation = false;
-    bool resolutionPending = false;
+    uint64_t pendingLocation = 0;
     const auto refresh = [&]
     {
         LocationResolutionRequest request;
         const uint32_t previousEpoch = _epoch;
         if (!_configuration.copyWeatherConfig(_config, request, _epoch, _revision))
             return;
-        if (_epoch != previousEpoch)
+        if (request.generation != _generation || (_epoch != previousEpoch && !pendingLocation))
         {
             _location = request.location;
+            pendingLocation = 0;
+        }
+        if (_epoch != previousEpoch)
+        {
             _latest = {};
             _sampleAgeMs = 0;
             _status.store(_latest.status);
@@ -100,7 +135,6 @@ void WeatherService::run()
             _pendingEvent = true;
             requestFinishedMs = 0;
             terminalLocation = false;
-            resolutionPending = false;
             setState(_config.enabled ? State::Waiting : State::Disabled);
         }
         _generation = request.generation;
@@ -110,12 +144,6 @@ void WeatherService::run()
     for (;;)
     {
         refresh();
-        if (resolutionPending)
-        {
-            const Resolution message{_location, _generation};
-            resolutionPending = xQueueOverwrite(_resolutionQueue, &message) != pdPASS;
-        }
-
         const auto now = monotonicMs();
         const auto utc = static_cast<int64_t>(time(nullptr));
         if (_latest.status != WeatherStatus::Unavailable)
@@ -146,7 +174,15 @@ void WeatherService::run()
             else if (!requestFinishedMs || now - requestFinishedMs >= (retrying
                 ? std::max(_config.retryIntervalMs, retryAfterMs) : _config.updateIntervalMs))
             {
+                if (!tryBeginHttps(pendingLocation))
+                {
+                    if (pendingLocation)
+                        setState(State::Persisting);
+                    vTaskDelay(pdMS_TO_TICKS(250));
+                    continue;
+                }
                 const uint32_t startedEpoch = _epoch;
+                const uint64_t startedGeneration = _generation;
                 FetchResult result{FetchStatus::Success};
                 if (!_location.resolved)
                 {
@@ -155,15 +191,21 @@ void WeatherService::run()
                     STARTUP_HEAP_ONCE("geocode.first.before");
                     result = LocationResolver::resolve(_location, _config.requestTimeoutMs, resolved);
                     STARTUP_HEAP_ONCE("geocode.first.cleaned");
+                    finishHttps();
                     refresh();
-                    if (_epoch != startedEpoch)
+                    if (_epoch != startedEpoch || _generation != startedGeneration)
                         continue;
                     if (result.status == FetchStatus::Success)
                     {
-                        resolutionPending = true;
-                        requestFinishedMs = 0;
-                        _location = resolved;
-                        _resolved.store(true);
+                        const Resolution message{resolved, startedGeneration};
+                        if (xQueueOverwrite(_resolutionQueue, &message) == pdPASS)
+                        {
+                            pendingLocation = startedGeneration;
+                            requestFinishedMs = 0;
+                            _location = resolved;
+                            _resolved.store(true);
+                            setState(State::Persisting);
+                        }
                     }
                     else if (result.status != FetchStatus::Retry)
                     {
@@ -183,6 +225,7 @@ void WeatherService::run()
                     STARTUP_HEAP_ONCE("weather.first.before");
                     result = _provider.fetchCurrent(_location, _config.requestTimeoutMs, observation);
                     STARTUP_HEAP_ONCE("weather.first.cleaned");
+                    finishHttps();
                     const auto received = monotonicMs();
                     refresh();
                     if (_epoch != startedEpoch)

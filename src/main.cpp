@@ -769,15 +769,17 @@ void loop()
     reconcileBrightnessPolicy();
     static WeatherService::Resolution pendingLocation{};
     static uint64_t nextLocationSaveMs = 0;
-    if (!configurationManager.resetLocked())
     {
         if (weatherService.takeResolution(pendingLocation))
             nextLocationSaveMs = 0;
         const uint64_t locationNow = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
-        if (pendingLocation.generation && locationNow >= nextLocationSaveMs)
+        if (pendingLocation.generation && locationNow >= nextLocationSaveMs &&
+            weatherService.tryBeginLocationPersistence())
         {
             const auto result = configurationManager.commitResolvedLocation(
                 pendingLocation.location, pendingLocation.generation, viewRegistry);
+            STARTUP_HEAP_POINT("location.persistence.completed");
+            weatherService.finishLocationPersistence(pendingLocation.generation);
             if (result == ConfigurationUpdateResult::PersistenceFailed)
             {
                 nextLocationSaveMs = locationNow + ConfigurationSaveDelayMs;

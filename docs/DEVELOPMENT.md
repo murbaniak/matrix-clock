@@ -76,22 +76,20 @@ a filesystem capacity of 131,072 bytes.
 The [engineering guide](../AGENTS.md#validation-policy) governs validation for normal
 development increments. It supersedes earlier instructions to run complete suites by default.
 
-1. Build Production Basic and Wokwi Basic using the commands above with diagnostic overrides cleared.
-2. Build Wokwi Extended with `DIAGNOSTICS_LEVEL=1` to check that the tests compile. Leave the simulator stopped and the tab closed while the Extended image is selected.
-3. Clear the diagnostic override and restore Basic using the commands below. Perform targeted Basic functional validation only where necessary.
-4. Implement or update focused regression tests for the change and include them in the Extended compile check. Review the source and run `git diff --check`.
+1. For firmware changes, build Production Basic and Wokwi Basic with diagnostic overrides cleared. Verify LittleFS packaging when affected.
+2. Limit host tests and Basic runtime checks to affected functionality and relevant regressions. Review the source and run `git diff --check`.
+3. Skip routine Extended and Full builds and diagnostic regression compilation or execution. Use these profiles only when explicitly requested or specifically justified by the affected functionality. Use the opt-in startup heap trace only for targeted resource investigations.
+4. Reuse accepted builds and tests during finalization. Repeat checks only when the change calls for them.
 
-Execute Extended only on explicit user instruction. The user normally runs it manually. Full
-requires explicit user instruction to build or execute and is reserved for exceptional
-validation, significant infrastructure changes or release milestones. Any stress loop, including
+Any stress loop, including
 serializer, storage and credential loops, requires explicit user instruction to execute.
 Do not automatically repeat complete regression suites after implementation changes or run
 prolonged Wokwi simulations solely for exhaustive validation. Adding a stress test requires
 a concrete technical justification and user approval.
 
 Report successful compilation, functional checks actually executed, diagnostic tests compiled
-without execution, outstanding manual validation, and known limitations separately. Include
-the manual Extended and Basic restoration commands in each implementation report.
+without execution, outstanding manual validation, and known limitations separately. If a
+diagnostic override was selected, follow the [Basic restoration commands](#manual-extended-diagnostics).
 
 ### View presentation checks
 
@@ -395,9 +393,8 @@ wait for reset without starting Wi-Fi, date/time or display application
 tasks. The listener is present in those images but does not start during
 diagnostics. POST runs first at every level.
 
-The standard validation builds are Production Basic, Wokwi Basic and Wokwi
-Extended. Compile Extended without running it unless explicitly instructed.
-Full retains its existing build and execution approval requirements.
+The standard firmware builds are Production Basic and Wokwi Basic. Extended
+and Full remain available under the [validation policy](#validation-policy).
 Production Basic starts authenticated REST when the station connects.
 
 ### Manual Extended diagnostics
@@ -1866,3 +1863,27 @@ uptime when interpreting software restart.
 
 The current trace build is Wokwi-only. Reuse the checkpoints where
 applicable in a dedicated physical diagnostic profile during Step 32.
+
+### Step 35.7 manual startup sequencing acceptance
+
+Use the refreshed isolated project and the [Step 35.6 capture commands](#step-356-startup-heap-trace)
+on port 8181. Start from fresh disposable NVS and LittleFS for each cold
+boot, stay in the same session for its software restart, and collect two
+paired runs. Keep the normal simulator stopped. Do not edit the default
+configuration between runs.
+
+- For both cold boots, check the order of `geocode.first.cleaned`,
+  `location.persistence.completed`, then `weather.first.before`. Check
+  for a saved resolved location, valid Weather, and no location allocation
+  failure. If a retry is observed, check that it runs after HTTPS cleanup.
+  The first retrieval window is bracketed by `weather.first.before` and
+  `weather.first.cleaned`. For these runs, replace `-o NUL` in the
+  configuration snapshot command with `-o "$run-config.json"`. Check
+  `device.location` and the reported configuration persistence state.
+- For both software restarts, check that the stored location is reused and
+  initial Weather starts without a location-persistence completion.
+- Record the final REST diagnostics, display frame rate and stack headroom.
+  Compare cold cumulative minimum heap with Step 35.6 (1,272 B and 1,108 B),
+  along with recovered current free heap and largest block. Record any
+  improvement without treating the warm reference readings (22,604 B and
+  22,600 B) as thresholds.

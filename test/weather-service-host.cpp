@@ -32,6 +32,8 @@ namespace
     void* task = nullptr;
     uint32_t revision = 1, epoch = 1;
     unsigned calls = 0, resolutions = 0, tick = 0;
+    uint64_t obsoleteGeneration = 0;
+    WeatherService::Resolution pending;
     WeatherConfig desired;
     LocationResolutionRequest location;
     WeatherData published;
@@ -52,6 +54,7 @@ namespace
         FetchResult fetchCurrent(const LocationConfig& resolved, uint32_t timeoutMs, WeatherData& data) override
         {
             assert(std::strcmp(resolved.searchTerm, "8134") == 0);
+            assert(!service->tryBeginLocationPersistence());
             ++calls;
             assert(timeoutMs == (calls < 3 ? 10000 : 12000));
             if (calls == 2)
@@ -105,7 +108,7 @@ FetchResult LocationResolver::resolve(const LocationConfig& query, uint32_t, Loc
     if (++resolutions == 1)
     {
         assert(std::strcmp(query.searchTerm, "8001") == 0);
-        changeLocation("8134");
+        changeLocation("8002");
     }
     result = query;
     result.resolved = true;
@@ -129,16 +132,49 @@ void vTaskDelay(TickType_t)
             break;
         case 2:
         {
-            WeatherService::Resolution resolved;
-            assert(resolutions == 2 && !calls && !service->takeResolution(resolved));
+            assert(resolutions == 2 && !calls && service->takeResolution(pending));
+            obsoleteGeneration = pending.generation;
+            changeLocation("8134");
             break;
         }
         case 3:
         {
+            assert(resolutions == 3 && !calls && service->takeResolution(pending));
+            assert(pending.generation == location.generation);
+            assert(service->tryBeginLocationPersistence());
+            service->finishLocationPersistence(obsoleteGeneration);
+            desired.enabled = false;
+            ++epoch;
+            ++revision;
+            break;
+        }
+        case 4:
+            assert(!calls && resolutions == 3);
+            desired.enabled = true;
+            ++epoch;
+            ++revision;
+            break;
+        case 5:
+        {
             WeatherService::Resolution resolved;
-            assert(service->takeResolution(resolved) && resolved.generation == location.generation);
-            assert(std::strcmp(resolved.location.searchTerm, "8134") == 0);
+            assert(!calls && resolutions == 3 && !service->takeResolution(resolved));
+            WiFi.connected = 0;
+            assert(service->tryBeginLocationPersistence());
+            service->finishLocationPersistence(pending.generation); // Failed save also completes.
+            break;
+        }
+        case 6:
+            assert(!calls && resolutions == 3);
+            WiFi.connected = WL_CONNECTED;
+            break;
+        case 7:
+        {
             assert(calls == 1 && published.status == WeatherStatus::Valid && published.temperatureCelsius == 0);
+            assert(service->tryBeginLocationPersistence()); // Retry resumes after provider cleanup.
+            location.location = pending.location;
+            ++location.generation;
+            ++revision;
+            service->finishLocationPersistence(pending.generation);
             auto event = AppEvents::createWeatherChanged(published);
             MeasurementFreshness::Policy policy;
             policy.weatherEpoch = epoch + 1;
@@ -150,42 +186,57 @@ void vTaskDelay(TickType_t)
             now = 11000;
             break;
         }
-        case 4:
+        case 8:
             assert(calls == 1 && published.status == WeatherStatus::Stale);
             now = 301000;
             break;
-        case 5:
+        case 9:
             assert(calls == 1 && published.status == WeatherStatus::Stale);
             desired.staleTimeoutMs = 600000;
             desired.updateIntervalMs = 300000;
             ++revision;
             now = 301000;
             break;
-        case 6:
+        case 10:
             assert(calls == 2 && published.status == WeatherStatus::Valid);
             desired.retryIntervalMs = 120000;
             desired.requestTimeoutMs = 12000;
             ++revision;
             now += 60000;
             break;
-        case 7:
+        case 11:
             assert(calls == 2);
             desired.retryIntervalMs = 30000;
             ++revision;
             break;
-        case 8:
+        case 12:
             assert(calls == 3 && published.status == WeatherStatus::Unavailable);
             desired.enabled = true;
             ++epoch;
             ++revision;
             location.location.resolved = true;
             break;
-        case 9:
+        case 13:
             assert(calls == 4 && published.status == WeatherStatus::Valid);
             ++revision; // Unrelated revision leaves the schedule alone.
             break;
-        case 10:
+        case 14:
             assert(calls == 4);
+            changeLocation("8134");
+            break;
+        case 15:
+            assert(calls == 4 && resolutions == 4 && service->takeResolution(pending));
+            assert(service->tryBeginLocationPersistence());
+            break;
+        case 16:
+            assert(calls == 4);
+            location.location = pending.location;
+            ++location.generation;
+            ++revision;
+            service->finishLocationPersistence(pending.generation);
+            break;
+        case 17:
+            assert(calls == 5 && resolutions == 4 && published.status == WeatherStatus::Valid);
             throw Done{};
     }
 }
@@ -227,6 +278,6 @@ int main()
     service = &weather;
     assert(weather.begin());
     try { entry(task); } catch (const Done&) {}
-    assert(tick == 11);
+    assert(tick == 18);
     std::puts("PASS live weather, request scheduling, freshness, obsolete requests and location");
 }

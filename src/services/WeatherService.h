@@ -27,13 +27,15 @@ public:
 
     bool begin();
     bool takeResolution(Resolution& resolution);
+    bool tryBeginLocationPersistence();
+    void finishLocationPersistence(uint64_t generation);
     void reportHealth() const;
     uint32_t stackHeadroom() const { return _stackFree.load(); }
 
 private:
     enum class State : uint8_t
     {
-        Disabled, Waiting, Resolving, Unresolved, Retrieving, Ready, Retrying, Failed
+        Disabled, Waiting, Resolving, Persisting, Unresolved, Retrieving, Ready, Retrying, Failed
     };
 
     static constexpr uint32_t TaskStackBytes = 8192;
@@ -54,6 +56,9 @@ private:
     StaticQueue_t _resolutionStorage{};
     uint8_t _resolutionBuffer[sizeof(Resolution)]{};
     QueueHandle_t _resolutionQueue = nullptr;
+    portMUX_TYPE _locationLock = portMUX_INITIALIZER_UNLOCKED;
+    uint64_t _completedLocation = 0;
+    bool _locationOperationActive = false;
 
     std::atomic<State> _state{State::Disabled};
     std::atomic<WeatherStatus> _status{WeatherStatus::Unavailable};
@@ -65,4 +70,6 @@ private:
     void run();
     void setState(State state);
     void publishPending();
+    bool tryBeginHttps(uint64_t pendingLocation);
+    void finishHttps();
 };

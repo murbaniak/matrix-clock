@@ -4615,3 +4615,87 @@ with the current Wokwi defaults and web assets.
 [Manual trace procedure](DEVELOPMENT.md#step-356-startup-heap-trace).
 RES-01 and UX-27 retain Step 32 physical verification. The
 OperationScheduler decision remains deferred until that verification.
+
+### Step 35.7 location persistence and Weather retrieval sequencing
+
+Implemented on baseline `7ad47c05731d4353a66474a34755964d8296ff6a`
+(`main`). Complete within the tested Wokwi scope. Weather submits each new geocoding
+result through the existing mailbox after transport cleanup. The configuration
+owner acknowledges the location generation after its first persistence attempt
+returns and releases its temporary allocations. Weather can then retrieve
+using the resolved location in memory even when the attempt failed. The
+existing owner retry deadline still applies. A short critical section grants
+exclusive access to either the location save attempt or Weather HTTPS work.
+Storage and network I/O run outside the critical section.
+
+An obsolete completion cannot release a newer location. Disable/re-enable
+preserves a pending result for the same location, and retrieval still requires
+connectivity and valid time. An already resolved stored location skips the
+handoff. Other configuration writes retain their existing behavior. RES-01
+remains open for Step 32 physical validation.
+
+The focused Weather host fixture passed, including successful and failed
+first attempts, stale completions, retry exclusion and resumption,
+re-enable, and reconnect. `pio run -e esp32dev -e esp32dev_wokwi -j 6`
+passed for both Basic profiles in an isolated build directory.
+`pio run -e esp32dev_wokwi -j 6` passed in separate directories with
+`DIAGNOSTICS_LEVEL=1` for ordinary Extended and with the additional
+`MATRIX_STARTUP_HEAP_TRACE=1` flag for the disposable trace. Extended
+regressions compiled and were not executed. LittleFS verification passed.
+
+| Build | Static RAM (B) | Application flash (B) | RAM / flash delta (B) |
+| --- | ---: | ---: | ---: |
+| Production Basic | 76,548 | 1,378,378 | +24 / +380 |
+| Wokwi Basic | 75,244 | 1,360,890 | +24 / +376 |
+| Wokwi Extended | 63,296 | 1,092,630 | +24 / +32 |
+| Wokwi Extended startup trace | 75,292 | 1,364,298 | +24 / +420 |
+
+Standard profile deltas use the accepted Step 35.5 builds carried forward
+at the Step 35.6 baseline. The startup trace delta uses the accepted
+Step 35.6 trace build.
+
+#### Step 35.7 final acceptance
+
+All four manual startup trace runs passed. Both fresh-storage cold boots
+observed `geocode.first.cleaned` → `location.persistence.completed` →
+`weather.first.before` → `weather.first.valid`. Both location saves
+succeeded on their first attempt without allocation failures. Both warm
+restarts reused the persisted location and skipped the persisting state.
+Initial Weather retrieval succeeded in all four runs. Display refresh
+remained near 30 FPS and all four runs synchronized NTP.
+
+| Startup trace metric (B unless noted) | Cold 1 | Warm 1 | Cold 2 | Warm 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Setup entry current free heap | 211,976 | 211,652 | 211,976 | 211,652 |
+| Current free heap before Weather | 90,492 | 90,656 | 90,496 | 90,636 |
+| Current free heap at first valid Weather | 90,184 | 90,248 | 90,188 | 90,236 |
+| Cumulative minimum heap | 22,480 | 22,456 | 22,480 | 22,560 |
+| Largest block at first valid Weather | 77,812 | 77,812 | 51,188 | 77,812 |
+| First valid Weather (s) | 28.69 | 16.29 | 30.85 | 18.01 |
+
+| Final REST diagnostic (B) | Cold 1 | Warm 1 | Cold 2 | Warm 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Current free heap | 89,644 | 89,700 | 89,648 | 89,696 |
+| Cumulative minimum heap | 22,480 | 22,456 | 22,480 | 22,560 |
+| Largest free block | 77,812 | 77,812 | 77,812 | 77,812 |
+| LittleFS used | 65,536 | 65,536 | 65,536 | 65,536 |
+| Display stack headroom | 1,344 | 1,328 | 1,344 | 1,344 |
+| Weather stack headroom | 3,152 | 3,232 | 3,152 | 3,232 |
+| HTTP stack headroom | 6,084 | 6,148 | 6,288 | 6,148 |
+
+Average cold-start cumulative minimum rose from 1,190 B to 22,480 B
+(+21,290 B). The average cold-to-warm gap narrowed from 21,412 B to
+28 B. Cold persistence allocation failures fell from 2/2 to 0/2.
+These watermarks sum per-region minima and are separate from sampled
+current free heap. Cold 2 temporarily dropped from a 77,812 B largest
+block to 51,188 B during Weather, then recovered to 77,812 B without
+restart. The cause of transient largest-block reductions remains unknown.
+No functional regression or progressive heap depletion was observed.
+
+The specific location-persistence and Weather HTTPS contention is resolved
+within the tested Wokwi scope. Failed-save and retry exclusion/resumption
+coverage comes from the accepted host fixture. The manual runs did not
+exercise those paths. RES-01 remains open for Step 32 physical hardware
+validation, and the OperationScheduler decision remains deferred.
+
+[Manual acceptance](DEVELOPMENT.md#step-357-manual-startup-sequencing-acceptance)

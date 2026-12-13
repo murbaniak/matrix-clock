@@ -118,6 +118,11 @@ feedback. Physical runtime acceptance remains in Step 32.
 reproduced transient contention between location persistence and Weather
 HTTPS. RES-01 and the OperationScheduler decision remain with Step 32.
 
+**Step 35.7 follow-up is complete.** All four Wokwi startup trace runs
+passed after sequencing resolved-location persistence with Weather HTTPS.
+RES-01 retains its Step 32 physical verification scope. The
+OperationScheduler decision remains deferred.
+
 ### Step 33 delivery order
 
 | Step | Scope |

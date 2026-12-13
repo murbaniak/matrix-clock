@@ -4540,3 +4540,78 @@ Production feature enablement and byte-identical shared gzip assets
 are verified by the accepted build and packaging evidence. Physical
 provisioning, Production runtime, networking, security, notifications
 and resource verification remain open in Step 32.
+
+### Step 35.6 cold boot versus software restart heap investigation
+
+Completed diagnostic follow-up for RES-01 after Step 35 completion. Baseline
+`42dd6fa016707e0d7a7ed49a3e7b3cdf67f4d7ca` on `main`. The user reported
+about 12 hours of Wokwi Basic uptime without crashes or a change to the
+492 B cumulative watermark.
+
+| Wokwi Basic observation | Warm restart | Cold boot |
+| --- | ---: | ---: |
+| Current free heap (B) | 89,852 | 90,004 |
+| Cumulative minimum free heap (B) | 23,184 | 320 |
+| Largest contiguous free block (B) | 81,908 | 81,908 |
+| LittleFS used (B) | 65,536 | 65,536 |
+| Display / Weather / HTTP stack headroom (B) | 1,352 / 3,416 / 2,668 | 1,340 / 3,324 / 2,668 |
+
+The warm restart retained uptime, consistent with UX-27. The cold start
+reset uptime. Application setup has no reset-reason-dependent path.
+The isolated trace confirmed that both software restarts reset the heap
+watermark even though Wokwi uptime continued. The low watermarks developed
+after application setup entry. Both cold boots used fresh storage with no
+Wi-Fi credentials and an unresolved location. Both warm runs loaded stored
+credentials and reused the persisted resolved location.
+
+| Startup trace metric (bytes unless noted) | Cold 1 | Warm 1 | Cold 2 | Warm 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Setup entry current free heap | 212,000 | 211,676 | 212,000 | 211,676 |
+| Setup entry cumulative minimum heap | 177,468 | 177,320 | 177,468 | 177,320 |
+| Current free heap before Weather | 90,536 | 90,676 | 90,520 | 90,684 |
+| Current free heap at first valid Weather | 90,240 | 90,272 | 90,156 | 90,276 |
+| Cumulative minimum heap at first valid Weather | 1,272 | 22,604 | 1,108 | 22,600 |
+| Largest block at first valid Weather | 77,812 | 77,812 | 45,044 | 77,812 |
+| First valid Weather (s) | 27.73 | 17.65 | 94.93 | 17.69 |
+
+Both cold runs confirmed transient contention between location persistence
+and Weather HTTPS. The 1,024 B persistence allocation failed with 1,572 B
+current free and a 260 B largest block in Cold 1, and 1,244 B current free
+and a 468 B largest block in Cold 2. Both location persistence retries
+succeeded. Cold 2 also recorded a first Weather request failure (result 1,
+HTTP status 0) of unknown cause. Automatic retry succeeded. Neither warm
+run recorded a persistence allocation failure, and both initial Weather
+requests succeeded. Warm 2 observed NTP synchronization inside the HTTPS
+window without severe memory pressure. Display refresh remained near 30 FPS.
+
+| Final REST diagnostic (B) | Cold 2 | Warm 2 |
+| --- | ---: | ---: |
+| Current free heap | 89,616 | 89,736 |
+| Cumulative minimum heap | 1,108 | 22,600 |
+| Largest contiguous block | 45,044 | 77,812 |
+| LittleFS used / total | 65,536 / 131,072 | 65,536 / 131,072 |
+| Display / Weather / HTTP stack headroom | 1,312 / 3,328 / 6,236 | 1,216 / 3,408 / 6,224 |
+
+Cold 1 and Warm 1 lack final REST diagnostics because the disposable
+project could not bind localhost:8180 (EADDRINUSE). Forwarding the
+disposable project on localhost:8181 resolved the conflict.
+
+Current heap recovered, and the runs showed no progressive memory leak.
+The 32,768 B largest-block reduction recurred in Cold 2. Its precise cause
+remains unknown. The cumulative watermark sums per-region minima that may
+occur at different times. Current-free checkpoints may miss short peaks.
+Reset type and persistent-storage state were coupled in these runs.
+Physical cold boots with retained NVS and LittleFS remain unverified.
+
+The isolated Wokwi Extended trace build passed with 75,268 B static
+RAM and 1,363,878 B application flash, leaving 602,202 B of application
+partition headroom. Compared with Step 35.5 Wokwi Basic, the increases
+are 48 B RAM and 3,364 B flash. Compared with ordinary Extended, the
+increases are 11,996 B RAM and 271,280 B flash. The trace profile runs
+application services, while ordinary Extended runs the regression path.
+Verified packaging produced the disposable 131,072 B LittleFS image
+with the current Wokwi defaults and web assets.
+
+[Manual trace procedure](DEVELOPMENT.md#step-356-startup-heap-trace).
+RES-01 and UX-27 retain Step 32 physical verification. The
+OperationScheduler decision remains deferred until that verification.

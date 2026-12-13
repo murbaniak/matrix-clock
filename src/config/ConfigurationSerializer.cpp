@@ -1,3 +1,4 @@
+#include "../diagnostics/StartupHeapTrace.h"
 #include "DisplayPresenceConfig.h"
 #include "../display/BrightnessAdjustment.h"
 #include "ConfigurationValidator.h"
@@ -2749,7 +2750,10 @@ bool ConfigurationSerializer::deserializeScratch(
 {
     ConfigurationHeapAllocator allocator("load JSON");
     JsonDocument document(&allocator);
-    if (!parseConfiguration(input, document, result))
+    STARTUP_HEAP_ONCE("configuration.parse.before");
+    const bool parsed = parseConfiguration(input, document, result);
+    STARTUP_HEAP_ONCE("configuration.parse.after");
+    if (!parsed)
         return false;
 #if defined(WOKWI_SIMULATION) && defined(MATRIX_CLOCK_ENABLE_HTTP)
     static bool reported = false; // Configuration owner only.

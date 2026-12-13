@@ -1796,3 +1796,73 @@ fresh ETag. An unexpected boot or an outside edit to a touched field
 blocks automatic restoration and is reported. If the process is stopped
 forcibly or the device remains unreachable, discard the disposable
 simulation and start from the accepted image.
+
+### Step 35.6 startup heap trace
+
+The opt-in Wokwi Extended trace starts normal application services so that
+REST and Weather are available. Ordinary Basic and regression-only
+[Extended diagnostics](#manual-extended-diagnostics) keep their existing
+startup behavior. Build the trace in an isolated directory:
+
+```powershell
+$env:PLATFORMIO_BUILD_DIR = '.pio/step356-startup-artifacts'
+$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D DIAGNOSTICS_LEVEL=1 -D MATRIX_STARTUP_HEAP_TRACE=1'
+pio run -e esp32dev_wokwi -j 6
+Remove-Item Env:PLATFORMIO_BUILD_DIR, Env:PLATFORMIO_BUILD_SRC_FLAGS
+```
+
+Stop the normal simulation. From the repository root, open
+`code --new-window .pio/step356-trace-project .pio/step356-trace-project/diagram.json`.
+In the disposable project's `wokwi.toml`, set `from = "localhost:8181"`
+and retain `to = "target:80"`. The normal project keeps port 8180.
+Keep the browser closed and use the same
+read-only requests after each run. Do not edit configuration or factory reset.
+
+1. Start the simulator from stopped. Save serial output as `cold-1.log`
+   from reset through `weather.first.valid` or the first reported Weather
+   failure. If neither occurs within three minutes, save the available
+   output and note the last checkpoint. Take the REST snapshots below.
+2. With the same simulation still running, request a software restart
+   using the command below. Expect HTTP 202. Capture serial and REST as
+   `warm-1`. If the startup marker fails to reappear, save the output
+   and note that restart was not demonstrated by serial.
+3. Stop the disposable simulator and repeat the pair as `cold-2` and
+   `warm-2` using the same image. A fresh simulator can start with empty
+   NVS and unresolved location. Note any credential initialization or
+   geocoding that differs between runs. Keep those intervals separate
+   when comparing results.
+
+Run the snapshots from the repository root, changing `$run` for each
+capture. Save serial logs in the same ignored fixture directory. Curl
+prompts for the administrator password.
+
+```powershell
+$run = '.pio/step356-trace-project/cold-1'
+curl.exe --user admin --fail --silent --show-error --max-time 10 -o "$run-diagnostics.json" http://localhost:8181/api/v1/diagnostics
+curl.exe --user admin --fail --silent --show-error --max-time 10 -o "$run-system.json" http://localhost:8181/api/v1/system
+curl.exe --user admin --fail --silent --show-error --max-time 10 -D "$run-config-headers.txt" -o NUL http://localhost:8181/api/v1/config
+```
+
+To request each warm restart:
+
+```powershell
+curl.exe --user admin --include --max-time 10 -H 'Content-Type: application/json' --data-binary '@.pio/step356-trace-project/restart.json' http://localhost:8181/api/v1/system/restart
+```
+
+In `[HEAP-START]`, `us` is relative to setup entry and each tuple is
+current free / cumulative minimum / largest contiguous block in bytes.
+`rest` uses internal 8-bit memory, while `internal` uses the Arduino
+internal-memory mask. Compare each mask separately. The cumulative
+watermark sums minima from eligible regions, which can occur at different
+times. The smallest current-free reading is the minimum observed at these
+checkpoints and can miss short allocation peaks. The API calls also read
+region counters in sequence while other tasks may be active. Timestamped
+checkpoints bracket potential intervals and cannot attribute allocations
+when work overlaps. Trace calls and serial output can themselves affect
+timing. ESP-IDF initializes the allocator during framework startup,
+before setup entry. A very low entry watermark therefore predates
+application setup. Use reset-reason and setup-entry evidence alongside
+uptime when interpreting software restart.
+
+The current trace build is Wokwi-only. Reuse the checkpoints where
+applicable in a dedicated physical diagnostic profile during Step 32.

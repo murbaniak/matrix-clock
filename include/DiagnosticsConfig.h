@@ -4,6 +4,16 @@
 #define DIAGNOSTICS_LEVEL 0
 #endif
 
+#if defined(MATRIX_STARTUP_HEAP_TRACE) && (DIAGNOSTICS_LEVEL < 1 || !defined(WOKWI_SIMULATION))
+#error "Startup heap tracing requires Wokwi Extended diagnostics or higher"
+#endif
+
+#if DIAGNOSTICS_LEVEL == 0 || defined(MATRIX_STARTUP_HEAP_TRACE)
+#define MATRIX_RUN_APPLICATION 1
+#else
+#define MATRIX_RUN_APPLICATION 0
+#endif
+
 #define MATRIX_DIAGNOSTICS_VALID_0 1
 #define MATRIX_DIAGNOSTICS_VALID_1 1
 #define MATRIX_DIAGNOSTICS_VALID_2 1

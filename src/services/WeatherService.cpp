@@ -1,3 +1,4 @@
+#include "../diagnostics/StartupHeapTrace.h"
 #include "WeatherService.h"
 
 #include "DateTimeService.h"
@@ -151,7 +152,9 @@ void WeatherService::run()
                 {
                     setState(State::Resolving);
                     LocationConfig resolved;
+                    STARTUP_HEAP_ONCE("geocode.first.before");
                     result = LocationResolver::resolve(_location, _config.requestTimeoutMs, resolved);
+                    STARTUP_HEAP_ONCE("geocode.first.cleaned");
                     refresh();
                     if (_epoch != startedEpoch)
                         continue;
@@ -177,7 +180,9 @@ void WeatherService::run()
                     if (!_retrieved.load() && _state.load() != State::Retrying)
                         setState(State::Retrieving);
                     WeatherData observation;
+                    STARTUP_HEAP_ONCE("weather.first.before");
                     result = _provider.fetchCurrent(_location, _config.requestTimeoutMs, observation);
+                    STARTUP_HEAP_ONCE("weather.first.cleaned");
                     const auto received = monotonicMs();
                     refresh();
                     if (_epoch != startedEpoch)
@@ -204,6 +209,7 @@ void WeatherService::run()
                             _status.store(_latest.status);
                             if (!_retrieved.exchange(true))
                             {
+                                STARTUP_HEAP_ONCE("weather.first.valid");
                                 Serial.printf("[WEATHER] First observation: %.1f C, heap: %u bytes, "
                                               "minimum heap: %u bytes\r\n",
                                               static_cast<double>(observation.temperatureCelsius),

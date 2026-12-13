@@ -1,3 +1,4 @@
+#include "../diagnostics/StartupHeapTrace.h"
 #include "ConfigurationSerializer.h"
 #include <Arduino.h>
 #include <cstring>
@@ -182,6 +183,7 @@ bool ConfigurationManager::begin(
 
     if (_configurationStorage != nullptr)
     {
+        STARTUP_HEAP_POINT("configuration.load.before");
         const auto storageResult =
             _configurationStorage->loadConfiguration(
                 _config,
@@ -189,6 +191,7 @@ bool ConfigurationManager::begin(
                 result, &migrated, &sourceVersion
             );
 
+        STARTUP_HEAP_POINT("configuration.load.returned");
         configurationLoaded =
             storageResult ==
             ConfigurationStorageResult::Success;
@@ -280,7 +283,9 @@ bool ConfigurationManager::begin(
         }
     }
 
+    STARTUP_HEAP_POINT("credentials.load.before");
     loadCredentials();
+    STARTUP_HEAP_POINT("credentials.load.after");
 
     result.clear();
 

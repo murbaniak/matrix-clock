@@ -1,3 +1,4 @@
+#include "../diagnostics/StartupHeapTrace.h"
 #include "DateTimeService.h"
 
 #include <WiFi.h>
@@ -144,9 +145,11 @@ void DateTimeService::updateNtp()
         portENTER_CRITICAL(&_syncLock);
         _intervalMs = _config.syncIntervalMs;
         portEXIT_CRITICAL(&_syncLock);
+        STARTUP_HEAP_ONCE("ntp.configure.before");
         configTzTime(_config.timezone, _activeServers[0],
             _activeServers[1][0] ? _activeServers[1] : nullptr,
             _activeServers[2][0] ? _activeServers[2] : nullptr);
+        STARTUP_HEAP_ONCE("ntp.configure.after");
         Serial.printf("[DATETIME] NTP polling: %s (%lu ms)\r\n",
             _activeServers[0], static_cast<unsigned long>(_intervalMs));
     }
@@ -289,6 +292,7 @@ void DateTimeService::run()
         if (sync.count != _loggedCount)
         {
             _loggedCount = sync.count;
+            STARTUP_HEAP_ONCE("ntp.first.sync.observed");
             Serial.printf("[DATETIME] NTP synchronized: UTC %lld (%lu responses)\r\n",
                 static_cast<long long>(sync.lastUtc), static_cast<unsigned long>(sync.count));
         }

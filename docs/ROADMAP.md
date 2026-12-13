@@ -114,6 +114,10 @@ feedback. Physical runtime acceptance remains in Step 32.
 - Retain environment-specific default configurations.
 - Enable REST, web administration and Wi-Fi provisioning in Production.
 
+**Step 35.6 follow-up is complete.** Wokwi fresh-storage cold boots
+reproduced transient contention between location persistence and Weather
+HTTPS. RES-01 and the OperationScheduler decision remain with Step 32.
+
 ### Step 33 delivery order
 
 | Step | Scope |
@@ -252,6 +256,9 @@ and runtime resource measurements. The full checklist remains open.
   Repeat Weather HTTPS retrieval with representative REST requests and configuration
   persistence, and confirm the overlap. Assess the minimum watermark,
   largest-block stability, heap recovery and long-duration resource stability.
+  Compare physical cold boots with initialized NVS and LittleFS, fresh-storage
+  initialization and software restarts. Measure concurrent location persistence
+  and Weather HTTPS before deciding whether to implement OperationScheduler.
   Check for allocation failures, watchdogs and stack exhaustion. Re-measure
   HTTP task stack and heap once authentication and mutation endpoints exist.
   Measure detailed custom-authentication and password derivation timing,

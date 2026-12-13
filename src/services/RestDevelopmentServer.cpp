@@ -1,3 +1,4 @@
+#include "../diagnostics/StartupHeapTrace.h"
 #include "RestDevelopmentServer.h"
 #if MATRIX_CLOCK_HTTP
 
@@ -388,9 +389,11 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     if (allowed && _serving.load() && !_mdnsAddress && _hostname[0])
     {
         _mdnsAddress = address;
+        STARTUP_HEAP_ONCE("mdns.before");
         _mdnsReady = MDNS.begin(_hostname);
         if (_mdnsReady.load())
             MDNS.addService("http", "tcp", 80);
+        STARTUP_HEAP_ONCE("mdns.after");
     }
     if (!allowed)
         _serving.store(false);
@@ -428,7 +431,10 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     config.send_wait_timeout = 2;
     config.max_uri_handlers = 13 + sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
     logHeap("before listener start");
-    if (httpd_start(&_server, &config) == ESP_OK)
+    STARTUP_HEAP_ONCE("httpd.before");
+    const auto serverStarted = httpd_start(&_server, &config);
+    STARTUP_HEAP_ONCE("httpd.start.returned");
+    if (serverStarted == ESP_OK)
     {
         esp_err_t result = httpd_register_err_handler(_server, HTTPD_404_NOT_FOUND, routeError);
         if (result == ESP_OK)
@@ -487,6 +493,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
         }
         if (result == ESP_OK)
         {
+            STARTUP_HEAP_ONCE("httpd.routes.ready");
             _serving.store(true);
             logHeap("after listener start");
             Serial.println("[REST] Authenticated REST server started on port 80");

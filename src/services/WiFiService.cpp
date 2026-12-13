@@ -1,3 +1,4 @@
+#include "../diagnostics/StartupHeapTrace.h"
 #include "WiFiService.h"
 #include "RestDevelopmentServer.h"
 #include "../config/ConfigurationManager.h"
@@ -98,7 +99,9 @@ void WiFiService::changeState(State state)
 void WiFiService::startConnection()
 {
     Serial.println("[WIFI] Connecting");
+    STARTUP_HEAP_ONCE("wifi.station.begin.before");
     WiFi.begin(_credentials.ssid, _credentials.password);
+    STARTUP_HEAP_ONCE("wifi.station.begin.after");
     changeState(State::Connecting);
 }
 
@@ -323,7 +326,9 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
         case Provisioning::Active:
             if (_candidatePending && scanReady && status != WL_CONNECTED)
             {
+                STARTUP_HEAP_ONCE("wifi.candidate.begin.before");
                 WiFi.begin(_candidate.ssid, _candidate.password);
+                STARTUP_HEAP_ONCE("wifi.candidate.begin.after");
                 _candidatePending = false;
                 changeState(State::Connecting);
                 _provisioning = Provisioning::Verifying;
@@ -337,6 +342,7 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
                 uint32_t address = 0;
                 for (size_t i = 0; i < 4; ++i)
                     address = (address << 8) | ip[i];
+                STARTUP_HEAP_ONCE("wifi.candidate.ip.ready");
                 _verifiedAddress = address;
                 changeState(State::Connected);
                 _provisioning = Provisioning::Verified;
@@ -425,6 +431,8 @@ void WiFiService::update(uint64_t nowMs)
         for (size_t i = 0; i < 4; ++i)
             address = (address << 8) | ip[i];
     }
+    if (address)
+        STARTUP_HEAP_ONCE("wifi.station.ip.ready");
     _localAddress.store(address, std::memory_order_relaxed);
 
     switch (_state)
@@ -528,6 +536,7 @@ void WiFiService::run()
     // Do not persist credentials in the ESP32
     // Wi-Fi driver's configuration storage.
 
+    STARTUP_HEAP_POINT("wifi.driver.before");
     WiFi.persistent(false);
 
     if (_config.enabled)
@@ -536,6 +545,7 @@ void WiFiService::run()
     // Reconnection is managed by this service.
 
     WiFi.setAutoReconnect(false);
+    STARTUP_HEAP_POINT("wifi.driver.after");
 
     changeState(State::Disconnected);
 

@@ -1,4 +1,5 @@
 #include "HttpsJson.h"
+#include "../diagnostics/StartupHeapTrace.h"
 
 #include <Arduino.h>
 #include <HTTPClient.h>
@@ -131,6 +132,19 @@ sI1ANRYvqSFC2X1VRZfDg+wD6E21BccmifG4yWc=
 FetchResult fetchOpenMeteoJson(
     const char* url, uint32_t timeoutMs, JsonDocument& document)
 {
+#ifdef MATRIX_STARTUP_HEAP_TRACE
+    // Declared before the clients so cleanup is sampled after their destruction.
+    struct FirstRequestTrace
+    {
+        bool enabled;
+        ~FirstRequestTrace() { if (enabled) StartupHeap::point("https.first.transport.cleaned"); }
+    };
+    static bool traceStarted = false; // Weather task owns both callers.
+    const FirstRequestTrace trace{!traceStarted};
+    traceStarted = true;
+    if (trace.enabled)
+        StartupHeap::point("https.first.transport.before");
+#endif
     NetworkClientSecure tls;
     tls.setCACert(Root);
     const unsigned long handshakeSeconds = (timeoutMs + 999) / 1000;
@@ -151,6 +165,10 @@ FetchResult fetchOpenMeteoJson(
     const char* headers[] = {"Retry-After", "Transfer-Encoding"};
     http.collectHeaders(headers, 2);
     const int status = http.GET();
+#ifdef MATRIX_STARTUP_HEAP_TRACE
+    if (trace.enabled)
+        StartupHeap::point("https.first.headers.returned");
+#endif
     if (status != HTTP_CODE_OK)
     {
         const uint32_t delayMs = parseRetryAfter(http.header("Retry-After"), status);

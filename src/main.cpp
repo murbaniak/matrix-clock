@@ -1,3 +1,4 @@
+#include "diagnostics/StartupHeapTrace.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
@@ -183,18 +184,20 @@ void initializeHardware()
 {
     using namespace BoardConfig;
 
-#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
     // Temporary checkpoints for the intermittent pre-POST software restart stall.
     Serial.println("[STARTUP] Radar GPIO setup begin");
     Serial.flush();
 #endif
     pinMode(RADAR_OUT, INPUT);
 
-#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
     Serial.println("[STARTUP] Radar GPIO setup complete; LED initialization begin");
     Serial.flush();
 #endif
+    STARTUP_HEAP_POINT("led.begin");
     display.begin();
+    STARTUP_HEAP_POINT("led.end");
 
     display.setBrightness(
         BoardConfig::LED_DEFAULT_BRIGHTNESS
@@ -291,6 +294,7 @@ bool initializeServices(const ServicesConfig& config)
         return false;
     }
 
+    STARTUP_HEAP_POINT("wifi.task.before");
     if (!wifiService.begin(config.wifi, credentials, missing))
     {
         Serial.println(
@@ -300,6 +304,7 @@ bool initializeServices(const ServicesConfig& config)
         return false;
     }
 
+    STARTUP_HEAP_POINT("wifi.task.after");
     DateTimeRuntimeConfig runtimeConfig{};
 
 #if defined(MATRIX_CLOCK_SIMULATED_TIME)
@@ -310,6 +315,7 @@ bool initializeServices(const ServicesConfig& config)
 
     runtimeConfig.initialUtcTimestamp = 1798761595LL;
 
+    STARTUP_HEAP_POINT("ntp.task.before");
     if (!dateTimeService.begin(
             config.dateTime,
             runtimeConfig))
@@ -321,6 +327,7 @@ bool initializeServices(const ServicesConfig& config)
         return false;
     }
 
+    STARTUP_HEAP_POINT("ntp.task.after");
     return true;
 }
 
@@ -503,8 +510,10 @@ bool initializeApplicationConfiguration()
     if (!indoorTemperatureService.begin(config->sensors.temperature))
         Serial.println("[APP] IndoorTemperatureService could not start");
 
+    STARTUP_HEAP_POINT("sensors.after.weather.task.before");
     if (!weatherService.begin())
         Serial.println("[APP] WeatherService could not start");
+    STARTUP_HEAP_POINT("weather.task.after");
 
     return true;
 }
@@ -515,14 +524,17 @@ bool initializeApplicationConfiguration()
 
 void initializeConfigurationStorage()
 {
+    STARTUP_HEAP_POINT("littlefs.before");
     if (!configurationStorage.begin())
     {
         Serial.println("[APP] Continuing without persistent storage");
     }
+    STARTUP_HEAP_POINT("littlefs.after");
 }
 
 void initializeCredentialStorage()
 {
+    STARTUP_HEAP_POINT("nvs.before");
     if (!credentialStorage.begin())
     {
         Serial.println(
@@ -530,6 +542,7 @@ void initializeCredentialStorage()
             "continuing without persistent credentials"
         );
     }
+    STARTUP_HEAP_POINT("nvs.after");
 }
 
 // --------------------------------------------------
@@ -538,7 +551,12 @@ void initializeCredentialStorage()
 
 void setup()
 {
-#if DIAGNOSTICS_LEVEL == 0
+#ifdef MATRIX_STARTUP_HEAP_TRACE
+    StartupHeap::setupStartedUs = esp_timer_get_time();
+    const auto setupHeap = StartupHeap::read();
+    const auto resetReason = esp_reset_reason();
+#endif
+#if MATRIX_RUN_APPLICATION
     ConfigurationBootId bootId{};
     bootloader_random_enable();
     esp_fill_random(bootId.data(), bootId.size());
@@ -548,6 +566,13 @@ void setup()
     Serial.begin(BoardConfig::SERIAL_BAUD);
 
     delay(200);
+#ifdef MATRIX_STARTUP_HEAP_TRACE
+    char resetLine[48];
+    std::snprintf(resetLine, sizeof(resetLine), "[HEAP-START] reset_reason=%u", unsigned(resetReason));
+    Serial.println(resetLine);
+    StartupHeap::print("setup.entry", setupHeap);
+    StartupHeap::point("serial.ready");
+#endif
 
     Serial.println();
     Serial.println("========================");
@@ -560,12 +585,14 @@ void setup()
     // POST runs synchronously before the display
     // task takes ownership of the graphics subsystem.
 
-#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
     Serial.println("[STARTUP] POST begin");
     Serial.flush();
 #endif
+    STARTUP_HEAP_POINT("post.before");
     post.run();
-#if defined(WOKWI_SIMULATION) && DIAGNOSTICS_LEVEL == 0
+    STARTUP_HEAP_POINT("post.after");
+#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
     Serial.println("[STARTUP] POST complete");
     Serial.flush();
 #endif
@@ -574,7 +601,7 @@ void setup()
 
     graphics.setFont(font5x7);
 
-#if DIAGNOSTICS_LEVEL == 0
+#if MATRIX_RUN_APPLICATION
     // Initialize the event queue and register
     // event subscriptions before starting tasks.
 
@@ -600,23 +627,27 @@ void setup()
         return;
     }
 
-#if DIAGNOSTICS_LEVEL >= 1
+#if !MATRIX_RUN_APPLICATION
     Diagnostics::runRegression(viewRegistry);
     return;
 #else
     initializeConfigurationStorage();
     initializeCredentialStorage();
 
+    STARTUP_HEAP_POINT("configuration.before");
     if (!initializeApplicationConfiguration())
     {
         Serial.println("[APP] Configuration initialization failed");
         return;
     }
 
+    STARTUP_HEAP_POINT("configuration.and.services.after");
+
     // Start the display task.
     // From this point onward, DisplayEngine owns
     // event dispatching and graphics rendering.
 
+    STARTUP_HEAP_POINT("display.task.before");
     if (!displayEngine.begin())
     {
         Serial.println(
@@ -626,6 +657,7 @@ void setup()
         return;
     }
 
+    STARTUP_HEAP_POINT("display.task.after");
     if (!buttonService.begin())
         Serial.println("[APP] ButtonService could not start");
 
@@ -646,7 +678,7 @@ void setup()
 
 void loop()
 {
-#if DIAGNOSTICS_LEVEL == 0
+#if MATRIX_RUN_APPLICATION
     const auto runFactoryReset = [](bool prepareOnly = false)
     {
         auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});

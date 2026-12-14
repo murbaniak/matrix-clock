@@ -306,10 +306,22 @@ hexadecimal-only configuration when downgrading.
 `solid` contains `color` and `brightness`. For each layer, the global
 master override or the individual inheritance flag independently selects
 the global values without rewriting local values. Both flags default to
-false. Rendering currently supports only `solid`. The reserved animation
-object stores `effect: "checkerboard"`, `primaryColor`, `secondaryColor`,
-`brightness` and `speed`. It has no rendering effect in Step 37.3.
+false. Background types are `solid` and `animated`. Solid remains the
+factory default. The animation object stores the registry `effect` ID,
+`primaryColor`, `secondaryColor`, `brightness` (0–255) and `speed`
+(1–100). Defaults remain Checkerboard, blue, black, 30 and 40. Switching
+type or inheritance retains the inactive settings.
 Overlays retain their flat appearance fields and independent rendering.
+
+Animation speed maps linearly to the following durations. The endpoints
+are speed 1 and speed 100.
+
+| Effect | Motion | Slow | Fast |
+| --- | --- | ---: | ---: |
+| Checkerboard | Three-pixel blocks, one horizontal pixel per step | 700 ms/step | 90 ms/step |
+| Waves | Interpolated 12-column bands traveling one wavelength per cycle | 5,500 ms/cycle | 1,000 ms/cycle |
+| Colour Cycle | Whole frame interpolates from primary to secondary and back | 12,000 ms/cycle | 2,400 ms/cycle |
+| Diagonal Stripes | Three-pixel bands with interpolated movement, six pixels per cycle | 4,200 ms/cycle | 720 ms/cycle |
 
 ## Content presentation
 
@@ -329,8 +341,13 @@ table shows the normal-view defaults.
 Content that fits uses alignment and stays still. Oversized clipped content also uses
 alignment. Oversized scrolling content starts at its left edge. Once stops when the
 right edge becomes visible. Bounce pauses at both ends. Loop uses the gap between
-repetitions and applies the start delay only at activation or reset. View durations
-and display sequence behavior remain unchanged.
+repetitions and applies the start delay only at activation or reset. For
+Content and Extended, Bounce completes after the initial delay, both
+traversals, the far-end delay and a final starting-position dwell.
+Both starting-position dwells use `scrollStartDelayMs`. In continuous Bounce,
+the final dwell also serves as the next cycle's initial dwell. Loop completes after the initial delay
+and one text width plus gap, with no separate end delay. Timed still uses
+the configured base duration.
 
 Centered, clipped temperature views use their established split icon and right-aligned
 value layout. A different alignment or scroll overflow presents the icon and value as

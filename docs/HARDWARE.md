@@ -121,6 +121,33 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 - Re-measure HTTP task stack and heap headroom once authentication and
   mutation endpoints are integrated.
 
+### LED transmission and persistence
+
+Transmission corruption remains open after the Step 37.4.1 Wokwi diagnosis.
+Track the historical pre-POST LED initialization restart stall separately.
+
+- Capture a normal Production GPIO23 reference with known GRBW pixel values.
+  Expect 7,776 bits per complete frame (243 pixels × 32 bits). Record pulse
+  widths, latch intervals, frame lengths and decoded channel order.
+- Capture startup with initialized NVS and LittleFS. On disposable storage,
+  capture fresh startup through provisioning, credential persistence and
+  resolved-location persistence.
+- Capture a Weather interval change and a foreground colour change as separate
+  saves. Include manual brightness adjustment through deferred save completion.
+- Repeat a configuration save while an animated background runs continuously.
+  Compare against a no-save animation capture.
+- Use a shared time reference for GPIO23, visible corruption and precise
+  persistence start and completion markers. Check for overlength frames,
+  repeated RMT symbols and invalid pulse pairs before, during and after each
+  save. Record any timestamp uncertainty.
+
+Keep two corrective design options open pending physical evidence. An
+application-level option is to finish LED transmission before flash work and
+defer further submissions until persistence completes. A driver-level option
+is to verify a cache-safe refill path, including ISR dependencies and data
+placement. Evaluate timing, memory and display continuity before selecting an
+option.
+
 ### Wi-Fi provisioning
 
 - Verify Production Basic with its matching Production LittleFS image.

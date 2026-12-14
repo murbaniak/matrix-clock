@@ -85,28 +85,51 @@ namespace
         {{0}, "BLACK"}, {{1}, "WHITE"}, {{2}, "RED"}, {{3}, "GREEN"}, {{4}, "BLUE"},
         {{5}, "YELLOW"}, {{6}, "CYAN"}, {{7}, "MAGENTA"}, {{8}, "ORANGE"}, {{CustomAppearanceColor}, "CUSTOM"}
     };
-    constexpr EditorChoice BackgroundTypes[] = {{{0}, "SOLID"}};
+    constexpr EditorChoice BackgroundTypes[] = {{{0}, "SOLID"}, {{1}, "ANIMATED"}};
+    constexpr auto EffectChoices = [] {
+        std::array<EditorChoice, EffectRegistry::Count> choices{};
+        for (uint8_t i = 0; i < choices.size(); ++i)
+            choices[i] = {{i}, EffectRegistry::Effects[i].name};
+        return choices;
+    }();
+
+    template<size_t Target>
+    struct BackgroundMenu
+    {
+        using Field = BackgroundMenuSettings::Field;
+        static constexpr SettingProperty binding(Field field) { return BackgroundMenuSettings::property(Target, field); }
+        inline static constexpr EditorBinding TypeEditor{binding(Field::Type), EditorType::Enumeration, BackgroundTypes, 2};
+        inline static constexpr EditorBinding SolidColor{binding(Field::SolidColor), EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
+        inline static constexpr EditorBinding SolidBrightness{binding(Field::SolidBrightness), EditorType::Numeric, nullptr, 0, 0, 255};
+        inline static constexpr EditorBinding Effect{binding(Field::Effect), EditorType::Enumeration, EffectChoices.data(), EffectChoices.size()};
+        inline static constexpr EditorBinding Primary{binding(Field::Primary), EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
+        inline static constexpr EditorBinding Secondary{binding(Field::Secondary), EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
+        inline static constexpr EditorBinding Brightness{binding(Field::Brightness), EditorType::Numeric, nullptr, 0, 0, 255};
+        inline static constexpr EditorBinding Speed{binding(Field::Speed), EditorType::Numeric, nullptr, 0, 1, 100};
+        inline static constexpr MenuItem Items[] = {
+            {"type", "Background Type", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TypeEditor},
+            {"solidColor", "Solid Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &SolidColor},
+            {"solidBrightness", "Solid Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &SolidBrightness},
+            {"effect", "Effect", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Effect},
+            {"primary", "Primary Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Primary},
+            {"secondary", "Secondary Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Secondary},
+            {"brightness", "Animation Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &Brightness},
+            {"speed", "Speed", Type::Numeric, nullptr, MenuAction::None, nullptr, &Speed}
+        };
+        inline static constexpr MenuDefinition Definition{Items, sizeof(Items) / sizeof(Items[0])};
+    };
     constexpr EditorBinding GlobalForegroundEnabled{SettingProperty::GlobalForegroundEnabled, EditorType::Boolean};
     constexpr EditorBinding GlobalForegroundColor{SettingProperty::GlobalForegroundColor, EditorType::Enumeration,
         AppearanceColors, CustomAppearanceColor + 1};
     constexpr EditorBinding GlobalForegroundBrightness{SettingProperty::GlobalForegroundBrightness, EditorType::Numeric,
         nullptr, 0, 0, 255};
     constexpr EditorBinding GlobalBackgroundEnabled{SettingProperty::GlobalBackgroundEnabled, EditorType::Boolean};
-    constexpr EditorBinding GlobalBackgroundType{SettingProperty::GlobalBackgroundType, EditorType::Enumeration,
-        BackgroundTypes, 1};
-    constexpr EditorBinding GlobalBackgroundColor{SettingProperty::GlobalBackgroundColor, EditorType::Enumeration,
-        AppearanceColors, CustomAppearanceColor + 1};
-    constexpr EditorBinding GlobalBackgroundBrightness{SettingProperty::GlobalBackgroundBrightness, EditorType::Numeric,
-        nullptr, 0, 0, 255};
-
     constexpr MenuItem AppearanceItems[] = {
         {"foregroundEnabled", "Foreground Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &GlobalForegroundEnabled},
         {"foregroundColor", "Foreground Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &GlobalForegroundColor},
         {"foregroundBrightness", "Foreground Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &GlobalForegroundBrightness},
         {"backgroundEnabled", "Background Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &GlobalBackgroundEnabled},
-        {"backgroundType", "Background Type", Type::Enumeration, nullptr, MenuAction::None, nullptr, &GlobalBackgroundType},
-        {"backgroundColor", "Solid Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &GlobalBackgroundColor},
-        {"backgroundBrightness", "Solid Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &GlobalBackgroundBrightness}
+        {"background", "Background", Type::Submenu, &BackgroundMenu<0>::Definition}
     };
     constexpr MenuDefinition Appearance{AppearanceItems, sizeof(AppearanceItems) / sizeof(AppearanceItems[0])};
     bool canEditForegroundInheritance(const EditableSettings& values) { return !values.foregroundOverride(); }
@@ -121,12 +144,18 @@ namespace
         inline static constexpr EditorBinding Background{
             static_cast<SettingProperty>(static_cast<unsigned>(SettingProperty::ClockBackgroundGlobal) + Index),
             EditorType::Boolean};
+        static bool canEditLocalBackground(const EditableSettings& values)
+        {
+            return !values.backgroundOverride() && !(values.backgroundFlags & (1U << Index));
+        }
         inline static constexpr MenuItem Items[] = {
             {"mode", "Mode", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[Index]},
             {"foregroundGlobal", "Foreground Global", Type::Boolean, nullptr, MenuAction::None,
                 nullptr, &Foreground, nullptr, nullptr, canEditForegroundInheritance},
             {"backgroundGlobal", "Background Global", Type::Boolean, nullptr, MenuAction::None,
-                nullptr, &Background, nullptr, nullptr, canEditBackgroundInheritance}
+                nullptr, &Background, nullptr, nullptr, canEditBackgroundInheritance},
+            {"background", "Background", Type::Submenu, &BackgroundMenu<Index + 1>::Definition,
+                MenuAction::None, nullptr, nullptr, nullptr, nullptr, canEditLocalBackground}
         };
         inline static constexpr MenuDefinition Definition{Items, sizeof(Items) / sizeof(Items[0])};
     };
@@ -219,6 +248,12 @@ namespace
     constexpr auto Root = menu(RootItems);
 }
 
+void SettingsView::applyBackgroundSettings(const DisplayConfig& display)
+{
+    for (size_t i = 0; i < _backgroundSettings.size(); ++i)
+        _backgroundSettings[i] = BackgroundMenuSettings::read(display, i);
+}
+
 void SettingsView::configure(const SettingsMenuConfig& config, EditableSettings values,
                              SettingsMailbox* mailbox)
 {
@@ -297,7 +332,19 @@ MenuResult SettingsView::navigate(MenuCommand command, uint64_t nowMs)
             const auto* item = _navigation.selected();
             if (item && item->editor)
             {
-                if (!_editor.begin(*item->editor, _values.get(item->editor->property)))
+                size_t target;
+                BackgroundMenuSettings::Field field;
+                const auto property = item->editor->property;
+                const bool isBackground = BackgroundMenuSettings::decode(property, target, field);
+                if (isBackground && target && (_values.backgroundOverride() ||
+                    (_values.backgroundFlags & (1U << (target - 1)))))
+                {
+                    feedback("USING GLOBAL", nowMs);
+                    return MenuResult::Unavailable;
+                }
+                const auto value = isBackground
+                    ? _backgroundSettings[target].get(field) : _values.get(property);
+                if (!_editor.begin(*item->editor, value))
                 {
                     feedback("INVALID VALUE", nowMs);
                     return MenuResult::Unavailable;

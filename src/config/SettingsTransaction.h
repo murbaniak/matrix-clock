@@ -14,7 +14,8 @@ enum class SettingProperty : uint8_t
     GlobalForegroundEnabled, GlobalForegroundColor, GlobalForegroundBrightness,
     GlobalBackgroundEnabled, GlobalBackgroundType, GlobalBackgroundColor, GlobalBackgroundBrightness,
     ClockForegroundGlobal, DateForegroundGlobal, IndoorForegroundGlobal, OutdoorForegroundGlobal, TextForegroundGlobal,
-    ClockBackgroundGlobal, DateBackgroundGlobal, IndoorBackgroundGlobal, OutdoorBackgroundGlobal, TextBackgroundGlobal
+    ClockBackgroundGlobal, DateBackgroundGlobal, IndoorBackgroundGlobal, OutdoorBackgroundGlobal, TextBackgroundGlobal,
+    BackgroundMenuFirst
 };
 
 enum class SystemOperation : uint8_t { None, Restart, FactoryReset };

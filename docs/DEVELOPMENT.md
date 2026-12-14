@@ -568,18 +568,23 @@ results and compile-only Extended build are recorded separately in
 
 Start a fresh Wokwi Basic session. Configure scrolling text wider than the
 matrix with Loop mode, a visible gap and Content duration. Verify that the
-sequence advances once the entire content has been shown and the minimum
-duration has elapsed. Try sparse frames with a high scroll speed and a finite
-maximum duration. The maximum still applies if some columns never appear.
+sequence advances after one full repetition, including the gap, and after
+the minimum duration has elapsed. Try sparse frames with a high scroll speed
+and a finite maximum duration. The maximum still caps the content wait.
 Repeat with Extended duration and verify that the configured base duration
 also applies. Suspend mid-scroll in settings, with a brightness overlay, and
 in presence OFF, then verify continuation. In DIMMED, verify that scrolling
-and completion continue. Compare Once and Bounce after the end delay, and
+and completion continue. Compare Once and Bounce after the end delay.
+Once can advance at the far end. Bounce must return to its starting position
+and remain there for the configured start delay before completion. With a
+longer sequence duration, check that continuous Bounce uses one dwell at
+each return. Repeat with zero delays and with a maximum that cuts the dwell short.
+Switch to Timed and verify the sequence can interrupt either scroll mode, and
 confirm manual navigation still overrides the duration policy.
 
-The focused host fixture deterministically samples disjoint intervals whose
-gaps are filled in later loops. Manual frame timing may sample different
-columns. Restore the normal profile afterwards.
+The Step 37.4 correction replaced the earlier column-coverage completion
+criterion with a timed full repetition. The updated host fixture checks
+both duration branches and sparse frames. Restore the normal profile afterwards.
 
 ## Configuration owner manual regression checks
 
@@ -1969,3 +1974,66 @@ For UX35, confirm that inherited foreground shows Colour and Brightness
 and inherited background shows Type, Colour and Brightness in aligned
 rows. Check both status messages, named and custom RGBW colors, pending
 global drafts and the Global Appearance settings button.
+
+### Step 37.4 animation acceptance
+
+1. On Wokwi Basic, set an empty Text view to Animated. Try all four
+   effects with visibly distinct RGBW colors and at speeds 1 and 100.
+   Check near-zero and zero brightness, then restore non-empty text and
+   check gaps, clipping, blinking colon and temperature icons.
+2. Give two views the global background and one a local background.
+   Check automatic and manual navigation, a temporary brightness overlay,
+   and dim/off and resume. The global phase follows elapsed time. A local
+   phase restarts when its view activates. Toggle inheritance and the
+   master independently, and check that foreground settings remain separate.
+3. In the web editor, switch between Solid and Animated and verify that both
+   sets of values survive. Check the effect dropdown, inherited rows and
+   pending edits. Verify the same effect choices in the physical background
+   menus and check that inherited local settings cannot be changed there.
+4. Apply, reload and restart. Verify stored values and a fresh animation
+   phase. On a disposable configuration, factory reset and verify Solid
+   remains the default.
+
+### Step 37.4.1 LED waveform capture
+
+Open the prepared ignored project in a separate VS Code window from the
+repository root.
+
+```powershell
+code --new-window .pio/step3741-led-diagnostics .pio/step3741-led-diagnostics/diagram.json
+```
+
+Stop the normal simulator first. In the disposable window, run
+**Wokwi: Start Simulator** and use `http://localhost:8181` for web
+administration. Keep the simulator and its serial view visible while using
+the browser. The companion README in the disposable folder lists the capture
+scenarios, export steps and timing limitations. On stopping the simulator,
+Wokwi exports `led-capture.vcd` to the disposable project root.
+
+The GPIO23 probe records signal transitions with the trigger disabled.
+Use the exported VCD timescale and normal frames to calibrate pulse widths.
+Use 5,832 bits per complete GRB frame and the installed NeoPixelBus timings
+as the starting reference. Save the serial output and manual observations
+alongside each VCD. Record time bases separately and report the uncertainty
+of any correlation.
+
+For the first recorded session, the ignored diagnostic workspace contains
+`analyze.py`, `analysis.txt` and candidate GRB reconstructions. Re-run the
+decoder there with `python -B analyze.py`. The serial measurements bracket
+events only approximately. The two settings save messages are bracketed by
+presence timestamps 46.122–51.150 s and 91.217–96.168 s. These are firmware
+times, whereas the corresponding waveform anomalies start at VCD times
+48.918 s and 91.019 s. Use a shared timestamp reference before attributing
+an individual malformed frame to a particular flash operation.
+
+### Adding a background effect
+
+Add a source module under `src/display/effects/` implementing the registry's
+`Render` signature. It receives the existing framebuffer, the complete
+effective animation settings and elapsed monotonic milliseconds. Fill the
+frame deterministically with no allocation, persistent pixel state or display
+task dependency. Apply animation brightness through the existing RGBW scaling.
+Declare the renderer and append its stable ID, display name and function to
+`EffectRegistry.h`. Keep existing entries in order. The codec, REST metadata,
+web selector and physical menu consume that registry. Add focused frame,
+speed and edge-case tests in the rendering fixture.

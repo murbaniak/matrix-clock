@@ -15,7 +15,7 @@ struct AppearancePaint
     }
 };
 
-enum class BackgroundType : uint8_t { Solid };
+enum class BackgroundType : uint8_t { Solid, Animated };
 enum class BackgroundEffect : uint8_t { Checkerboard };
 
 struct BackgroundAnimationConfig

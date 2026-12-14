@@ -144,14 +144,17 @@ OutdoorTemperatureView outdoorTemperatureView;
 
 TextView textView;
 GlobalAppearanceConfig globalAppearance;
+BackgroundTimeline globalBackgroundTimeline;
 void applyAppearance(const DisplayConfig& config)
 {
     globalAppearance = config.appearance;
-    timeView.useGlobalAppearance(globalAppearance, config.views.time.appearance);
-    dateView.useGlobalAppearance(globalAppearance, config.views.date.appearance);
-    indoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.indoor.appearance);
-    outdoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.outdoor.appearance);
-    textView.useGlobalAppearance(globalAppearance, config.views.text.appearance);
+    const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+    globalBackgroundTimeline.configure(globalAppearance.animation.effect, now);
+    timeView.useGlobalAppearance(globalAppearance, config.views.time.appearance, &globalBackgroundTimeline, now);
+    dateView.useGlobalAppearance(globalAppearance, config.views.date.appearance, &globalBackgroundTimeline, now);
+    indoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.indoor.appearance, &globalBackgroundTimeline, now);
+    outdoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.outdoor.appearance, &globalBackgroundTimeline, now);
+    textView.useGlobalAppearance(globalAppearance, config.views.text.appearance, &globalBackgroundTimeline, now);
 }
 SettingsView settingsView;
 ProvisioningView provisioningView(wifiService);
@@ -185,6 +188,7 @@ void applyDisplaySettings()
     displayEngine.replaceSequence(displayConfig.sequence, views.modes());
     inputController.configureBrightnessOverlay(displayConfig.overlays.brightness);
     settingsView.applyConfig(displayConfig.overlays.settings);
+    settingsView.applyBackgroundSettings(displayConfig);
 }
 
 // --------------------------------------------------
@@ -473,6 +477,7 @@ bool initializeApplicationConfiguration()
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
     textView.configure(views.text);
     applyAppearance(config->display);
+    settingsView.applyBackgroundSettings(config->display);
 
     if (!initializeDisplaySequence(config->display.sequence))
     {

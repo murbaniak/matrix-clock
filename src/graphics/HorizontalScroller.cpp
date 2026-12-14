@@ -1,28 +1,5 @@
 #include "HorizontalScroller.h"
 
-#include <algorithm>
-
-void LoopCoverage::reset(int32_t width)
-{
-    _columns.fill(0);
-    _remaining = static_cast<uint16_t>(width);
-}
-
-void LoopCoverage::cover(int32_t begin, int32_t end, int32_t width)
-{
-    const auto limit = std::min(end, width);
-    for (auto column = std::max<int32_t>(begin, 0); column < limit; ++column)
-    {
-        auto& byte = _columns[column / 8];
-        const auto mask = static_cast<uint8_t>(1U << (column % 8));
-        if (!(byte & mask))
-        {
-            byte |= mask;
-            --_remaining;
-        }
-    }
-}
-
 void HorizontalScroller::activate(uint64_t nowMs, bool trackCompletion)
 {
     _initialized = false;
@@ -31,21 +8,14 @@ void HorizontalScroller::activate(uint64_t nowMs, bool trackCompletion)
     _trackCompletion = trackCompletion;
     _complete = false;
     _endpointPresented = false;
-    _resetLoopCoverage = true;
     _frame = {};
 }
 
-void HorizontalScroller::setVisibleColumns(int32_t left, int32_t right)
-{
-    _frame.left = left;
-    _frame.right = right;
-}
-
-void HorizontalScroller::framePresented(uint64_t nowMs, LoopCoverage* coverage)
+void HorizontalScroller::framePresented(uint64_t nowMs)
 {
     if (!_trackCompletion || _complete)
         return;
-    switch (_frame.sample)
+    switch (_frame)
     {
         case Sample::Static:
             _complete = true;
@@ -60,24 +30,6 @@ void HorizontalScroller::framePresented(uint64_t nowMs, LoopCoverage* coverage)
             }
             _complete = nowMs - _endpointMs >= _config.scrollEndDelayMs;
             break;
-        case Sample::Loop:
-        {
-            if (!coverage || _width <= 0 || _width > LoopCoverage::MaxColumns ||
-                _frame.left >= _frame.right)
-                break;
-            if (_resetLoopCoverage)
-            {
-                coverage->reset(_width);
-                _resetLoopCoverage = false;
-            }
-            const auto first = _frame.offset + _frame.left;
-            const auto last = _frame.offset + _frame.right;
-            coverage->cover(first, last, _width);
-            if (_frame.repeatDistance)
-                coverage->cover(first - _frame.repeatDistance, last - _frame.repeatDistance, _width);
-            _complete = coverage->_remaining == 0;
-            break;
-        }
     }
 }
 
@@ -89,7 +41,6 @@ ContentPosition HorizontalScroller::position(
         _viewportWidth != viewportWidth || !(_config == config))
     {
         _endpointPresented = false;
-        _resetLoopCoverage = true;
         if (!_activated)
             _startMs = nowMs;
         _activated = false;
@@ -112,17 +63,16 @@ ContentPosition HorizontalScroller::position(
     }
 
     if (_trackCompletion && !_complete)
-        _frame.sample = Sample::Waiting;
+        _frame = Sample::Waiting;
 
     const uint64_t elapsed = nowMs - _startMs;
     const uint16_t speed = config.scrollSpeed;
     if (speed == 0 || elapsed < config.scrollStartDelayMs)
-    {
-        if (_trackCompletion && !_complete && config.scrollMode == ScrollMode::Loop)
-            _frame = {Sample::Loop, 0, 0, viewportWidth};
         return {0};
-    }
 
+    const auto traversalMs = [speed](uint64_t pixels) {
+        return (pixels * 1000 + speed - 1) / speed;
+    };
     const uint64_t travel = elapsed - config.scrollStartDelayMs;
     if (config.scrollMode == ScrollMode::Loop)
     {
@@ -132,28 +82,33 @@ ContentPosition HorizontalScroller::position(
         if (period <= 0)
             return {0};
 
+        if (_trackCompletion && !_complete && travel >= traversalMs(period))
+        {
+            // Present the starting position once even if this frame missed the wrap.
+            _frame = Sample::Static;
+            return {0, period};
+        }
         // Reduce the whole-second term first to avoid overflowing on large timestamps.
         const uint64_t pixels = (travel / 1000 % period) * speed + travel % 1000 * speed / 1000;
         const auto offset = static_cast<int32_t>(pixels % period);
-        if (_trackCompletion && !_complete)
-            _frame = {Sample::Loop, offset, 0, viewportWidth, period};
         return {-offset, period};
     }
 
-    const uint64_t distance = extra > 0 ? extra : 0;
-    const uint64_t travelMs = (distance * 1000 + speed - 1) / speed;
-    // Ensure a delayed frame also presents the endpoint, even if a bounce
-    // would already have advanced into its return phase.
-    if (_trackCompletion && !_complete && travel >= travelMs)
+    const uint64_t travelMs = traversalMs(extra);
+    if (config.scrollMode == ScrollMode::Once)
     {
-        _frame.sample = Sample::Endpoint;
+        if (travel < travelMs)
+            return {-static_cast<int32_t>(travel * speed / 1000)};
+        _frame = Sample::Endpoint;
         return {-extra};
     }
-    if (config.scrollMode == ScrollMode::Once)
-        return {travel >= travelMs ? -extra : -static_cast<int32_t>(travel * speed / 1000)};
 
     const uint64_t cycle = static_cast<uint64_t>(config.scrollStartDelayMs) +
                            config.scrollEndDelayMs + 2 * travelMs;
+    // The next cycle's starting dwell also closes the first presentation.
+    // Keep the movement period unchanged so it appears only once.
+    if (_trackCompletion && !_complete && elapsed >= cycle + config.scrollStartDelayMs)
+        _frame = Sample::Static;
     uint64_t phase = elapsed % cycle;
     if (phase < config.scrollStartDelayMs)
         return {0};

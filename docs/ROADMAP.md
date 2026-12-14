@@ -139,8 +139,18 @@ control the result. A dedicated BackgroundView is unnecessary.
 
 **Step 37.1 design and Step 37.3 implementation are complete.** All 38
 manual functional checks passed, and UX35 and its spacing correction
-were visually accepted. Step 37.4 retains animated background rendering
-and lifecycle work.
+were visually accepted.
+
+**Step 37.4 — Animated backgrounds.** Complete. Four registry-backed effects and
+monotonic global and per-view timelines are implemented in schema 20.
+Manual Wokwi acceptance passed, including the TextView scrolling corrections.
+
+**Step 37.4.1 — LED transmission and flash persistence diagnostics.** Complete.
+One Wokwi GPIO23 capture confirms overlength frames and nontrivial repeat
+patterns. Flash/RMT timing correlation and physical hardware verification
+remain open in [Step 32](HARDWARE.md#led-transmission-and-persistence).
+
+**Step 37.5** is the next implementation step.
 
 ### Step 33 delivery order
 

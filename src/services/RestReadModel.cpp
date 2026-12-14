@@ -4,6 +4,7 @@
 #include "RestReadModel.h"
 #include "RestRequestPath.h"
 #include "LocalAddress.h"
+#include "../display/effects/EffectRegistry.h"
 #include "../app/AppEvents.h"
 #include <cmath>
 #include <cstring>
@@ -37,6 +38,13 @@ namespace RestReadModel
         root["firmware"] = firmware;
         root["profile"] = "wokwi";
         root["uptimeMs"] = uptime;
+        auto effects = root["backgroundEffects"].to<JsonArray>();
+        for (const auto& effect : EffectRegistry::Effects)
+        {
+            auto option = effects.add<JsonObject>();
+            option["id"] = effect.id;
+            option["name"] = effect.name;
+        }
         auto wifi = root["wifi"].to<JsonObject>();
         wifi["connected"] = address != 0;
         char ip[16];

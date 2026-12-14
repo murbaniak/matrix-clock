@@ -160,8 +160,13 @@ intended for potential mobile and home automation clients.
 Views draw through [Graphics](../src/graphics/Graphics.cpp) into a [FrameBuffer](../src/graphics/FrameBuffer.cpp) using the 5 × 7 font. The display controller coordinates brightness and output. The brightness controller interpolates changes, and the power limiter estimates current before [LedMatrixDriver](../src/display/LedMatrixDriver.cpp) sends pixels through NeoPixelBus. POST uses the graphics path before handing ownership to the display task. The display task continues to report frame rate, stack headroom, brightness and power limiting from its own state. The Basic startup report reads system, storage and service status without reading driver state.
 
 The display task resolves the active view after dispatch and sequence updates, then clears the
-entire framebuffer through [BackgroundRenderer](../src/display/BackgroundRenderer.h) using that view's effective solid background. Configurable views compose shared
-appearance settings. Local brightness scales the foreground and background independently,
+entire framebuffer through [BackgroundRenderer](../src/display/BackgroundRenderer.h) using that view's effective solid or animated background. Configurable views compose shared
+appearance settings. The selected background type, paints, effect settings and timing
+come from the same source. A shared global clock runs across view changes and
+hidden intervals. Each normal view restarts its local clock on activation.
+Effect selection can reset the corresponding clock. Inheritance and master
+override changes select an existing clock, so hidden backgrounds need no frames
+to keep time. Local brightness scales the foreground and background independently,
 and drawing replaces foreground pixels directly. A hidden clock colon uses the background
 color. Settings has its own configurable appearance. The driver combines global
 brightness with the existing power limit using the complete frame. Global brightness zero
@@ -178,14 +183,15 @@ scroller APIs independently of the view registry.
 
 Normal views expose presentation completion separately from animation and
 duration. The scroller uses the measured viewport and rendered positions. Clip
-and fitting content complete after the first rendered frame. Once and bounce
-wait for a rendered forward endpoint and its visible end delay. Loop accumulates
-the logical columns actually visible in rendered frames, including both copies at
-a wrap. It counts every column once and excludes gap pixels. Skipped columns
-must be shown in a subsequent frame. The display engine owns one fixed tracker
-for the active or suspended normal view. Menus and brightness overlays have
-their own scrolling state and leave normal coverage intact. Presence OFF also
-preserves coverage, while DIMMED continues tracking.
+and fitting content complete after the first rendered frame. Once waits for
+a rendered forward endpoint and its visible end delay. Bounce waits for the
+outbound and return legs, including initial, far-end and final starting-position
+dwells. The final dwell is shared with the next cycle's initial dwell. Loop waits
+for the measured text width plus the gap to travel once, after its initial
+delay. Loop presents the starting position at completion even if a sparse
+frame missed the wrap. Bounce uses the same continuous phase for rendering
+and completion. Menus, brightness overlays and presence OFF
+pause normal foreground scrolling. Animated background time is independent.
 
 The tracker supports 1,529 columns and uses a 192-byte bitset plus a two-byte
 uncovered count. Unsupported loop widths stay incomplete until the safety

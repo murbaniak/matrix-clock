@@ -177,7 +177,6 @@ namespace ContentPresentationTest
     inline bool completion()
     {
         HorizontalScroller scroller;
-        LoopCoverage coverage;
         ContentPresentationConfig config;
         config.overflow = ContentOverflow::Scroll;
         config.scrollSpeed = 10;
@@ -187,7 +186,7 @@ namespace ContentPresentationTest
         {
             scroller.beginPresentationFrame();
             const auto pos = scroller.position(width, 27, key, config, now);
-            scroller.framePresented(now, &coverage);
+            scroller.framePresented(now);
             return pos.x;
         };
 
@@ -201,139 +200,105 @@ namespace ContentPresentationTest
             return false;
         config.overflow = ContentOverflow::Scroll;
 
-        for (const auto mode : {ScrollMode::Once, ScrollMode::Bounce})
-        {
-            config.scrollMode = mode;
-            scroller.activate(0, true);
-            if (frame(30, 399) != -2 || scroller.presentationComplete() ||
-                frame(30, 400) != -3 || scroller.presentationComplete() ||
-                frame(30, 549) != -3 || scroller.presentationComplete() ||
-                frame(30, 550) != -3 || !scroller.presentationComplete())
-                return false;
-
-            // A late first endpoint frame must really render before it can complete.
-            scroller.activate(0, true);
-            if (frame(30, 800) != -3 || scroller.presentationComplete())
-                return false;
-            scroller.delay(3000);
-            if (frame(30, 3949) != -3 || scroller.presentationComplete() ||
-                frame(30, 3950) != -3 || !scroller.presentationComplete())
-                return false;
-            frame(45, 3951, 2);
-            if (!scroller.presentationComplete())
-                return false;
-        }
-
-        config.scrollMode = ScrollMode::Loop;
-        scroller.activate(0, true);
-        if (frame(30, 50) != 0 || scroller.presentationComplete() ||
-            frame(30, 300) != -2 || scroller.presentationComplete() ||
-            frame(30, 400) != -3 || !scroller.presentationComplete())
-            return false;
-
-        // Changing content discards incomplete progress and starts a fresh pass.
-        scroller.activate(0, true);
-        frame(30, 0);
-        if (frame(30, 400, 2) != 0 || scroller.presentationComplete() ||
-            frame(30, 799, 2) != -2 || scroller.presentationComplete() ||
-            frame(30, 800, 2) != -3 || !scroller.presentationComplete())
-            return false;
-
-        // A sampled frame which jumps over part of a wide text cannot finish it.
-        scroller.activate(0, true);
-        frame(90, 0);
-        frame(90, 6400);
-        if (scroller.presentationComplete())
-            return false;
-
         config.scrollMode = ScrollMode::Once;
+        scroller.activate(0, true);
+        if (frame(30, 399) != -2 || scroller.presentationComplete() ||
+            frame(30, 800) != -3 || scroller.presentationComplete())
+            return false;
+        scroller.delay(3000);
+        if (frame(30, 3949) != -3 || scroller.presentationComplete() ||
+            frame(30, 3950) != -3 || !scroller.presentationComplete())
+            return false;
+
         scroller.activate(UINT64_MAX - 99, true);
         return frame(30, 300) == -3 && !scroller.presentationComplete() &&
                frame(30, 450) == -3 && scroller.presentationComplete();
     }
 
-    inline bool loopCoverage()
+    inline bool cycles()
     {
         HorizontalScroller scroller;
-        LoopCoverage coverage;
         ContentPresentationConfig config;
         config.overflow = ContentOverflow::Scroll;
-        config.scrollMode = ScrollMode::Loop;
-        config.scrollStartDelayMs = 0;
-        config.scrollSpeed = 1000;
-        constexpr uint64_t start = UINT64_MAX - 20;
-        const auto frame = [&](int32_t width, uint64_t elapsed, uint64_t key = 1)
+        config.alignment = ContentAlignment::Right;
+        config.scrollStartDelayMs = 100;
+        config.scrollEndDelayMs = 150;
+        const auto frame = [&](int32_t width, uint64_t now, uint64_t key = 1)
         {
-            const auto now = start + elapsed;
             scroller.beginPresentationFrame();
-            const auto pos = scroller.position(width, 27, key, config, now);
-            scroller.framePresented(now, &coverage);
-            return pos.x;
+            const auto position = scroller.position(width, 27, key, config, now);
+            scroller.framePresented(now);
+            return position.x;
         };
-
-        scroller.activate(start, true);
-        if (frame(67, 0) != 0 || scroller.presentationComplete() ||
-            frame(67, 40) != -40 || scroller.presentationComplete() ||
-            frame(67, 112) != -40 || scroller.presentationComplete() ||
-            frame(67, 164) != -20 || !scroller.presentationComplete())
-            return false;
-        frame(68, 165, 2);
-        if (!scroller.presentationComplete())
-            return false;
-
-        // Three disjoint ranges survive until later loops bridge both gaps.
-        scroller.activate(start, true);
-        frame(120, 0);
-        frame(120, 45);
-        frame(120, 93);
-        frame(120, 145);
-        if (scroller.presentationComplete())
-            return false;
-        frame(120, 195);
-        if (!scroller.presentationComplete())
-            return false;
-
-        config.scrollGapPixels = 20;
-        scroller.activate(start, true);
-        frame(40, 10);
-        if (frame(40, 37) != -37 || scroller.presentationComplete() ||
-            frame(40, 64) != -4 || !scroller.presentationComplete())
-            return false;
-
-        // A changed key and a changed configuration each invalidate incomplete coverage.
-        scroller.activate(start, true);
-        frame(67, 0);
-        frame(67, 40);
-        frame(67, 41, 2);
-        frame(67, 61, 2);
-        if (scroller.presentationComplete())
-            return false;
-        frame(67, 81, 2);
-        if (!scroller.presentationComplete())
-            return false;
-        scroller.activate(start, true);
-        frame(67, 0);
-        frame(67, 40);
+        const ViewDurationConfig content{ViewDurationPolicy::Content, 200, 10000};
+        const ViewDurationConfig extended{ViewDurationPolicy::Extended, 200, 10000};
+        const ViewDurationConfig timed{ViewDurationPolicy::Timed, 200, 10000};
+        struct Case { ScrollMode mode; int32_t width; uint16_t speed; uint64_t cycle; };
+        constexpr Case cases[] = {
+            {ScrollMode::Bounce, 30, 10, 950},
+            {ScrollMode::Bounce, 40, 13, 2350},
+            {ScrollMode::Loop, 30, 10, 3600},
+            {ScrollMode::Loop, 40, 20, 2350}
+        };
         config.scrollGapPixels = 5;
-        frame(67, 41);
-        frame(67, 61);
-        if (scroller.presentationComplete() || frame(67, 81) != -40 || !scroller.presentationComplete())
-            return false;
-
-        scroller.activate(start, true);
-        for (int32_t offset = 0; offset < LoopCoverage::MaxColumns; offset += 27)
+        for (const auto& test : cases)
         {
-            frame(LoopCoverage::MaxColumns, static_cast<uint64_t>(offset));
-            if (scroller.presentationComplete() != (offset + 27 >= LoopCoverage::MaxColumns))
+            config.scrollMode = test.mode;
+            config.scrollSpeed = test.speed;
+            scroller.activate(0, true);
+            if (frame(test.width, 99) != 0 || scroller.presentationComplete() ||
+                frame(test.width, test.cycle - 1) != (test.mode == ScrollMode::Bounce ? 0 : -(test.width + 4)) ||
+                scroller.presentationComplete() ||
+                content.elapsed(test.cycle - 1, 500, false) ||
+                extended.elapsed(test.cycle - 1, 500, false) ||
+                !timed.elapsed(500, 500, scroller.presentationComplete()))
+                return false;
+            if (frame(test.width, test.cycle) != 0 || !scroller.presentationComplete() ||
+                !content.elapsed(test.cycle, 500, true) || !extended.elapsed(test.cycle, 500, true) ||
+                extended.elapsed(test.cycle, 5000, true) || !extended.elapsed(5000, 5000, true))
                 return false;
         }
-        scroller.activate(start, true);
-        for (int32_t offset = 0; offset <= LoopCoverage::MaxColumns; offset += 27)
-            frame(LoopCoverage::MaxColumns + 1, static_cast<uint64_t>(offset));
-        const ViewDurationConfig duration{ViewDurationPolicy::Content, 3000, 120000};
-        return !scroller.presentationComplete() &&
-               !duration.elapsed(119999, 1000, scroller.presentationComplete()) &&
-               duration.elapsed(120000, 1000, scroller.presentationComplete());
+
+        config.scrollMode = ScrollMode::Bounce;
+        config.scrollSpeed = 10;
+        scroller.activate(0, true);
+        if (frame(30, 400) != -3 || frame(30, 549) != -3 ||
+            frame(30, 650) != -2 || scroller.presentationComplete())
+            return false;
+        const ViewDurationConfig contentCap{ViewDurationPolicy::Content, 200, 900};
+        const ViewDurationConfig extendedCap{ViewDurationPolicy::Extended, 200, 900};
+        if (frame(30, 850) != 0 || scroller.presentationComplete() ||
+            frame(30, 900) != 0 || scroller.presentationComplete() ||
+            contentCap.elapsed(899, 500, false) || !contentCap.elapsed(900, 500, false) ||
+            extendedCap.elapsed(899, 500, false) || !extendedCap.elapsed(900, 500, false) ||
+            frame(30, 949) != 0 || scroller.presentationComplete() ||
+            frame(30, 950) != 0 || !scroller.presentationComplete() ||
+            frame(30, 1050) != -1)
+            return false;
+
+        config.scrollStartDelayMs = config.scrollEndDelayMs = 0;
+        scroller.activate(0, true);
+        if (frame(30, 300) != -3 || scroller.presentationComplete() ||
+            frame(30, 599) != -1 || scroller.presentationComplete() ||
+            frame(30, 600) != 0 || !scroller.presentationComplete() ||
+            frame(30, 700) != -1)
+            return false;
+
+        config.scrollStartDelayMs = 100;
+        config.scrollEndDelayMs = 150;
+        config.scrollMode = ScrollMode::Loop;
+        scroller.activate(0, true);
+        frame(30, 0);
+        if (frame(30, 500, 2) != 0 || frame(30, 4099, 2) != -34 ||
+            scroller.presentationComplete() || frame(30, 4100, 2) != 0 ||
+            !scroller.presentationComplete())
+            return false;
+
+        const ViewDurationConfig limited{ViewDurationPolicy::Content, 1000, 1500};
+        const ViewDurationConfig extendedLimit{ViewDurationPolicy::Extended, 1000, 1500};
+        return !limited.elapsed(999, 500, true) && limited.elapsed(1000, 500, true) &&
+               !limited.elapsed(1499, 500, false) && limited.elapsed(1500, 500, false) &&
+               !extendedLimit.elapsed(1499, 500, false) && extendedLimit.elapsed(1500, 500, false);
     }
 
     inline bool loopSuspension()
@@ -353,16 +318,15 @@ namespace ContentPresentationTest
         if (graphics.measureText(config.text) != 67)
             return false;
         view.configure(config);
-        LoopCoverage coverage;
         view.onEnter(0);
-        view.renderFrame(graphics, 0, &coverage);
+        view.renderFrame(graphics, 0);
 
         SettingsView settings;
         settings.onEnter(1);
         settings.renderFrame(graphics, 400);
         settings.onExit(501);
         view.resumeAfterPause(500);
-        view.renderFrame(graphics, 540, &coverage);
+        view.renderFrame(graphics, 540);
         if (view.presentationComplete())
             return false;
 
@@ -384,14 +348,14 @@ namespace ContentPresentationTest
         if (presence.outputState() != PresenceController::State::Off)
             return false;
 
-        // No normal frame during OFF. DIMMED resumes tracking with the same phase and coverage.
+        // No normal frame during OFF. DIMMED resumes tracking with the same phase.
         view.resumeAfterPause(4000);
         presenceConfig.inactiveMode = PresenceInactiveMode::Dimmed;
         presence.configure(presenceConfig);
         presence.update(5592);
         if (presence.outputState() != PresenceController::State::Dimmed)
             return false;
-        view.renderFrame(graphics, 5592, &coverage); // (5592 - 5500) % 72 = 20.
+        view.renderFrame(graphics, 5592); // 92 ms of visible time covers the 72 ms period.
         return view.presentationComplete();
     }
 
@@ -414,6 +378,36 @@ namespace ContentPresentationTest
         graphics.setFont(font);
         TextView view;
         TextViewConfig config;
+        std::strcpy(config.text, "ABCDEFGHIJK!");
+        config.appearance.presentation.overflow = ContentOverflow::Scroll;
+        config.appearance.presentation.scrollSpeed = 100;
+        config.appearance.presentation.scrollStartDelayMs = 20;
+        config.appearance.presentation.scrollEndDelayMs = 30;
+        config.appearance.presentation.scrollGapPixels = 5;
+        for (auto mode : {ScrollMode::Bounce, ScrollMode::Loop})
+        {
+            const uint64_t cycle = mode == ScrollMode::Bounce ? 870 : 740;
+            config.appearance.presentation.scrollMode = mode;
+            config.duration = {ViewDurationPolicy::Content, 10, 2000};
+            view.configure(config);
+            view.onEnter(0);
+            view.renderFrame(graphics, cycle - 1);
+            if (view.durationElapsed(cycle - 1, 100))
+                return false;
+            view.renderFrame(graphics, cycle);
+            if (!view.durationElapsed(cycle, 100))
+                return false;
+            config.duration.policy = ViewDurationPolicy::Extended;
+            view.configure(config);
+            view.onEnter(0);
+            view.renderFrame(graphics, cycle - 1);
+            if (view.durationElapsed(cycle - 1, 100))
+                return false;
+            view.renderFrame(graphics, cycle);
+            if (!view.durationElapsed(cycle, 100) || view.durationElapsed(cycle, 1000))
+                return false;
+        }
+        config = TextViewConfig{};
         config.duration = extended;
         config.appearance.presentation.overflow = ContentOverflow::Scroll;
         config.appearance.presentation.scrollMode = ScrollMode::Once;
@@ -442,7 +436,7 @@ namespace ContentPresentationTest
 
     inline bool run()
     {
-        return positions() && rendering() && completion() && loopCoverage() &&
+        return positions() && rendering() && completion() && cycles() &&
                loopSuspension() && durations();
     }
 }

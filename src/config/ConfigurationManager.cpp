@@ -1,3 +1,4 @@
+#include "BackgroundMenuSettings.h"
 #include "../diagnostics/StartupHeapTrace.h"
 #include "ConfigurationSerializer.h"
 #include <Arduino.h>
@@ -727,6 +728,26 @@ ConfigurationUpdateResult ConfigurationManager::applySetting(
     if (status != ConfigurationUpdateResult::Success)
         return status;
 
+    size_t target;
+    BackgroundMenuSettings::Field field;
+    if (BackgroundMenuSettings::decode(change.property, target, field))
+    {
+        if (target && (_config.display.appearance.backgroundEnabled ||
+                       _config.display.views.appearances()[target - 1]->globalBackground))
+            return ConfigurationUpdateResult::ValidationFailed;
+        auto background = BackgroundMenuSettings::read(_config.display, target);
+        if (background.get(field) != change.original)
+            return ConfigurationUpdateResult::RevisionConflict;
+        if (!background.set(field, change.proposed))
+            return ConfigurationUpdateResult::ValidationFailed;
+        auto candidate = std::unique_ptr<ApplicationConfig>(new (std::nothrow) ApplicationConfig(_config));
+        if (!candidate)
+            return ConfigurationUpdateResult::ResourceUnavailable;
+        BackgroundMenuSettings::apply(candidate->display, target, background);
+        const auto values = EditableSettings::from(*candidate);
+        uint8_t mask = 0;
+        return acceptSettings(values, _config.services, nowMs, registry, mask, std::move(candidate));
+    }
     auto values = editableSettings();
     if (values.get(change.property) != change.original)
         return ConfigurationUpdateResult::RevisionConflict;

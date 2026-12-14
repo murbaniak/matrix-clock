@@ -1,3 +1,4 @@
+#include "../display/effects/EffectRegistry.h"
 #include "../diagnostics/StartupHeapTrace.h"
 #include "DisplayPresenceConfig.h"
 #include "../display/BrightnessAdjustment.h"
@@ -306,8 +307,7 @@ namespace
         serializePresentation(object, config.presentation);
     }
 
-    constexpr const char* BackgroundTypes[] = {"solid"};
-    constexpr const char* BackgroundEffects[] = {"checkerboard"};
+    constexpr const char* BackgroundTypes[] = {"solid", "animated"};
 
     void serializePaint(JsonObject object, const AppearancePaint& paint)
     {
@@ -321,7 +321,8 @@ namespace
         object["type"] = presentationName(type, BackgroundTypes);
         serializePaint(object["solid"].to<JsonObject>(), solid);
         auto animation = object["animation"].to<JsonObject>();
-        animation["effect"] = presentationName(config.effect, BackgroundEffects);
+        const auto* effect = EffectRegistry::find(config.effect);
+        animation["effect"] = effect ? effect->id : nullptr;
         serializeColor(animation, "primaryColor", config.primaryColor);
         serializeColor(animation, "secondaryColor", config.secondaryColor);
         animation["brightness"] = config.brightness;
@@ -2036,8 +2037,22 @@ namespace
         if (!readObject(value, path, object, result) || !validateProperties(object, path, fields, result))
             return false;
         bool valid = readProperty(object, path, "effect", config.effect, result,
-            [](auto v, auto p, auto& output, auto& errors)
-            { return readPresentationEnum(v, p, output, errors, BackgroundEffects); });
+            [](JsonVariantConst value, const char* field, BackgroundEffect& output, ValidationResult& errors)
+            {
+                if (!value.is<const char*>())
+                {
+                    errors.addError(ValidationErrorCode::InvalidType, field, "Expected a JSON string");
+                    return false;
+                }
+                const auto* effect = EffectRegistry::find(value.as<const char*>());
+                if (!effect || value.as<JsonString>().size() != std::strlen(effect->id))
+                {
+                    errors.addError(ValidationErrorCode::InvalidEnumValue, field, "Unsupported background effect");
+                    return false;
+                }
+                output = static_cast<BackgroundEffect>(effect - EffectRegistry::Effects);
+                return true;
+            });
         valid &= readProperty(object, path, "primaryColor", config.primaryColor, result, readColor);
         valid &= readProperty(object, path, "secondaryColor", config.secondaryColor, result, readColor);
         valid &= readProperty(object, path, "brightness", config.brightness, result, readUnsigned<uint8_t>);

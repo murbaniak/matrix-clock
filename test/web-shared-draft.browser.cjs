@@ -50,7 +50,8 @@ async function check(browser) {
       } });
     }
     if (pathname.endsWith('/system')) return route.fulfill({ json: {
-      deviceName: 'Clock', wifi: { connected: true, ipv4: '10.0.0.1' }
+      deviceName: 'Clock', wifi: { connected: true, ipv4: '10.0.0.1' },
+      backgroundEffects: [{ id: 'checkerboard', name: 'Checkerboard' }, { id: 'waves', name: 'Waves' }]
     } });
     return route.abort();
   });
@@ -112,10 +113,31 @@ async function check(browser) {
     await inherits(foreground).check();
     assert.equal(await localBrightness.isVisible(), false);
     assert.equal(await foreground.getByText('Using global settings', { exact: true }).isVisible(), true);
-    const metrics = box => box.locator('dl.metrics > div').evaluateAll(rows => rows.map(row =>
+    const metrics = box => box.locator('dl.metrics > div:not([hidden])').evaluateAll(rows => rows.map(row =>
       [row.querySelector('dt').textContent, row.querySelector('dd').textContent]));
     await inherits(background).check();
     assert.deepEqual(await metrics(background), [['Type', 'Solid'], ['Colour', 'Black'], ['Brightness', '0']]);
+    await background.getByRole('button', { name: 'Global Appearance settings' }).click();
+    const backdrop = page.locator('#display [data-global-appearance] section').filter({
+      has: page.getByRole('heading', { name: 'Global background', exact: true })
+    });
+    const type = backdrop.getByLabel('Background type', { exact: true });
+    await type.selectOption('animated');
+    const effect = backdrop.getByLabel('Effect', { exact: true });
+    await effect.selectOption({ label: 'Waves' });
+    await backdrop.getByLabel('Speed', { exact: true }).fill('100');
+    await tab('Views');
+    assert.deepEqual(await metrics(background), [['Type', 'Animated'], ['Effect', 'Waves'],
+      ['Primary colour', 'Blue'], ['Secondary colour', 'Black'], ['Brightness', '30'], ['Speed', '100']]);
+    await tab('Appearance');
+    await type.selectOption('solid');
+    assert.equal(await effect.isVisible(), false);
+    await type.selectOption('animated');
+    assert.equal(await effect.inputValue(), 'waves');
+    await effect.selectOption('checkerboard');
+    await backdrop.getByLabel('Speed', { exact: true }).fill('40');
+    await type.selectOption('solid');
+    await tab('Views');
     await inherits(background).uncheck();
     await foreground.getByRole('button', { name: 'Global Appearance settings' }).click();
     const master = page.locator('#display [data-global-appearance] section').filter({

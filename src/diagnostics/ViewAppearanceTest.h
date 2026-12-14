@@ -11,8 +11,93 @@
 
 namespace ViewAppearanceTest
 {
+    inline bool animations()
+    {
+        FrameBuffer first, second;
+        BackgroundAnimationConfig config;
+        config.primaryColor = {220, 10, 30, 90};
+        config.secondaryColor = {8, 210, 60, 200};
+        config.brightness = 192;
+        const auto equal = [&] {
+            for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
+                if (first.data()[i] != second.data()[i]) return false;
+            return true;
+        };
+        for (const auto& effect : EffectRegistry::Effects)
+        {
+            if (EffectRegistry::find(effect.id) != &effect) return false;
+            for (const uint16_t speed : {1, 100})
+            {
+                config.speed = speed;
+                effect.render(first, config, 0);
+                effect.render(second, config, 0);
+                if (!equal()) return false;
+                effect.render(second, config, 877);
+                if (equal()) return false;
+            }
+            const auto original = config.secondaryColor;
+            config.secondaryColor = config.primaryColor;
+            effect.render(first, config, UINT64_C(4294967400));
+            second.clear(config.primaryColor.scaled(config.brightness));
+            if (!equal()) return false;
+            config.secondaryColor = original;
+            config.brightness = 0;
+            effect.render(first, config, 913);
+            second.clear();
+            if (!equal()) return false;
+            config.brightness = 192;
+        }
+        config.speed = 100;
+        EffectRegistry::colorCycle(first, config, 0);
+        EffectRegistry::colorCycle(second, config, 2400);
+        if (!equal()) return false;
+        EffectRegistry::colorCycle(second, config, 2399);
+        const auto a = first.data()[0], b = second.data()[0];
+        if (a.r - b.r > 1 || b.g - a.g > 1 || b.w - a.w > 1) return false;
+
+        GlobalAppearanceConfig global;
+        global.backgroundType = BackgroundType::Animated;
+        global.animation = config;
+        BackgroundTimeline shared;
+        shared.configure(config.effect, 100);
+        TextViewConfig local;
+        local.text[0] = '\0';
+        local.appearance.backgroundType = BackgroundType::Animated;
+        TextView view, next;
+        view.configure(local);
+        view.useGlobalAppearance(global, local.appearance, &shared, 200);
+        view.activateBackground(300);
+        if (view.backgroundFrame(800).elapsedMs != 500) return false;
+        global.backgroundEnabled = true;
+        next.useGlobalAppearance(global, local.appearance, &shared, 810);
+        next.activateBackground(900);
+        if (next.backgroundFrame(1000).elapsedMs != 900 || view.backgroundFrame(1000).elapsedMs != 900)
+            return false;
+        global.backgroundEnabled = false;
+        shared.configure(config.effect, 1100);
+        view.useGlobalAppearance(global, local.appearance, &shared, 1100);
+        if (view.backgroundFrame(1200).elapsedMs != 900) return false;
+        view.activateBackground(1200);
+        if (view.backgroundFrame(1199).elapsedMs != 0 || view.backgroundFrame(1210).elapsedMs != 10)
+            return false;
+
+        Font5x7 font;
+        Graphics graphics(first);
+        graphics.setFont(font);
+        auto frame = view.backgroundFrame(1300);
+        BackgroundRenderer::render(first, frame);
+        BackgroundRenderer::render(second, frame);
+        view.renderFrame(graphics, 1300);
+        if (!equal() || !view.presentationComplete()) return false;
+        std::strcpy(local.text, "A");
+        view.configure(local, 1300);
+        view.renderFrame(graphics, 1300);
+        return !equal() && first.getPixel(0, 0) == second.getPixel(0, 0);
+    }
+
     inline bool run()
     {
+        if (!animations()) return false;
         FrameBuffer buffer;
         Graphics graphics(buffer);
         Font5x7 font;

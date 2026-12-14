@@ -4911,3 +4911,107 @@ a controlled resource benchmark. The cumulative watermark sums per-region
 minima and is separate from the current heap sample. RES-01 remains open
 for Step 32 physical verification. The OperationScheduler decision
 remains deferred.
+
+### Step 37.4 animated backgrounds and continuity
+
+Implemented on `main` from `27fd5c4c076d9ab7e45a7d4ab184add25944339e`.
+Complete. Manual Wokwi acceptance passed. The renderer dispatches Checkerboard,
+Waves, Colour Cycle and Diagonal Stripes through the compile-time effect
+registry. All effects draw directly into the existing framebuffer. The
+global clock continues across view changes and hidden intervals. A local
+clock restarts on view activation. The display skips animated drawing when
+blanked or covered by the existing overlay path.
+
+Schema 20 and the packaged defaults remain unchanged. Speed is 1–100 and
+Solid remains the default. The authenticated System response discovers
+effects through `backgroundEffects`. Web and physical controls reuse the
+registry, preserve inactive settings and enforce inheritance restrictions.
+
+Focused host checks covered rendering determinism, RGBW and zero brightness,
+speed bounds, phase continuity, foreground composition, metadata, migration,
+validation, menu bindings, persistence and factory reset. JavaScript syntax,
+14 frontend host tests, the mocked Chromium appearance regression and
+`git diff --check` passed. Both Basic builds and verified LittleFS packages
+passed using `pio run -e esp32dev -e esp32dev_wokwi -j 6`.
+
+| Basic build | Static RAM | Application flash | RAM / flash delta vs Step 37.3 |
+| --- | ---: | ---: | ---: |
+| Production | 77,428 B | 1,399,706 B | +344 B / +8,492 B |
+| Wokwi | 76,124 B | 1,382,186 B | +344 B / +8,588 B |
+
+Shared compressed assets total 29,354 B (+502 B), leaving 3,414 B.
+Configuration fields and partition sizes are unchanged. RES-01 remains
+open for Step 32 physical verification. The OperationScheduler decision
+remains deferred.
+
+[Manual acceptance and effect contract](DEVELOPMENT.md#step-374-animation-acceptance)
+
+#### Foreground scrolling completion correction
+
+Manual acceptance found that Extended could leave a bouncing TextView at
+the far end. Bounce shared Once's endpoint completion signal. Loop also
+used visible glyph coverage, allowing completion before the gap passed.
+The scroller now uses its own movement timing for both completion signals.
+Bounce includes the start delay, both travel legs and far-end delay. Loop
+includes the initial delay and one text width plus the configured gap.
+Both present the starting position at completion. Timed and existing
+duration constraints still apply independently of background animation.
+
+The focused host fixture passed for Bounce, Loop, Once, duration policies
+and limits, and static, clipped and empty text. It also checked foreground
+scrolling continuity through overlays and presence suspension. The
+correction passed manual Wokwi retest after the final dwell adjustment below.
+
+Both Basic builds passed after the correction. Compared with the original
+Step 37.4 builds, Production uses 77,108 B RAM (−320 B) and 1,399,354 B
+flash (−352 B). Wokwi uses 75,804 B RAM (−320 B) and 1,381,842 B flash
+(−344 B). The build hooks reused both unchanged LittleFS images.
+
+#### Bounce final dwell correction
+
+The next manual retest confirmed the return traversal but found that the
+completion signal arrived at the start of the return-position dwell.
+Bounce now waits one `scrollStartDelayMs` dwell at the starting position
+before reporting completion. The movement period is unchanged. That dwell
+also serves as the next cycle's initial pause during continuous bouncing.
+The existing Content and Extended caps and the independent Timed policy
+still apply. The adjustment passed targeted manual Wokwi retest.
+
+The focused host fixture and both Basic builds passed. Against the prior
+scrolling correction, static RAM was unchanged and application flash fell
+by 52 B in each profile. Production used 77,108 B RAM and 1,399,302 B
+flash. Wokwi used 75,804 B RAM and 1,381,790 B flash. Both builds reused
+their existing LittleFS images.
+
+Manual acceptance covered the effect registry, global and individual
+timelines, inheritance, master overrides, the physical menu and web
+administration, Loop and Bounce completion, and the final Bounce dwell.
+
+### Step 37.4.1 LED transmission and flash persistence diagnostics
+
+Diagnostic acceptance is complete. The disposable project reused byte-identical
+copies of the existing Wokwi Basic artifacts. In manual isolation,
+checkerboard-like corruption appeared after Weather interval and foreground
+colour changes and cleared just before the settings-saved message. Rapid view
+navigation and repeated brightness adjustment did not reproduce it.
+
+The legacy NeoPixelBus RMT transmitter refills its 64-symbol memory block in
+32-symbol increments. Its interrupt is registered without
+`ESP_INTR_FLAG_IRAM`, so flash operations that suspend the cache can mask
+refills while asynchronous LED output overlaps deferred persistence. This
+is a confirmed integration hazard. The Wokwi capture contains 240 complete
+frames: 230 valid-length and 10 overlength, all with excess in multiples of
+64 symbols.
+All 10 contain exact nontrivial 64-bit tandem repeats. None of the 230 controls
+do. The strongest event repeats one primitive 64-bit word 45 times. Nine
+overlength frames also contain 101 total high/low pairings outside the driver
+timings. Repeat removal can restore length, but did not recover a verified
+reference image. The evidence strongly supports stale RMT data replay and
+missed refilling in Wokwi. Serial events correlate approximately with
+persistence. The exact replay mechanism, flash overlap and physical ESP32
+behavior remain unverified.
+
+Transmission corruption remains open for [Step 32](HARDWARE.md#led-transmission-and-persistence).
+The historical pre-POST LED initialization restart stall remains a separate
+finding. Corrective design is deferred. Step 37.5 is the next implementation
+step.

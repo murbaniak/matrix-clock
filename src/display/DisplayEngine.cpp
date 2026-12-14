@@ -152,6 +152,7 @@ void DisplayEngine::activateView(
     _activeSequenceIndex = index;
     _viewStartMs = nowMs;
 
+    entry->view->activateBackground(monotonicMs());
     entry->view->onEnter(nowMs);
 
     Serial.printf(
@@ -971,11 +972,17 @@ void DisplayEngine::run()
             else
             {
                 View* activeView = getActiveView();
-                BackgroundRenderer::render(_frameBuffer,
-                    activeView ? activeView->backgroundColor() : MatrixColors::Black);
                 if (activeView)
-                    activeView->renderFrame(_graphics, nowMs,
-                                            isModalViewActive() ? nullptr : &_loopCoverage);
+                {
+                    auto background = activeView->backgroundFrame(nowMs);
+                    if (!restricted)
+                        background.animation = nullptr;
+                    BackgroundRenderer::render(_frameBuffer, background);
+                }
+                else
+                    BackgroundRenderer::render(_frameBuffer, MatrixColors::Black);
+                if (activeView)
+                    activeView->renderFrame(_graphics, nowMs);
             }
             ++renderedFrames;
 

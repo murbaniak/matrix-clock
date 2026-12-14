@@ -638,14 +638,48 @@ function appearancePaintFields(editor, parent, prefix, layer) {
   ]);
 }
 
+function backgroundEffects() {
+  const items = snapshots.system?.data.backgroundEffects;
+  return Array.isArray(items) ? items.filter(item =>
+    typeof item?.id === 'string' && typeof item.name === 'string') : [];
+}
+
+function backgroundFields(editor, parent, prefix) {
+  const type = fields(editor, parent, prefix, [['type', 'Background type', ['solid', 'animated']]])
+    .querySelector('select');
+  const solid = element('fieldset');
+  const animation = element('fieldset');
+  parent.append(solid, animation);
+  appearancePaintFields(editor, solid, prefix, 'background');
+
+  const path = prefix + '.animation';
+  const current = at(editor.base.body, path + '.effect');
+  const effects = fields(editor, animation, path, [
+    ['effect', 'Effect', [[current, current]]],
+    ['primaryColor', 'Primary colour', 'color'], ['secondaryColor', 'Secondary colour', 'color'],
+    ['brightness', 'Brightness', range(0, 255)], ['speed', 'Speed', range(1, 100)]
+  ]).querySelector('select');
+  let previous;
+  editor.appearanceUpdates.push(() => {
+    const animated = type.value === 'animated';
+    solid.hidden = solid.disabled = animated;
+    animation.hidden = animation.disabled = !animated;
+    const options = backgroundEffects();
+    if (!options.length || same(options, previous)) return;
+    const selected = effects.value;
+    effects.replaceChildren(...options.map(effect => element('option', effect.name, { value: effect.id })));
+    effects.value = selected;
+    previous = options;
+  });
+}
+
 function globalAppearanceFields(editor, parent) {
   for (const layer of ['foreground', 'background']) {
     const box = group(parent, 'Global ' + layer);
     const prefix = 'display.appearance.' + layer;
     fields(editor, box, prefix, [['enabled', 'Enabled', toggle]]);
-    if (layer === 'background')
-      fields(editor, box, prefix, [['type', 'Background type', ['solid']]]);
-    appearancePaintFields(editor, box, prefix, layer);
+    if (layer === 'background') backgroundFields(editor, box, prefix);
+    else appearancePaintFields(editor, box, prefix, layer);
   }
 }
 
@@ -668,13 +702,20 @@ function individualAppearance(editor, parent, prefix, layer) {
   const rows = [
     ...(layer === 'background' ? [['Type', globalPath + '.type', displayName]] : []),
     ['Colour', paint + '.color', displayName],
-    ['Brightness', paint + '.brightness']
+    ['Brightness', paint + '.brightness'],
+    ...(layer === 'background' ? [
+      ['Effect', globalPath + '.animation.effect', id => backgroundEffects().find(effect => effect.id === id)?.name ?? id],
+      ['Primary colour', globalPath + '.animation.primaryColor', displayName],
+      ['Secondary colour', globalPath + '.animation.secondaryColor', displayName],
+      ['Brightness', globalPath + '.animation.brightness'],
+      ['Speed', globalPath + '.animation.speed']
+    ] : [])
   ].map(([name, path, format = value => value]) => {
     const row = element('div');
     const output = element('dd');
     row.append(element('dt', name), output);
     metrics.append(row);
-    return { path, format, output };
+    return { path, format, output, row };
   });
   effective.append(status, metrics);
   const globalSettings = button('Global Appearance settings', () => {
@@ -682,9 +723,8 @@ function individualAppearance(editor, parent, prefix, layer) {
     editor.content.querySelector('[data-global-appearance]').querySelector('input').focus();
   });
   box.append(local, effective, globalSettings);
-  if (layer === 'background')
-    fields(editor, local, localPath, [['type', 'Background type', ['solid']]]);
-  appearancePaintFields(editor, local, localPath, layer);
+  if (layer === 'background') backgroundFields(editor, local, localPath);
+  else appearancePaintFields(editor, local, localPath, layer);
   editor.appearanceUpdates.push(() => {
     const read = path => editor.readers.get(path)();
     const { inherited, locked } = appearanceSource(read(globalPath + '.enabled'), inherit.checked);
@@ -694,7 +734,11 @@ function individualAppearance(editor, parent, prefix, layer) {
     if (inherited) {
       const next = locked ? 'Global override active' : 'Using global settings';
       if (status.textContent !== next) status.textContent = next;
-      for (const { path, format, output } of rows) {
+      const animated = layer === 'background' && read(globalPath + '.type') === 'animated';
+      for (const { path, format, output, row } of rows) {
+        row.hidden = layer === 'background' && !path.endsWith('.type') &&
+          animated !== path.includes('.animation.');
+        if (row.hidden) continue;
         const value = format(read(path));
         const text = value === '' || Number.isNaN(value) ? '\u2014' : String(value);
         if (output.textContent !== text) output.textContent = text;

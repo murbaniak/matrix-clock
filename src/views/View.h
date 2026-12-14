@@ -7,6 +7,7 @@
 #include "../config/ViewAppearanceConfig.h"
 #include "../config/ViewMode.h"
 #include "../config/ViewDurationConfig.h"
+#include "../display/BackgroundRenderer.h"
 
 class View
 {
@@ -27,11 +28,28 @@ public:
                       : MatrixColors::Black;
     }
 
-    void useGlobalAppearance(const GlobalAppearanceConfig& global, const NormalViewAppearanceConfig& local)
+    void useGlobalAppearance(const GlobalAppearanceConfig& global, const NormalViewAppearanceConfig& local,
+                             const BackgroundTimeline* globalTimeline = nullptr, uint64_t now = 0)
     {
         _globalAppearance = &global;
+        _globalTimeline = globalTimeline;
+        _localAnimation = local.animation;
+        _localType = local.backgroundType;
+        _localTimeline.configure(local.animation.effect, now);
         _inheritForeground = local.globalForeground;
         _inheritBackground = local.globalBackground;
+    }
+
+    void activateBackground(uint64_t now) { _localTimeline.restart(now); }
+
+    BackgroundFrame backgroundFrame(uint64_t now) const
+    {
+        const bool global = _globalAppearance && (_globalAppearance->backgroundEnabled || _inheritBackground);
+        if (global && _globalTimeline && _globalAppearance->backgroundType == BackgroundType::Animated)
+            return {backgroundColor(), &_globalAppearance->animation, _globalTimeline->elapsed(now)};
+        if (!global && _localType == BackgroundType::Animated)
+            return {backgroundColor(), &_localAnimation, _localTimeline.elapsed(now)};
+        return {backgroundColor()};
     }
 
     virtual void onEnter(uint64_t nowMs)
@@ -39,11 +57,11 @@ public:
         _scroller.activate(nowMs, true);
     }
 
-    void renderFrame(Graphics& graphics, uint64_t nowMs, LoopCoverage* coverage = nullptr)
+    void renderFrame(Graphics& graphics, uint64_t nowMs)
     {
         _scroller.beginPresentationFrame();
         render(graphics, nowMs);
-        _scroller.framePresented(nowMs, coverage);
+        _scroller.framePresented(nowMs);
     }
 
     bool presentationComplete() const { return _scroller.presentationComplete(); }
@@ -67,6 +85,10 @@ public:
 private:
     ViewMode _mode = ViewMode::Auto;
     const GlobalAppearanceConfig* _globalAppearance = nullptr;
+    const BackgroundTimeline* _globalTimeline = nullptr;
+    BackgroundTimeline _localTimeline;
+    BackgroundAnimationConfig _localAnimation;
+    BackgroundType _localType = BackgroundType::Solid;
     bool _inheritForeground = false;
     bool _inheritBackground = false;
 

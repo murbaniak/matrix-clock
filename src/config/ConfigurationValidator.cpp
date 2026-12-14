@@ -1,3 +1,4 @@
+#include "../display/effects/EffectRegistry.h"
 #include <cstring>
 #include <cstdio>
 #include <cmath>
@@ -617,8 +618,9 @@ void ConfigurationValidator::validateViews(
     const auto appearances = config.appearances();
     for (size_t i = 0; i < appearances.size(); ++i)
     {
-        if (appearances[i]->backgroundType != BackgroundType::Solid ||
-            appearances[i]->animation.effect != BackgroundEffect::Checkerboard)
+        if (appearances[i]->backgroundType > BackgroundType::Animated ||
+            !EffectRegistry::find(appearances[i]->animation.effect) ||
+            appearances[i]->animation.speed < 1 || appearances[i]->animation.speed > 100)
         {
             char path[ConfigurationLimits::MaxValidationPathLength + 1]{};
             std::snprintf(path, sizeof(path), "display.views.%s.appearance.background", NormalViewIds[i]);
@@ -837,8 +839,9 @@ void ConfigurationValidator::validateDisplay(
     );
 
     validateViews(config.views, result);
-    if (config.appearance.backgroundType != BackgroundType::Solid ||
-        config.appearance.animation.effect != BackgroundEffect::Checkerboard)
+    if (config.appearance.backgroundType > BackgroundType::Animated ||
+        !EffectRegistry::find(config.appearance.animation.effect) ||
+        config.appearance.animation.speed < 1 || config.appearance.animation.speed > 100)
         result.addError(ValidationErrorCode::InvalidEnumValue, "display.appearance.background",
                         "Unsupported background option");
 

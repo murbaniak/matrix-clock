@@ -263,7 +263,9 @@ meter { width: 100%; margin-top: .65rem; }
 }
 .split-grid > :has(input[maxlength]),
 .weather-grid > :first-child,
-.edit-grid:has(> .rgbw) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.edit-grid:has(> .rgbw):not(.animation-fields > .edit-grid) > :last-child:nth-child(odd),
+.animation-fields > .edit-grid > :first-child { grid-column: 1 / -1; }
+.animation-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 @media (max-width: 36rem) {
   .split-grid, .weather-grid, .edit-grid:has(> .rgbw) { grid-template-columns: minmax(0, 1fr); }
 }

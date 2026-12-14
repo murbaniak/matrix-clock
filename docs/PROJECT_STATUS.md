@@ -5015,3 +5015,14 @@ Transmission corruption remains open for [Step 32](HARDWARE.md#led-transmission-
 The historical pre-POST LED initialization restart stall remains a separate
 finding. Corrective design is deferred. Step 37.5 is the next implementation
 step.
+
+#### Animated background editor layout follow-up
+
+Global and individual Animated editors now use a full-width Effect row,
+paired RGBW colour cards, and paired Brightness and Speed controls. Narrow
+viewports stack them in the same order. Removed the outer animation fieldset
+border while retaining the colour card borders. JavaScript syntax, 14
+frontend host tests and mocked Chromium checks passed, including wide and
+narrow layouts, RGBW edits, inheritance, master overrides, Apply and Discard.
+Both LittleFS packages verified at 29,391 B of compressed web assets, leaving
+3,377 B of headroom. Manual visual acceptance passed.

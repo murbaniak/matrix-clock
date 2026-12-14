@@ -648,7 +648,7 @@ function backgroundFields(editor, parent, prefix) {
   const type = fields(editor, parent, prefix, [['type', 'Background type', ['solid', 'animated']]])
     .querySelector('select');
   const solid = element('fieldset');
-  const animation = element('fieldset');
+  const animation = element('fieldset', '', { class: 'animation-fields' });
   parent.append(solid, animation);
   appearancePaintFields(editor, solid, prefix, 'background');
 

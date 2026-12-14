@@ -666,7 +666,7 @@ void ConfigurationValidator::validateTextView(
     if (validateString(
             config.text,
             sizeof(config.text),
-            true,
+            false,
             "display.views.text.text",
             result))
     {

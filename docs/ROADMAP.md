@@ -132,6 +132,11 @@ for Step 32 physical validation.
 view and its sequence and configuration identifiers. All 16 manual Wokwi
 acceptance tests passed.
 
+**Step 37.2 — Empty TextView is complete.** Manual Wokwi acceptance passed.
+Reuse TextView with empty text for
+background-only display. The existing background color and brightness
+control the result. A dedicated BackgroundView is unnecessary.
+
 ### Step 33 delivery order
 
 | Step | Scope |

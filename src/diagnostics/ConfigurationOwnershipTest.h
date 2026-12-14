@@ -201,9 +201,15 @@ namespace ConfigurationOwnershipTest
             !snapshot->restartRequired &&
             std::strcmp(snapshot->config.display.views.text.text, "REST API TEST") == 0 &&
             snapshot->config.display.views.text.appearance.foregroundColor == MatrixColor(255, 0, 0) &&
+            apply(R"({"display":{"views":{"text":{"text":""}}}})", 1) &&
+            snapshot->config.display.views.text.text[0] == '\0' &&
+            apply(R"({"display":{"views":{"text":{"appearance":{"foregroundColor":"blue"}}}}})", 1) &&
+            snapshot->config.display.views.text.text[0] == '\0' &&
             apply(R"({"services":{"dateTime":{"ntpServers":["pool.ntp.org","time.google.com"]}}})", 1) &&
             !snapshot->restartRequired && !snapshot->config.services.dateTime.ntpServers[2][0] &&
-            apply(original, 1) && apply(original, 0) && !snapshot->restartRequired;
+            apply(original, 1) && apply(original, 0) &&
+            std::strcmp(snapshot->config.display.views.text.text, "MATRIX CLOCK") == 0 &&
+            !snapshot->restartRequired;
     }
 
     inline bool editorPatches(const ViewRegistry& registry)

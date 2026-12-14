@@ -1474,10 +1474,7 @@ namespace
         // Replace with a shorter configuration
         // --------------------------------------------
 
-        strcpy(
-            fixture.source.display.views.text.text,
-            "CLOCK"
-        );
+        fixture.source.display.views.text.text[0] = '\0';
 
         strcpy(
             fixture.source.device.name,
@@ -1571,12 +1568,8 @@ namespace
                 fixture.destination.device.name,
                 "Updated Clock"
             ) == 0 &&
-            strcmp(
-                fixture.destination.display
-                    .views.text.text,
-                "CLOCK"
-            ) == 0,
-            "Updated configuration values restored"
+            fixture.destination.display.views.text.text[0] == '\0',
+            "Updated configuration and empty Text content restored"
         );
     }
 

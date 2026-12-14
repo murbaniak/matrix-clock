@@ -1931,3 +1931,17 @@ disposable copy for migration and factory-reset checks.
    navigation and automatic sequencing. On the disposable copy, factory
    reset and confirm a saved schema 19 configuration with the default Text
    settings.
+
+### Step 37.2 empty TextView acceptance
+
+1. On Wokwi Basic, show long scrolling text, clear the Text field and
+   apply. Check that REST returns an empty string and that the previous
+   glyphs disappear. Refresh the editor, then restart and verify the
+   field remains empty and the configuration is saved.
+2. With the text empty, check a black background at zero brightness
+   and a colored background at nonzero brightness. Verify manual
+   navigation and confirm an automatic Text slot with Extended
+   duration advances at its configured sequence duration.
+3. Apply an appearance-only change and verify that the omitted text
+   stays empty. Apply a non-empty string and verify that it renders and
+   scrolls as configured.

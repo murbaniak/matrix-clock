@@ -140,11 +140,38 @@ namespace ContentPresentationTest
         if (!matchesAt(10200, 0))
             return false;
 
+        const auto backgroundOnly = [&](uint64_t now, MatrixColor expected)
+        {
+            graphics.clear(view.backgroundColor());
+            view.renderFrame(graphics, now);
+            for (size_t i = 0; i < FrameBuffer::PixelCount; ++i)
+                if (buffer.data()[i] != expected)
+                    return false;
+            return view.presentationComplete() && !view.durationElapsed(6999, 7000) &&
+                   view.durationElapsed(7000, 7000);
+        };
+        const TextViewConfig scrolling = text;
+        text.text[0] = '\0';
+        text.appearance.backgroundBrightness = 0;
+        view.configure(text, 10201);
+        if (!backgroundOnly(10201, MatrixColors::Black))
+            return false;
+        text.appearance.backgroundColor = MatrixColors::Red;
+        text.appearance.backgroundBrightness = 128;
+        view.configure(text, 10202);
+        if (!backgroundOnly(10202, MatrixColor(128, 0, 0)))
+            return false;
+
+        text = scrolling;
+        view.configure(text, 10203);
+        if (!matchesAt(10203, 0) || !matchesAt(11303, -1))
+            return false;
+
         text.text[0] = 'A';
         text.text[1] = '\0';
         view.configure(text);
         const int16_t shortRight = FrameBuffer::Width - reference.measureText(text.text);
-        return matchesAt(10300, shortRight) && matchesAt(12000, shortRight);
+        return matchesAt(11400, shortRight) && matchesAt(12000, shortRight);
     }
 
     inline bool completion()

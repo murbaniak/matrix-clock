@@ -1092,13 +1092,7 @@ void testViewsConfigurationValidation(ApplicationConfig& config, ValidationResul
 
     views.text.text[0] = '\0';
 
-    expect(
-        "Empty Text view content",
-        invalid(
-            "display.views.text.text",
-            ValidationErrorCode::RequiredValueMissing
-        )
-    );
+    expect("Empty Text view content", valid());
 
     // Test 12: Unterminated Text view content.
 

@@ -313,7 +313,11 @@ Centered, clipped temperature views use their established split icon and right-a
 value layout. A different alignment or scroll overflow presents the icon and value as
 one measured run inside the one-pixel margins.
 
-The Text view uses these same settings. Schemas 5 and later use `scrollSpeed` and
+The Text view uses these same settings. An empty `text` string displays the
+configured background without foreground content or scrolling. The view
+remains available for sequencing and manual navigation. Under the extended
+duration policy, empty text adds no scrolling delay.
+Schemas 5 and later use `scrollSpeed` and
 rejects `pixelsPerSecond`. The `legacyMarquee` runtime flag was removed. Compatibility
 with older scrolling configurations is handled during schema migration.
 

@@ -4803,3 +4803,32 @@ duration policy matched the accepted configuration.
 Finalization reused the accepted builds, packages and automated results.
 
 [Wokwi acceptance checklist](DEVELOPMENT.md#step-36-textview-acceptance).
+
+### Step 37.2 Empty TextView
+
+Implemented on `main` from `614102d0a57cd7cd03ad5e09f1c87705cfb32f30`.
+Step 37.2 is complete. The user confirmed that all tested functionality
+passed manual Wokwi acceptance. The browser submitted an explicit empty
+string, and the REST merge and decoder preserved it. The baseline
+validator rejected the empty value, returning HTTP 422 before runtime
+handoff or persistence. The Text leaf now permits empty strings and
+retains its existing type, termination, length and UTF-8 checks.
+
+The existing display path clears each frame to the view background.
+An empty string supplies zero-width content and completes presentation
+without scrolling. The standard duration and navigation behavior still
+applies. Empty TextView provides background-only rendering using the
+existing color and brightness settings. Schema 19, defaults and web
+assets are unchanged. RES-01 remains
+open for Step 32, and the OperationScheduler decision remains deferred.
+
+Focused host checks passed for merge-patch semantics, invalid values, live
+display handoff, saved JSON and restart reload, black and colored backgrounds,
+scrolling restoration and the extended duration decision. Both Basic builds
+passed with zero static RAM and application flash deltas against Step 36. Production used
+76,548 B RAM and 1,379,582 B flash. Wokwi used 75,244 B RAM and 1,362,130 B
+flash. The build hooks confirmed both LittleFS images were up to date.
+Compressed assets remain at 27,807 B with 4,961 B headroom.
+Finalization reused the accepted build, packaging and host test results.
+
+[Manual acceptance checklist](DEVELOPMENT.md#step-372-empty-textview-acceptance)

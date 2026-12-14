@@ -137,6 +137,11 @@ Reuse TextView with empty text for
 background-only display. The existing background color and brightness
 control the result. A dedicated BackgroundView is unnecessary.
 
+**Step 37.1 design and Step 37.3 implementation are complete.** All 38
+manual functional checks passed, and UX35 and its spacing correction
+were visually accepted. Step 37.4 retains animated background rendering
+and lifecycle work.
+
 ### Step 33 delivery order
 
 | Step | Scope |

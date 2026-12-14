@@ -10,7 +10,11 @@ enum class SettingProperty : uint8_t
     BrightnessMode, ManualViewTimeout, BlinkColon, TimeFormat,
     ClockMode, DateMode, IndoorMode, OutdoorMode, TextMode,
     PresenceEnabled, PresenceInactivityTimeout, PresenceInactiveMode, PresenceDimBrightness, AmbientLightEnabled,
-    TemperatureUnit, TemperatureEnabled
+    TemperatureUnit, TemperatureEnabled,
+    GlobalForegroundEnabled, GlobalForegroundColor, GlobalForegroundBrightness,
+    GlobalBackgroundEnabled, GlobalBackgroundType, GlobalBackgroundColor, GlobalBackgroundBrightness,
+    ClockForegroundGlobal, DateForegroundGlobal, IndoorForegroundGlobal, OutdoorForegroundGlobal, TextForegroundGlobal,
+    ClockBackgroundGlobal, DateBackgroundGlobal, IndoorBackgroundGlobal, OutdoorBackgroundGlobal, TextBackgroundGlobal
 };
 
 enum class SystemOperation : uint8_t { None, Restart, FactoryReset };
@@ -23,6 +27,12 @@ struct ChoiceValue
 };
 
 using SettingValue = std::variant<bool, ChoiceValue, uint32_t>;
+
+inline constexpr MatrixColor MenuAppearanceColors[] = {
+    MatrixColors::Black, MatrixColors::White, MatrixColors::Red, MatrixColors::Green,
+    MatrixColors::Blue, MatrixColors::Yellow, MatrixColors::Cyan, MatrixColors::Magenta, MatrixColors::Orange
+};
+inline constexpr uint8_t CustomAppearanceColor = sizeof(MenuAppearanceColors) / sizeof(MenuAppearanceColors[0]);
 
 struct EditableSettings
 {
@@ -42,6 +52,15 @@ struct EditableSettings
     TemperatureUnit temperatureUnit = TemperatureUnit::Celsius;
     bool temperatureEnabled = true;
     uint32_t temperatureStaleTimeoutMs = TemperatureSensorConfig{}.staleTimeoutMs;
+
+    AppearancePaint foreground;
+    AppearancePaint background{MatrixColors::Black, 0};
+    // The five local flags and the master flag fit in one byte per layer.
+    static constexpr uint8_t MasterAppearanceBit = 1U << NormalViewCount;
+    uint8_t foregroundFlags = 0;
+    uint8_t backgroundFlags = 0;
+    bool foregroundOverride() const { return foregroundFlags & MasterAppearanceBit; }
+    bool backgroundOverride() const { return backgroundFlags & MasterAppearanceBit; }
 
     static EditableSettings from(const ApplicationConfig& config);
     SettingValue get(SettingProperty property) const;

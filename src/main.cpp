@@ -143,6 +143,16 @@ IndoorTemperatureView indoorTemperatureView;
 OutdoorTemperatureView outdoorTemperatureView;
 
 TextView textView;
+GlobalAppearanceConfig globalAppearance;
+void applyAppearance(const DisplayConfig& config)
+{
+    globalAppearance = config.appearance;
+    timeView.useGlobalAppearance(globalAppearance, config.views.time.appearance);
+    dateView.useGlobalAppearance(globalAppearance, config.views.date.appearance);
+    indoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.indoor.appearance);
+    outdoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.outdoor.appearance);
+    textView.useGlobalAppearance(globalAppearance, config.views.text.appearance);
+}
 SettingsView settingsView;
 ProvisioningView provisioningView(wifiService);
 AmbientLightService ambientLightService(eventQueue);
@@ -170,6 +180,7 @@ void applyDisplaySettings()
     indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, nowMs);
     outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, nowMs);
     textView.configure(views.text, nowMs);
+    applyAppearance(displayConfig);
     displayEngine.configureManualViewTimeout(displayConfig.manualViewTimeoutMs);
     displayEngine.replaceSequence(displayConfig.sequence, views.modes());
     inputController.configureBrightnessOverlay(displayConfig.overlays.brightness);
@@ -461,6 +472,7 @@ bool initializeApplicationConfiguration()
     indoorTemperatureView.configure(views.indoor, config->display.temperatureUnit);
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
     textView.configure(views.text);
+    applyAppearance(config->display);
 
     if (!initializeDisplaySequence(config->display.sequence))
     {

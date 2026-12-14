@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../display/PowerLimiter.h"
+#include "../display/BackgroundRenderer.h"
 #include "../display/TemporaryOverlay.h"
 #include "../graphics/Font5x7.h"
 #include "../views/OutdoorTemperatureView.h"
@@ -30,7 +31,7 @@ namespace ViewAppearanceTest
         const MatrixColor foreground(0, 128, 0, 0);
         const auto render = [&](View& view, uint64_t now)
         {
-            graphics.clear(view.backgroundColor());
+            BackgroundRenderer::render(buffer, view.backgroundColor());
             view.render(graphics, now);
         };
 
@@ -40,6 +41,29 @@ namespace ViewAppearanceTest
         render(time, 500);
         if (buffer.getPixel(13, 3) != background)
             return false;
+
+        GlobalAppearanceConfig global;
+        global.foreground = {MatrixColors::Yellow, 45};
+        global.solid = {MatrixColors::Blue, 70};
+        for (unsigned flags = 0; flags < 16; ++flags)
+        {
+            global.foregroundEnabled = flags & 1;
+            global.backgroundEnabled = flags & 2;
+            clock.appearance.globalForeground = flags & 4;
+            clock.appearance.globalBackground = flags & 8;
+            time.useGlobalAppearance(global, clock.appearance);
+            const auto effectiveForeground = flags & 5 ? global.foreground.effectiveColor() : foreground;
+            const auto effectiveBackground = flags & 10 ? global.solid.effectiveColor() : background;
+            render(time, 0);
+            if (buffer.getPixel(0, 0) != effectiveBackground || buffer.getPixel(13, 3) != effectiveForeground)
+                return false;
+            render(time, 500);
+            if (buffer.getPixel(13, 3) != effectiveBackground)
+                return false;
+        }
+        global.foregroundEnabled = global.backgroundEnabled = false;
+        clock.appearance.globalForeground = clock.appearance.globalBackground = false;
+        time.useGlobalAppearance(global, clock.appearance);
 
         // Compare the actual 12-hour frame with the corresponding stationary numeric frame.
         TimeView numeric;

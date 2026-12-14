@@ -100,7 +100,45 @@ async function check(browser) {
 
     await tab('Views');
     await page.getByLabel('View editor', { exact: true }).selectOption({ label: 'Text' });
-    await page.getByLabel('Text', { exact: true }).fill('SCHEMA NINETEEN');
+    await page.getByText('Appearance and scrolling', { exact: true }).filter({ visible: true }).click();
+    const layer = name => page.locator('#display details[open] section').filter({
+      has: page.getByRole('heading', { name, exact: true })
+    }).filter({ visible: true });
+    const foreground = layer('Foreground');
+    const background = layer('Background');
+    const inherits = box => box.getByRole('checkbox', { name: 'Global', exact: true });
+    const localBrightness = foreground.getByLabel('Foreground brightness', { exact: true });
+    await localBrightness.fill('73');
+    await inherits(foreground).check();
+    assert.equal(await localBrightness.isVisible(), false);
+    assert.equal(await foreground.getByText('Using global settings', { exact: true }).isVisible(), true);
+    const metrics = box => box.locator('dl.metrics > div').evaluateAll(rows => rows.map(row =>
+      [row.querySelector('dt').textContent, row.querySelector('dd').textContent]));
+    await inherits(background).check();
+    assert.deepEqual(await metrics(background), [['Type', 'Solid'], ['Colour', 'Black'], ['Brightness', '0']]);
+    await inherits(background).uncheck();
+    await foreground.getByRole('button', { name: 'Global Appearance settings' }).click();
+    const master = page.locator('#display [data-global-appearance] section').filter({
+      has: page.getByRole('heading', { name: 'Global foreground', exact: true })
+    });
+    await master.getByLabel('Foreground brightness', { exact: true }).fill('92');
+    const globalColor = master.getByLabel('Name or #RRGGBBWW', { exact: true });
+    await globalColor.fill('#12AB34CD');
+    await master.getByRole('checkbox', { name: 'Enabled', exact: true }).check();
+    await tab('Views');
+    assert.equal(await inherits(foreground).isDisabled(), true);
+    assert.equal(await inherits(foreground).isChecked(), true);
+    assert.equal(await inherits(background).isEnabled(), true);
+    assert.equal(await foreground.getByText('Global override active', { exact: true }).isVisible(), true);
+    assert.deepEqual(await metrics(foreground), [['Colour', '#12AB34CD'], ['Brightness', '92']]);
+    await tab('Appearance');
+    await master.getByRole('checkbox', { name: 'Enabled', exact: true }).uncheck();
+    await globalColor.fill(config.display.appearance.foreground.color);
+    await tab('Views');
+    assert.equal(await inherits(foreground).isEnabled(), true);
+    await inherits(foreground).uncheck();
+    assert.equal(await localBrightness.inputValue(), '73');
+    await page.getByLabel('Text', { exact: true }).fill('SCHEMA TWENTY');
     await editDuration(21);
     await tab('General');
     await page.getByLabel('Manual view timeout (s)', { exact: true }).fill('9');
@@ -119,10 +157,12 @@ async function check(browser) {
     assert.doesNotMatch(await page.locator('#sensors .edit-actions').textContent(), /Restart required/);
     assert.equal(patches[1].patch.display.use24HourFormat, false);
     assert.equal(patches[1].patch.display.dateFormat, 'monthDay');
-    assert.equal(patches[1].patch.display.views.text.text, 'SCHEMA NINETEEN');
+    assert.equal(patches[1].patch.display.views.text.text, 'SCHEMA TWENTY');
+    assert.deepEqual(patches[1].patch.display.views.text.appearance.foreground, { brightness: 73 });
+    assert.deepEqual(patches[1].patch.display.appearance.foreground, { brightness: 92 });
     assert.ok(!('scrolling' in config.display.views));
     assert.equal(patches[1].patch.device.location.searchTerm, 'Z\u00fcrich Stadt');
-    assert.equal(config.schemaVersion, 19);
+    assert.equal(config.schemaVersion, 20);
     assert.deepEqual(config.device, { ...unrelated, location: { ...unrelated.location, searchTerm: 'Z\u00fcrich Stadt' } });
 
     await section('Services');

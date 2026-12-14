@@ -81,18 +81,69 @@ namespace
     constexpr ConfirmationBinding Reset{"HOLD SET TO RESET", true, nullptr, SystemOperation::FactoryReset};
     constexpr ConfirmationBinding WiFiSetup{"WIFI SETUP", false, nullptr, SystemOperation::None, true};
 
+    constexpr EditorChoice AppearanceColors[] = {
+        {{0}, "BLACK"}, {{1}, "WHITE"}, {{2}, "RED"}, {{3}, "GREEN"}, {{4}, "BLUE"},
+        {{5}, "YELLOW"}, {{6}, "CYAN"}, {{7}, "MAGENTA"}, {{8}, "ORANGE"}, {{CustomAppearanceColor}, "CUSTOM"}
+    };
+    constexpr EditorChoice BackgroundTypes[] = {{{0}, "SOLID"}};
+    constexpr EditorBinding GlobalForegroundEnabled{SettingProperty::GlobalForegroundEnabled, EditorType::Boolean};
+    constexpr EditorBinding GlobalForegroundColor{SettingProperty::GlobalForegroundColor, EditorType::Enumeration,
+        AppearanceColors, CustomAppearanceColor + 1};
+    constexpr EditorBinding GlobalForegroundBrightness{SettingProperty::GlobalForegroundBrightness, EditorType::Numeric,
+        nullptr, 0, 0, 255};
+    constexpr EditorBinding GlobalBackgroundEnabled{SettingProperty::GlobalBackgroundEnabled, EditorType::Boolean};
+    constexpr EditorBinding GlobalBackgroundType{SettingProperty::GlobalBackgroundType, EditorType::Enumeration,
+        BackgroundTypes, 1};
+    constexpr EditorBinding GlobalBackgroundColor{SettingProperty::GlobalBackgroundColor, EditorType::Enumeration,
+        AppearanceColors, CustomAppearanceColor + 1};
+    constexpr EditorBinding GlobalBackgroundBrightness{SettingProperty::GlobalBackgroundBrightness, EditorType::Numeric,
+        nullptr, 0, 0, 255};
+
+    constexpr MenuItem AppearanceItems[] = {
+        {"foregroundEnabled", "Foreground Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &GlobalForegroundEnabled},
+        {"foregroundColor", "Foreground Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &GlobalForegroundColor},
+        {"foregroundBrightness", "Foreground Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &GlobalForegroundBrightness},
+        {"backgroundEnabled", "Background Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &GlobalBackgroundEnabled},
+        {"backgroundType", "Background Type", Type::Enumeration, nullptr, MenuAction::None, nullptr, &GlobalBackgroundType},
+        {"backgroundColor", "Solid Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &GlobalBackgroundColor},
+        {"backgroundBrightness", "Solid Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &GlobalBackgroundBrightness}
+    };
+    constexpr MenuDefinition Appearance{AppearanceItems, sizeof(AppearanceItems) / sizeof(AppearanceItems[0])};
+    bool canEditForegroundInheritance(const EditableSettings& values) { return !values.foregroundOverride(); }
+    bool canEditBackgroundInheritance(const EditableSettings& values) { return !values.backgroundOverride(); }
+
+    template<size_t Index>
+    struct ViewMenu
+    {
+        inline static constexpr EditorBinding Foreground{
+            static_cast<SettingProperty>(static_cast<unsigned>(SettingProperty::ClockForegroundGlobal) + Index),
+            EditorType::Boolean};
+        inline static constexpr EditorBinding Background{
+            static_cast<SettingProperty>(static_cast<unsigned>(SettingProperty::ClockBackgroundGlobal) + Index),
+            EditorType::Boolean};
+        inline static constexpr MenuItem Items[] = {
+            {"mode", "Mode", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[Index]},
+            {"foregroundGlobal", "Foreground Global", Type::Boolean, nullptr, MenuAction::None,
+                nullptr, &Foreground, nullptr, nullptr, canEditForegroundInheritance},
+            {"backgroundGlobal", "Background Global", Type::Boolean, nullptr, MenuAction::None,
+                nullptr, &Background, nullptr, nullptr, canEditBackgroundInheritance}
+        };
+        inline static constexpr MenuDefinition Definition{Items, sizeof(Items) / sizeof(Items[0])};
+    };
+
     constexpr MenuItem DisplayItems[] = {
         {"brightnessMode", "Brightness Mode", Type::Enumeration, nullptr, MenuAction::None,
          nullptr, &BrightnessEditor},
         {"manualViewTimeout", "Manual View Timeout", Type::Numeric, nullptr, MenuAction::None,
-         nullptr, &TimeoutEditor}
+         nullptr, &TimeoutEditor},
+        {"appearance", "Appearance", Type::Submenu, &Appearance}
     };
     constexpr MenuItem ViewItems[] = {
-        {NormalViewIds[0], "Clock", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[0]},
-        {NormalViewIds[1], "Date", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[1]},
-        {NormalViewIds[2], "Indoor Temperature", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[2]},
-        {NormalViewIds[3], "Outdoor Temperature", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[3]},
-        {NormalViewIds[4], "Text", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[4]}
+        {NormalViewIds[0], "Clock", Type::Submenu, &ViewMenu<0>::Definition},
+        {NormalViewIds[1], "Date", Type::Submenu, &ViewMenu<1>::Definition},
+        {NormalViewIds[2], "Indoor Temperature", Type::Submenu, &ViewMenu<2>::Definition},
+        {NormalViewIds[3], "Outdoor Temperature", Type::Submenu, &ViewMenu<3>::Definition},
+        {NormalViewIds[4], "Text", Type::Submenu, &ViewMenu<4>::Definition}
     };
     constexpr MenuItem FormatItems[] = {
         {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor},

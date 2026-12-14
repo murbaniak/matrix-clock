@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 19 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 20 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -263,10 +263,19 @@ exact matches and retain the custom indoor and outdoor foregrounds as hex.
 ```json
 {
   "appearance": {
-    "foregroundColor": "#FFBD6000",
-    "foregroundBrightness": 255,
-    "backgroundColor": "black",
-    "backgroundBrightness": 0,
+    "foreground": {"global": false, "color": "#FFBD6000", "brightness": 255},
+    "background": {
+      "global": false,
+      "type": "solid",
+      "solid": {"color": "black", "brightness": 0},
+      "animation": {
+        "effect": "checkerboard",
+        "primaryColor": "blue",
+        "secondaryColor": "black",
+        "brightness": 30,
+        "speed": 40
+      }
+    },
     "alignment": "center",
     "overflow": "clip",
     "scrollMode": "bounce",
@@ -284,9 +293,23 @@ with saturation. Serialization uses lowercase names for exact matches and emits
 canonical `cyan` and `magenta` for the `aqua` and `fuchsia` aliases. Other values
 serialize as uppercase hexadecimal with all channels preserved.
 
-Schema 9 continues to accept existing hexadecimal files. On a save, exact matches
+The color codec continues to accept hexadecimal values. On a save, exact matches
 are written by name. Earlier firmware that supports only hexadecimal requires a
 hexadecimal-only configuration when downgrading.
+
+### Global and individual layers
+
+`display.appearance.foreground` stores `enabled`, `color` and `brightness`.
+`display.appearance.background` stores `enabled`, `type`, `solid` and
+`animation`. Each normal view has the same layer structure under
+`display.views.<id>.appearance` with `global` in place of `enabled`.
+`solid` contains `color` and `brightness`. For each layer, the global
+master override or the individual inheritance flag independently selects
+the global values without rewriting local values. Both flags default to
+false. Rendering currently supports only `solid`. The reserved animation
+object stores `effect: "checkerboard"`, `primaryColor`, `secondaryColor`,
+`brightness` and `speed`. It has no rendering effect in Step 37.3.
+Overlays retain their flat appearance fields and independent rendering.
 
 ## Content presentation
 
@@ -433,11 +456,14 @@ reset. Production credential provisioning remains deferred.
 
 ## Schema migration
 
-Versions 1 through 18 migrate to schema 19 through the existing validated
-save path. The reader maps legacy `display.views.scrolling` and sequence ID
+Versions 1 through 19 migrate to schema 20 through the existing validated
+save path. Schema 20 nests each normal view's foreground and background.
+Migration copies its old colors and brightness, selects a solid background,
+and initializes both master overrides and both per-view inheritance flags
+to false. The existing sequence, text and presentation attributes carry forward. The reader maps legacy `display.views.scrolling` and sequence ID
 `scrolling` to `display.views.text` and `text` before validation. View mode,
 text content, appearance, scrolling attributes and sequence order and
-durations are preserved. Canonical schema 19 and REST writes use only the
+durations are preserved. Canonical schema 20 and REST writes use only the
 new identifiers. Schema 17 copies `device.location.postalCode` exactly to
 `device.location.searchTerm`, including leading zeroes, while preserving
 resolved name and coordinates. It reads legacy nested regional fields into
@@ -521,7 +547,7 @@ The existing clock preference
 remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 19 or its JSON projection. Factory reset erases and verifies absence
+schema 20 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -530,12 +556,12 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 19 codec. The owner
+of required fields before decoding with the schema 20 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
 NTP replacement through PATCH accepts one to three entries and replaces
-the entire array. Empty trailing slots keep the persisted schema 19
+the entire array. Empty trailing slots keep the persisted schema 20
 three-slot representation and do not retain servers from the old array.
 The primary server remains required.
 
@@ -552,7 +578,7 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The existing schema 19 paths and validation constraints apply.
+The existing schema 20 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
 DateTime, Weather, country and location search, ambient light enablement,

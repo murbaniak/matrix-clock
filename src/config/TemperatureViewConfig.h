@@ -7,7 +7,7 @@
 
 struct TemperatureViewConfig
 {
-    ViewAppearanceConfig appearance;
+    NormalViewAppearanceConfig appearance;
 
     bool showIcon = true;
     ViewMode mode = ViewMode::Auto;

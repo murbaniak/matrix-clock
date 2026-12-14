@@ -3,8 +3,29 @@
 #include <ArduinoJson.h>
 #include <cstring>
 
+inline void useLegacyAppearanceLayers(JsonDocument& doc)
+{
+    auto display = doc["display"];
+    display.remove("appearance");
+    for (auto view : display["views"].as<JsonObject>())
+    {
+        auto appearance = view.value()["appearance"];
+        if (appearance["foreground"].isUnbound())
+            continue;
+        auto foreground = appearance["foreground"];
+        auto background = appearance["background"]["solid"];
+        appearance["foregroundColor"] = foreground["color"].as<JsonVariantConst>();
+        appearance["foregroundBrightness"] = foreground["brightness"].as<JsonVariantConst>();
+        appearance["backgroundColor"] = background["color"].as<JsonVariantConst>();
+        appearance["backgroundBrightness"] = background["brightness"].as<JsonVariantConst>();
+        appearance.remove("foreground");
+        appearance.remove("background");
+    }
+}
+
 inline void useLegacyTextView(JsonDocument& doc)
 {
+    useLegacyAppearanceLayers(doc);
     auto display = doc["display"];
     auto views = display["views"];
     views["scrolling"].set(views["text"].as<JsonVariantConst>());

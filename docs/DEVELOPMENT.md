@@ -1945,3 +1945,27 @@ disposable copy for migration and factory-reset checks.
 3. Apply an appearance-only change and verify that the omitted text
    stays empty. Apply a non-empty string and verify that it renders and
    scrolls as configured.
+
+### Step 37.3 appearance acceptance
+
+1. Boot a disposable schema 19 configuration containing customized view
+   colors, brightness and scrolling settings. Check schema 20 in REST
+   and compare its solid rendering with the original. Verify the saved
+   configuration after restart and defaults after a disposable factory reset.
+2. In Display → Appearance, set distinct global foreground and background
+   colors. Toggle each master independently, then toggle the corresponding
+   Global control in a view editor. Confirm the effective values, disabled
+   controls, and restoration of local values and inheritance flags across
+   navigation, Apply, Discard and restart.
+3. In the physical Display → Appearance menu, check the solid type, color
+   and brightness controls. Check the individual Global selections under
+   Views. Verify a master prevents editing the corresponding inheritance
+   flag until the master is switched off.
+4. Check a blinking colon, temperature icons, scrolling gaps, empty Text,
+   transitions and overlay dismissal on colored backgrounds. Verify that
+   brightness, presence blanking and navigation still work.
+
+For UX35, confirm that inherited foreground shows Colour and Brightness
+and inherited background shows Type, Colour and Brightness in aligned
+rows. Check both status messages, named and custom RGBW colors, pending
+global drafts and the Global Appearance settings button.

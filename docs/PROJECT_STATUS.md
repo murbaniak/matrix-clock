@@ -4832,3 +4832,82 @@ Compressed assets remain at 27,807 B with 4,961 B headroom.
 Finalization reused the accepted build, packaging and host test results.
 
 [Manual acceptance checklist](DEVELOPMENT.md#step-372-empty-textview-acceptance)
+
+### Step 37.3 BackgroundRenderer and global appearance
+
+Implemented on `main` from `357046021bc5bad718727f65d708d4afce5aa9c6`.
+Step 37.1 design and Step 37.3 implementation are complete. All 38 manual
+Wokwi functional checks passed. A shared renderer fills the existing
+framebuffer with the effective solid background before the view draws its
+foreground. Foreground and background independently use local values,
+per-view inheritance, or a global master override. Overlays keep their
+existing appearance and rendering. Empty TextView and Weather sequencing
+retain their existing behavior.
+
+Schema 20 migrates local view colors and brightness, retains presentation
+and overlay settings, and defaults all inheritance and master flags to
+off. It reserves animation data and rejects background types other than
+solid. Web Display → Appearance edits global layers. Individual
+controls preserve local values while showing effective global values.
+The physical Display menu offers global controls and a color palette.
+The Views menu offers separate inheritance flags and hides each flag
+while its corresponding master is enabled. Custom RGBW values entered
+through the web are retained until explicitly changed.
+
+Focused host checks passed for customized schema 19 and 17 migration,
+schema 1 migration, factory-reset defaults, live PATCH and persistence,
+background type, color and brightness
+validation, all 16 foreground/background precedence combinations,
+foreground rendering, empty text, overlays and physical menu bindings.
+JavaScript syntax, 14 frontend host tests, the mocked Chromium configuration
+fixture and six asset-budget tests passed.
+
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` and both verified LittleFS
+packages passed. Compared with Step 37.2:
+
+| Firmware | Static RAM | Application flash | RAM / flash delta |
+| --- | ---: | ---: | ---: |
+| Production Basic | 77,084 B | 1,391,214 B | +536 B / +11,632 B |
+| Wokwi Basic | 75,780 B | 1,373,598 B | +536 B / +11,468 B |
+
+The final four gzip assets total 28,852 B (+1,045 B against Step 37.2),
+leaving 3,916 B after the accepted UX35 spacing correction.
+Packaged defaults grew by 3,111 B per profile to 10,008 B and 10,009 B
+for Production and Wokwi respectively, below the 16 KiB configuration
+file limit. The partition layout is unchanged. RES-01 remains open for
+Step 32, and the OperationScheduler decision remains deferred.
+
+[Manual Wokwi acceptance](DEVELOPMENT.md#step-373-appearance-acceptance)
+
+#### UX35 effective appearance layout
+
+All 38 functional manual acceptance checks passed. The appearance editor's
+inherited summaries used literal ASCII question marks in the JavaScript
+strings. The correction uses read-only label/value rows with the existing
+metrics styling. It retains separate inheritance and master-override
+messages, shows pending global values, and preserves local values, flags
+and the link to global settings. The user visually accepted the rows
+and the subsequent 1rem gap above the button. UX35 is closed.
+
+JavaScript syntax, 14 frontend host tests, the mocked Chromium appearance
+and draft regression, and `git diff --check` passed. Both normal LittleFS
+packages verified again after the CSS spacing correction. Finalization
+reused the accepted builds, packages and tests.
+
+#### RES-01 normal Wokwi observation
+
+| Metric | Observed (B) |
+| --- | ---: |
+| Current free heap | 89,324 |
+| Cumulative heap watermark | 5,268 |
+| Largest free block | 77,812 |
+| LittleFS used / total | 73,728 / 131,072 |
+| Display stack headroom | 1,396 |
+| Weather stack headroom | 3,224 |
+| HTTP stack headroom | 2,436 |
+
+NTP synchronized. These are observations from normal Wokwi use outside
+a controlled resource benchmark. The cumulative watermark sums per-region
+minima and is separate from the current heap sample. RES-01 remains open
+for Step 32 physical verification. The OperationScheduler decision
+remains deferred.

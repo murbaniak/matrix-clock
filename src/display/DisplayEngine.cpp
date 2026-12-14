@@ -1,3 +1,4 @@
+#include "BackgroundRenderer.h"
 #include "DisplayEngine.h"
 #include "../config/BrightnessOverlayConfig.h"
 #include "BrightnessAdjustment.h"
@@ -970,7 +971,8 @@ void DisplayEngine::run()
             else
             {
                 View* activeView = getActiveView();
-                _graphics.clear(activeView ? activeView->backgroundColor() : MatrixColors::Black);
+                BackgroundRenderer::render(_frameBuffer,
+                    activeView ? activeView->backgroundColor() : MatrixColors::Black);
                 if (activeView)
                     activeView->renderFrame(_graphics, nowMs,
                                             isModalViewActive() ? nullptr : &_loopCoverage);

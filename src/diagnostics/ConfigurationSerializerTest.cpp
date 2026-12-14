@@ -1137,6 +1137,24 @@ namespace
 
         check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
               "Schema 14 round-trips the editing color");
+        JsonDocument schema19 = legacy;
+        schema19["schemaVersion"] = 19;
+        useLegacyAppearanceLayers(schema19);
+        uint16_t schema19Version = 0;
+        fixture.restoredJson.clear();
+        check(statistics, serializeJson(schema19, fixture.restoredJson) != 0 &&
+              ConfigurationSerializer::deserialize(
+                  reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
+                  fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema19Version) &&
+              migrated && schema19Version == 19 && fixture.restored.schemaVersion == 20 &&
+              appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
+              appearance.foregroundBrightness == 130 && appearance.backgroundColor == MatrixColors::Red &&
+              appearance.backgroundBrightness == 60 &&
+              !appearance.globalForeground && !appearance.globalBackground &&
+              !fixture.restored.display.appearance.foregroundEnabled &&
+              !fixture.restored.display.appearance.backgroundEnabled,
+              "Schema 19 preserves local colors and brightness without enabling overrides");
+
         JsonDocument schema18 = legacy;
         schema18["schemaVersion"] = 18;
         auto text = schema18["display"]["views"]["text"];
@@ -1155,7 +1173,7 @@ namespace
               ConfigurationSerializer::deserialize(
                   reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
                   fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema18Version) &&
-              migrated && schema18Version == 18 && fixture.restored.schemaVersion == 19 &&
+              migrated && schema18Version == 18 && fixture.restored.schemaVersion == 20 &&
               std::strcmp(fixture.restored.display.views.text.text, "CUSTOM TEST TEXT") == 0 &&
               fixture.restored.display.views.text.mode == ViewMode::Off &&
               fixture.restored.display.views.text.appearance.presentation.scrollMode == ScrollMode::Once &&
@@ -1486,14 +1504,14 @@ namespace
 
         testModifiedJson(
             fixture, statistics, "Foreground brightness overflow",
-            [](JsonDocument& doc) { doc["display"]["views"]["time"]["appearance"]["foregroundBrightness"] = 256; },
-            Code::ValueOutOfRange, "display.views.time.appearance.foregroundBrightness"
+            [](JsonDocument& doc) { doc["display"]["views"]["time"]["appearance"]["foreground"]["brightness"] = 256; },
+            Code::ValueOutOfRange, "display.views.time.appearance.foreground.brightness"
         );
 
         testModifiedJson(
             fixture, statistics, "Negative background brightness",
-            [](JsonDocument& doc) { doc["display"]["views"]["date"]["appearance"]["backgroundBrightness"] = -1; },
-            Code::ValueOutOfRange, "display.views.date.appearance.backgroundBrightness"
+            [](JsonDocument& doc) { doc["display"]["views"]["date"]["appearance"]["background"]["solid"]["brightness"] = -1; },
+            Code::ValueOutOfRange, "display.views.date.appearance.background.solid.brightness"
         );
 
         testModifiedJson(
@@ -1961,11 +1979,11 @@ namespace
             "RGB instead of RGBW color",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
+                doc["display"]["views"]["time"]["appearance"]["foreground"]["color"] =
                     "#FFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.appearance.foregroundColor"
+            "display.views.time.appearance.foreground.color"
         );
 
         testModifiedJson(
@@ -1974,11 +1992,11 @@ namespace
             "Missing color prefix",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
+                doc["display"]["views"]["time"]["appearance"]["foreground"]["color"] =
                     "FFFFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.appearance.foregroundColor"
+            "display.views.time.appearance.foreground.color"
         );
 
         testModifiedJson(
@@ -1987,11 +2005,11 @@ namespace
             "Invalid hexadecimal color",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
+                doc["display"]["views"]["time"]["appearance"]["foreground"]["color"] =
                     "#GGFFFFFF";
             },
             Code::InvalidValue,
-            "display.views.time.appearance.foregroundColor"
+            "display.views.time.appearance.foreground.color"
         );
     }
 
@@ -2738,9 +2756,9 @@ namespace
         testModifiedJson(fixture, statistics, "Unknown color name",
             [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] = "ultrared";
+                doc["display"]["views"]["time"]["appearance"]["foreground"]["color"] = "ultrared";
             },
-            ValidationErrorCode::InvalidValue, "display.views.time.appearance.foregroundColor");
+            ValidationErrorCode::InvalidValue, "display.views.time.appearance.foreground.color");
 
         for (auto profile : {ConfigurationProfile::Production, ConfigurationProfile::Wokwi})
         {
@@ -2762,8 +2780,8 @@ namespace
 
         if (!prepareModifiedJson(fixture, [](JsonDocument& doc)
             {
-                doc["display"]["views"]["time"]["appearance"]["foregroundColor"] = "RGBWhite";
-                doc["display"]["views"]["date"]["appearance"]["backgroundColor"] = "#ABCDEF12";
+                doc["display"]["views"]["time"]["appearance"]["foreground"]["color"] = "RGBWhite";
+                doc["display"]["views"]["date"]["appearance"]["background"]["solid"]["color"] = "#ABCDEF12";
                 doc["display"]["overlays"]["settings"]["appearance"]["backgroundColor"] = "AqUa";
                 doc["display"]["overlays"]["settings"]["editingForegroundColor"] = "FuChSiA";
                 doc["display"]["overlays"]["brightness"]["appearance"]["foregroundColor"] = "WhItE";
@@ -2790,7 +2808,7 @@ namespace
               !deserializeJson(canonical, fixture.originalJson.content()) &&
               canonical["display"]["overlays"]["settings"]["appearance"]["backgroundColor"] == "cyan" &&
               canonical["display"]["overlays"]["settings"]["editingForegroundColor"] == "magenta" &&
-              canonical["display"]["views"]["date"]["appearance"]["backgroundColor"] == "#ABCDEF12",
+              canonical["display"]["views"]["date"]["appearance"]["background"]["solid"]["color"] == "#ABCDEF12",
               "JSON emits canonical names and uppercase unnamed colors");
     }
 
@@ -2809,10 +2827,10 @@ namespace
                 fixture,
                 [](JsonDocument& doc)
                 {
-                    doc["display"]["views"]["time"]["appearance"]["foregroundColor"] =
+                    doc["display"]["views"]["time"]["appearance"]["foreground"]["color"] =
                         "#abcdef12";
 
-                    doc["display"]["views"]["date"]["appearance"]["foregroundColor"] =
+                    doc["display"]["views"]["date"]["appearance"]["foreground"]["color"] =
                         "#AbCdEf12";
                 }
             );

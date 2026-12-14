@@ -14,7 +14,7 @@ enum class DateFormat : uint8_t
 
 struct DateViewConfig
 {
-    ViewAppearanceConfig appearance;
+    NormalViewAppearanceConfig appearance;
 
     ViewMode mode = ViewMode::Auto;
     ViewDurationConfig duration{};

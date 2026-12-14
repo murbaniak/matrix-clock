@@ -114,10 +114,10 @@ function decode(route, response) {
       const persistence = headers.get('X-Config-Persistence');
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
-      if (body.schemaVersion === 19 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
+      if (body.schemaVersion === 20 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
           Array.isArray(body.display.brightness?.curve) &&
-          Array.isArray(body.display.sequence) && body.display.views && body.display.overlays &&
+          Array.isArray(body.display.sequence) && body.display.views && body.display.overlays && body.display.appearance &&
           body.sensors && body.device?.location && Array.isArray(body.services.dateTime?.ntpServers) &&
           body.services.weather)
         return { body, tag: tag[0], boot: tag[1], unit, persistence, restart: restart === 'true' };
@@ -613,15 +613,94 @@ function fields(editor, parent, prefix, definitions) {
 
 function appearance(editor, parent, prefix) {
   const box = group(parent, 'Appearance and scrolling', true);
+  if (prefix.startsWith('display.views.')) {
+    individualAppearance(editor, box, prefix + '.appearance', 'foreground');
+    individualAppearance(editor, box, prefix + '.appearance', 'background');
+  } else {
+    fields(editor, box, prefix + '.appearance', [
+      ['foregroundColor', 'Foreground color', 'color'], ['backgroundColor', 'Background color', 'color'],
+      ['foregroundBrightness', 'Foreground brightness', range(0, 255)],
+      ['backgroundBrightness', 'Background brightness', range(0, 255)]
+    ]);
+  }
   fields(editor, box, prefix + '.appearance', [
-    ['foregroundColor', 'Foreground color', 'color'], ['backgroundColor', 'Background color', 'color'],
-    ['foregroundBrightness', 'Foreground brightness', range(0, 255)],
-    ['backgroundBrightness', 'Background brightness', range(0, 255)],
     ['alignment', 'Alignment', ['left', 'center', 'right']], ['overflow', 'Overflow', ['clip', 'scroll']],
     ['scrollMode', 'Scroll mode', ['once', 'loop', 'bounce']], ['scrollSpeed', 'Speed (px/s)', range(1, 65535)],
     ['scrollStartDelayMs', 'Start delay (s)', seconds()], ['scrollEndDelayMs', 'End delay (s)', seconds()],
     ['scrollGapPixels', 'Gap (px)', range(0, 65535)]
   ]);
+}
+
+function appearancePaintFields(editor, parent, prefix, layer) {
+  fields(editor, parent, layer === 'background' ? prefix + '.solid' : prefix, [
+    ['color', layer === 'background' ? 'Solid color' : 'Foreground color', 'color'],
+    ['brightness', layer === 'background' ? 'Solid brightness' : 'Foreground brightness', range(0, 255)]
+  ]);
+}
+
+function globalAppearanceFields(editor, parent) {
+  for (const layer of ['foreground', 'background']) {
+    const box = group(parent, 'Global ' + layer);
+    const prefix = 'display.appearance.' + layer;
+    fields(editor, box, prefix, [['enabled', 'Enabled', toggle]]);
+    if (layer === 'background')
+      fields(editor, box, prefix, [['type', 'Background type', ['solid']]]);
+    appearancePaintFields(editor, box, prefix, layer);
+  }
+}
+
+function appearanceSource(master, local) {
+  return { inherited: master || local, locked: master };
+}
+
+function individualAppearance(editor, parent, prefix, layer) {
+  const box = group(parent, label(layer));
+  const localPath = prefix + '.' + layer;
+  const globalPath = 'display.appearance.' + layer;
+  const inherit = fields(editor, box, localPath, [['global', 'Global', toggle]]).querySelector('input');
+  const local = element('fieldset');
+  const effective = element('div');
+  const status = element('p');
+  const metrics = element('dl', '', { class: 'metrics' });
+  const paint = globalPath + (layer === 'background' ? '.solid' : '');
+  const displayName = value => typeof value === 'string' && /^[a-z]+$/i.test(value)
+    ? label(value.toLowerCase()) : value;
+  const rows = [
+    ...(layer === 'background' ? [['Type', globalPath + '.type', displayName]] : []),
+    ['Colour', paint + '.color', displayName],
+    ['Brightness', paint + '.brightness']
+  ].map(([name, path, format = value => value]) => {
+    const row = element('div');
+    const output = element('dd');
+    row.append(element('dt', name), output);
+    metrics.append(row);
+    return { path, format, output };
+  });
+  effective.append(status, metrics);
+  const globalSettings = button('Global Appearance settings', () => {
+    editor.content.querySelector('.display-sections button[value="appearance"]').click();
+    editor.content.querySelector('[data-global-appearance]').querySelector('input').focus();
+  });
+  box.append(local, effective, globalSettings);
+  if (layer === 'background')
+    fields(editor, local, localPath, [['type', 'Background type', ['solid']]]);
+  appearancePaintFields(editor, local, localPath, layer);
+  editor.appearanceUpdates.push(() => {
+    const read = path => editor.readers.get(path)();
+    const { inherited, locked } = appearanceSource(read(globalPath + '.enabled'), inherit.checked);
+    inherit.disabled = locked;
+    local.disabled = local.hidden = inherited;
+    effective.hidden = globalSettings.hidden = !inherited;
+    if (inherited) {
+      const next = locked ? 'Global override active' : 'Using global settings';
+      if (status.textContent !== next) status.textContent = next;
+      for (const { path, format, output } of rows) {
+        const value = format(read(path));
+        const text = value === '' || Number.isNaN(value) ? '\u2014' : String(value);
+        if (output.textContent !== text) output.textContent = text;
+      }
+    }
+  });
 }
 
 function validCurve(rows) {
@@ -781,9 +860,13 @@ function sections(parent, title, choices, selected, onSelect, navigation = false
 }
 
 function displayFields(editor, parent) {
-  const tabs = ['general', 'brightness', 'sequence', 'views', 'overlays'];
+  const tabs = ['general', 'brightness', 'appearance', 'sequence', 'views', 'overlays'];
+  editor.appearanceUpdates = [];
   const panels = sections(parent, 'Display section', tabs.map(id => [id, label(id)]),
     editor.tab, id => { editor.tab = id; }, true);
+  const appearancePanel = panels.get('appearance');
+  appearancePanel.dataset.globalAppearance = '';
+  globalAppearanceFields(editor, appearancePanel);
   const general = panels.get('general');
   const regional = group(general, 'Regional preferences');
   fields(editor, regional, 'display', [
@@ -1076,6 +1159,7 @@ function configurationDrafts(reveal = false) {
 }
 
 function renderEditors(config) {
+  editors.display.appearanceUpdates?.forEach(update => update());
   const display = editors.display.effective;
   if (display) {
     const output = snapshots.display?.data.outputBrightness;

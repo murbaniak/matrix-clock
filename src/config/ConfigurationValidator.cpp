@@ -614,6 +614,17 @@ void ConfigurationValidator::validateViews(
     ValidationResult& result
 )
 {
+    const auto appearances = config.appearances();
+    for (size_t i = 0; i < appearances.size(); ++i)
+    {
+        if (appearances[i]->backgroundType != BackgroundType::Solid ||
+            appearances[i]->animation.effect != BackgroundEffect::Checkerboard)
+        {
+            char path[ConfigurationLimits::MaxValidationPathLength + 1]{};
+            std::snprintf(path, sizeof(path), "display.views.%s.appearance.background", NormalViewIds[i]);
+            result.addError(ValidationErrorCode::InvalidEnumValue, path, "Unsupported background option");
+        }
+    }
     bool available = false;
     for (const auto mode : config.modes())
     {
@@ -826,6 +837,10 @@ void ConfigurationValidator::validateDisplay(
     );
 
     validateViews(config.views, result);
+    if (config.appearance.backgroundType != BackgroundType::Solid ||
+        config.appearance.animation.effect != BackgroundEffect::Checkerboard)
+        result.addError(ValidationErrorCode::InvalidEnumValue, "display.appearance.background",
+                        "Unsupported background option");
 
     const auto modes = config.views.modes();
     for (size_t i = 0; i < NormalViewCount; ++i)

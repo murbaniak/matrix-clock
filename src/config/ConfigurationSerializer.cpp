@@ -286,13 +286,8 @@ namespace
         return index < N ? names[index] : "";
     }
 
-    void serializeAppearance(JsonObject object, const ViewAppearanceConfig& config)
+    void serializePresentation(JsonObject object, const ContentPresentationConfig& presentation)
     {
-        serializeColor(object, "foregroundColor", config.foregroundColor);
-        object["foregroundBrightness"] = config.foregroundBrightness;
-        serializeColor(object, "backgroundColor", config.backgroundColor);
-        object["backgroundBrightness"] = config.backgroundBrightness;
-        const auto& presentation = config.presentation;
         object["alignment"] = presentationName(presentation.alignment, AlignmentNames);
         object["overflow"] = presentationName(presentation.overflow, OverflowNames);
         object["scrollMode"] = presentationName(presentation.scrollMode, ScrollModeNames);
@@ -300,6 +295,48 @@ namespace
         object["scrollStartDelayMs"] = presentation.scrollStartDelayMs;
         object["scrollEndDelayMs"] = presentation.scrollEndDelayMs;
         object["scrollGapPixels"] = presentation.scrollGapPixels;
+    }
+
+    void serializeAppearance(JsonObject object, const ViewAppearanceConfig& config)
+    {
+        serializeColor(object, "foregroundColor", config.foregroundColor);
+        object["foregroundBrightness"] = config.foregroundBrightness;
+        serializeColor(object, "backgroundColor", config.backgroundColor);
+        object["backgroundBrightness"] = config.backgroundBrightness;
+        serializePresentation(object, config.presentation);
+    }
+
+    constexpr const char* BackgroundTypes[] = {"solid"};
+    constexpr const char* BackgroundEffects[] = {"checkerboard"};
+
+    void serializePaint(JsonObject object, const AppearancePaint& paint)
+    {
+        serializeColor(object, "color", paint.color);
+        object["brightness"] = paint.brightness;
+    }
+
+    void serializeBackground(JsonObject object, BackgroundType type, const AppearancePaint& solid,
+                             const BackgroundAnimationConfig& config)
+    {
+        object["type"] = presentationName(type, BackgroundTypes);
+        serializePaint(object["solid"].to<JsonObject>(), solid);
+        auto animation = object["animation"].to<JsonObject>();
+        animation["effect"] = presentationName(config.effect, BackgroundEffects);
+        serializeColor(animation, "primaryColor", config.primaryColor);
+        serializeColor(animation, "secondaryColor", config.secondaryColor);
+        animation["brightness"] = config.brightness;
+        animation["speed"] = config.speed;
+    }
+
+    void serializeAppearance(JsonObject object, const NormalViewAppearanceConfig& config)
+    {
+        auto foreground = object["foreground"].to<JsonObject>();
+        foreground["global"] = config.globalForeground;
+        serializePaint(foreground, config.foregroundPaint());
+        auto background = object["background"].to<JsonObject>();
+        background["global"] = config.globalBackground;
+        serializeBackground(background, config.backgroundType, config.backgroundPaint(), config.animation);
+        serializePresentation(object, config.presentation);
     }
 
     constexpr const char* ViewModeNames[] = {"auto", "manual", "off"};
@@ -412,6 +449,15 @@ namespace
             object["brightness"].to<JsonObject>(),
             config.brightness
         );
+
+        auto appearance = object["appearance"].to<JsonObject>();
+        auto foreground = appearance["foreground"].to<JsonObject>();
+        foreground["enabled"] = config.appearance.foregroundEnabled;
+        serializePaint(foreground, config.appearance.foreground);
+        auto background = appearance["background"].to<JsonObject>();
+        background["enabled"] = config.appearance.backgroundEnabled;
+        serializeBackground(background, config.appearance.backgroundType, config.appearance.solid,
+                            config.appearance.animation);
 
         auto overlays = object["overlays"].to<JsonObject>();
         auto overlay = overlays["brightness"].to<JsonObject>();
@@ -1966,8 +2012,102 @@ namespace
                deserializeAppearance<5>(fields, path, config, result);
     }
 
-    template<uint8_t Version, typename... Properties>
-    bool deserializeComponentAppearance(JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
+    bool readPaint(JsonObjectConst object, const char* path, AppearancePaint& paint,
+                   ValidationResult& result)
+    {
+        bool valid = readProperty(object, path, "color", paint.color, result, readColor);
+        valid &= readProperty(object, path, "brightness", paint.brightness, result, readUnsigned<uint8_t>);
+        return valid;
+    }
+
+    bool readSolid(JsonVariantConst value, const char* path, AppearancePaint& paint, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"color", "brightness"};
+        return readObject(value, path, object, result) && validateProperties(object, path, fields, result) &&
+               readPaint(object, path, paint, result);
+    }
+
+    bool readAnimation(JsonVariantConst value, const char* path,
+                       BackgroundAnimationConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"effect", "primaryColor", "secondaryColor", "brightness", "speed"};
+        if (!readObject(value, path, object, result) || !validateProperties(object, path, fields, result))
+            return false;
+        bool valid = readProperty(object, path, "effect", config.effect, result,
+            [](auto v, auto p, auto& output, auto& errors)
+            { return readPresentationEnum(v, p, output, errors, BackgroundEffects); });
+        valid &= readProperty(object, path, "primaryColor", config.primaryColor, result, readColor);
+        valid &= readProperty(object, path, "secondaryColor", config.secondaryColor, result, readColor);
+        valid &= readProperty(object, path, "brightness", config.brightness, result, readUnsigned<uint8_t>);
+        valid &= readProperty(object, path, "speed", config.speed, result, readUnsigned<uint16_t>);
+        return valid;
+    }
+
+    bool readAppearanceLayers(JsonObjectConst object, const char* path, const char* flag,
+                              bool& foregroundFlag, bool& backgroundFlag, AppearancePaint& foreground,
+                              AppearancePaint& solid, BackgroundType& type,
+                              BackgroundAnimationConfig& animation, ValidationResult& result)
+    {
+        bool valid = readProperty(object, path, "foreground", foreground, result,
+            [&](JsonVariantConst value, const char* field, AppearancePaint& paint, ValidationResult& errors)
+            {
+                JsonObjectConst layer;
+                const char* fields[] = {flag, "color", "brightness"};
+                if (!readObject(value, field, layer, errors) || !validateProperties(layer, field, fields, errors))
+                    return false;
+                const bool flagValid = readProperty(layer, field, flag, foregroundFlag, errors, readBoolean);
+                return readPaint(layer, field, paint, errors) && flagValid;
+            });
+        valid &= readProperty(object, path, "background", solid, result,
+            [&](JsonVariantConst value, const char* field, AppearancePaint& paint, ValidationResult& errors)
+            {
+                JsonObjectConst layer;
+                const char* fields[] = {flag, "type", "solid", "animation"};
+                if (!readObject(value, field, layer, errors) || !validateProperties(layer, field, fields, errors))
+                    return false;
+                bool validLayer = readProperty(layer, field, flag, backgroundFlag, errors, readBoolean);
+                validLayer &= readProperty(layer, field, "type", type, errors,
+                    [](auto v, auto p, auto& output, auto& validation)
+                    { return readPresentationEnum(v, p, output, validation, BackgroundTypes); });
+                validLayer &= readProperty(layer, field, "solid", paint, errors, readSolid);
+                validLayer &= readProperty(layer, field, "animation", animation, errors, readAnimation);
+                return validLayer;
+            });
+        return valid;
+    }
+
+    bool readGlobalAppearance(JsonVariantConst value, const char* path,
+                              GlobalAppearanceConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"foreground", "background"};
+        return readObject(value, path, object, result) && validateProperties(object, path, fields, result) &&
+            readAppearanceLayers(object, path, "enabled", config.foregroundEnabled, config.backgroundEnabled,
+                config.foreground, config.solid, config.backgroundType, config.animation, result);
+    }
+
+    bool readNormalAppearance(JsonVariantConst value, const char* path,
+                              NormalViewAppearanceConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* fields[] = {"foreground", "background", "alignment", "overflow",
+            "scrollMode", "scrollSpeed", "scrollStartDelayMs", "scrollEndDelayMs", "scrollGapPixels"};
+        if (!readObject(value, path, object, result) || !validateProperties(object, path, fields, result))
+            return false;
+        AppearancePaint foreground, solid;
+        const bool layers = readAppearanceLayers(object, path, "global", config.globalForeground,
+            config.globalBackground, foreground, solid, config.backgroundType, config.animation, result);
+        config.foregroundColor = foreground.color;
+        config.foregroundBrightness = foreground.brightness;
+        config.backgroundColor = solid.color;
+        config.backgroundBrightness = solid.brightness;
+        return deserializePresentation(object, path, config.presentation, result) && layers;
+    }
+
+    template<uint8_t Version, typename Appearance, typename... Properties>
+    bool deserializeComponentAppearance(JsonObjectConst object, const char* path, Appearance& config,
                                          ValidationResult& result, Properties... properties)
     {
         if constexpr (Version < 14)
@@ -1975,13 +2115,18 @@ namespace
         else
         {
             const char* fields[] = {"appearance", properties...};
-            return validateProperties(object, path, fields, result) &&
-                   readProperty(object, path, "appearance", config, result, readAppearance);
+            if (!validateProperties(object, path, fields, result))
+                return false;
+            if constexpr (Version >= 20)
+                return readProperty(object, path, "appearance", config, result, readNormalAppearance);
+            else
+                return readProperty(object, path, "appearance", static_cast<ViewAppearanceConfig&>(config),
+                                    result, readAppearance);
         }
     }
 
     template<uint8_t Version, typename... Properties>
-    bool deserializeViewAppearance(JsonObjectConst object, const char* path, ViewAppearanceConfig& config,
+    bool deserializeViewAppearance(JsonObjectConst object, const char* path, NormalViewAppearanceConfig& config,
                                    ViewMode& mode, ViewDurationConfig& duration, ValidationResult& result,
                                    Properties... properties)
     {
@@ -2339,6 +2484,10 @@ namespace
             "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays", "temperatureUnit",
             "use24HourFormat", "dateFormat"
         };
+        constexpr const char* appearanceProperties[] = {
+            "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays", "temperatureUnit",
+            "use24HourFormat", "dateFormat", "appearance"
+        };
         const bool legacyTimeout = schemaVersion < 3;
         const bool legacyMenu = schemaVersion < 7;
         const bool legacyBrightness = schemaVersion < 6;
@@ -2349,7 +2498,8 @@ namespace
               : schemaVersion < 14 ? validateProperties(object, path, sensorProperties, result)
               : schemaVersion < 16 ? validateProperties(object, path, consolidatedProperties, result)
               : schemaVersion < 17 ? validateProperties(object, path, globalUnitProperties, result)
-              : validateProperties(object, path, regionalProperties, result)))
+              : schemaVersion < 20 ? validateProperties(object, path, regionalProperties, result)
+              : validateProperties(object, path, appearanceProperties, result)))
         {
             return false;
         }
@@ -2370,6 +2520,9 @@ namespace
             legacyBrightness ? deserializeBrightness<0> :
             schemaVersion < 12 ? deserializeBrightness<1> : deserializeBrightness<2>
         );
+
+        if (schemaVersion >= 20)
+            valid &= readProperty(object, path, "appearance", config.appearance, result, readGlobalAppearance);
 
         if (schemaVersion >= 14)
             valid &= readProperty(object, path, "overlays", config.overlays, result, deserializeOverlays);
@@ -2406,7 +2559,8 @@ namespace
             schemaVersion < 14 ? deserializeViews<10> :
             schemaVersion < 16 ? deserializeViews<14> :
             schemaVersion < 17 ? deserializeViews<16> :
-            schemaVersion < 19 ? deserializeViews<17> : deserializeViews<19>
+            schemaVersion < 19 ? deserializeViews<17> :
+            schemaVersion < 20 ? deserializeViews<19> : deserializeViews<20>
         );
 
         if (schemaVersion >= 17)

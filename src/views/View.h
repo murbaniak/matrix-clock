@@ -20,9 +20,18 @@ public:
 
     MatrixColor backgroundColor() const
     {
+        if (_globalAppearance && (_globalAppearance->backgroundEnabled || _inheritBackground))
+            return _globalAppearance->solid.effectiveColor();
         const auto* config = appearance();
         return config ? config->effectiveBackground()
                       : MatrixColors::Black;
+    }
+
+    void useGlobalAppearance(const GlobalAppearanceConfig& global, const NormalViewAppearanceConfig& local)
+    {
+        _globalAppearance = &global;
+        _inheritForeground = local.globalForeground;
+        _inheritBackground = local.globalBackground;
     }
 
     virtual void onEnter(uint64_t nowMs)
@@ -57,6 +66,9 @@ public:
 
 private:
     ViewMode _mode = ViewMode::Auto;
+    const GlobalAppearanceConfig* _globalAppearance = nullptr;
+    bool _inheritForeground = false;
+    bool _inheritBackground = false;
 
 protected:
     HorizontalScroller _scroller;
@@ -79,6 +91,8 @@ protected:
 
     MatrixColor foregroundColor() const
     {
+        if (_globalAppearance && (_globalAppearance->foregroundEnabled || _inheritForeground))
+            return _globalAppearance->foreground.effectiveColor();
         const auto* config = appearance();
         return config ? config->effectiveForeground()
                       : MatrixColors::White;

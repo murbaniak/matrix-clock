@@ -13,7 +13,7 @@ struct TextViewConfig
         ConfigurationLimits::MaxTextLength + 1
     ] = "MATRIX CLOCK";
 
-    ViewAppearanceConfig appearance{MatrixColors::Green};
+    NormalViewAppearanceConfig appearance{MatrixColors::Green};
     ViewMode mode = ViewMode::Auto;
     ViewDurationConfig duration{ViewDurationPolicy::Extended};
 };

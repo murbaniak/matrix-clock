@@ -39,6 +39,17 @@ struct ViewsConfig
     };
 
     TextViewConfig text;
+    auto appearances()
+    {
+        return std::array{&time.appearance, &date.appearance, &indoor.appearance,
+                          &outdoor.appearance, &text.appearance};
+    }
+    auto appearances() const
+    {
+        return std::array{&time.appearance, &date.appearance, &indoor.appearance,
+                          &outdoor.appearance, &text.appearance};
+    }
+
     ViewModes modes() const
     {
         return {time.mode, date.mode, indoor.mode, outdoor.mode, text.mode};

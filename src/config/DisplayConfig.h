@@ -23,6 +23,7 @@ struct DisplayConfig
     DateFormat dateFormat = DateFormat::DayMonth;
 
     BrightnessConfig brightness;
+    GlobalAppearanceConfig appearance;
 
     DisplayOverlaysConfig overlays;
 

@@ -7,7 +7,7 @@
 
 struct TimeViewConfig
 {
-    ViewAppearanceConfig appearance;
+    NormalViewAppearanceConfig appearance;
 
 
     bool blinkColon = true;

@@ -160,7 +160,7 @@ intended for potential mobile and home automation clients.
 Views draw through [Graphics](../src/graphics/Graphics.cpp) into a [FrameBuffer](../src/graphics/FrameBuffer.cpp) using the 5 × 7 font. The display controller coordinates brightness and output. The brightness controller interpolates changes, and the power limiter estimates current before [LedMatrixDriver](../src/display/LedMatrixDriver.cpp) sends pixels through NeoPixelBus. POST uses the graphics path before handing ownership to the display task. The display task continues to report frame rate, stack headroom, brightness and power limiting from its own state. The Basic startup report reads system, storage and service status without reading driver state.
 
 The display task resolves the active view after dispatch and sequence updates, then clears the
-entire framebuffer to that view's effective background. Configurable views compose shared
+entire framebuffer through [BackgroundRenderer](../src/display/BackgroundRenderer.h) using that view's effective solid background. Configurable views compose shared
 appearance settings. Local brightness scales the foreground and background independently,
 and drawing replaces foreground pixels directly. A hidden clock colon uses the background
 color. Settings has its own configurable appearance. The driver combines global

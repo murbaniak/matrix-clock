@@ -495,6 +495,8 @@ ConfigurationManager::replaceConfiguration(
     const bool pending = _settingsSave.pending();
     const bool deferViews = pending && sameViewPresentation(display.views, activeDisplay.views) &&
                             !sameViewPresentation(display.views, _savedDisplay.views);
+    const bool deferAppearance = pending && display.appearance == activeDisplay.appearance &&
+                                 !(display.appearance == _savedDisplay.appearance);
     const bool deferOverlays = pending && sameOverlays(display.overlays, activeDisplay.overlays) &&
                                !sameOverlays(display.overlays, _savedDisplay.overlays);
     const bool deferSequence = pending && _sequenceReplacementPending &&
@@ -505,7 +507,7 @@ ConfigurationManager::replaceConfiguration(
                                !sameLocation(candidate.device.location, _savedLocation);
     const bool deferManual = pending && display.brightness.manualPercent == activeDisplay.brightness.manualPercent &&
                              _savedDisplay.brightness.manualPercent != display.brightness.manualPercent;
-    const bool deferExtended = deferViews || deferOverlays || deferSequence || deferCurve || deferLocation;
+    const bool deferExtended = deferViews || deferAppearance || deferOverlays || deferSequence || deferCurve || deferLocation;
     if (_settingsSave.pending())
     {
         const auto active = editableSettings();
@@ -571,6 +573,8 @@ ConfigurationManager::replaceConfiguration(
                 saveCandidate->services = _savedServices;
             if (deferViews)
                 restoreStartupViews(saveCandidate->display.views, _savedDisplay.views);
+            if (deferAppearance)
+                saveCandidate->display.appearance = _savedDisplay.appearance;
             if (deferOverlays)
                 saveCandidate->display.overlays = _savedDisplay.overlays;
             if (deferCurve)
@@ -621,8 +625,8 @@ ConfigurationManager::replaceConfiguration(
         ++_locationGeneration;
     _locationTimeoutMs = candidate.services.weather.requestTimeoutMs;
     _config = candidate;
-    _savedSettings = persisted;
     const auto& saved = saveCandidate ? *saveCandidate : candidate;
+    _savedSettings = EditableSettings::from(saved);
     _savedServices = saved.services;
     _savedDisplay = saved.display;
     _savedLocation = saved.device.location;
@@ -741,19 +745,27 @@ namespace
 {
     // Authorization of writable paths only. Shape and values come from the
     // canonical serializer and the existing configuration decoder.
+#define PRESENTATION_PATHS(root) \
+    root ".alignment", root ".overflow", root ".scrollMode", root ".scrollSpeed", \
+    root ".scrollStartDelayMs", root ".scrollEndDelayMs", root ".scrollGapPixels"
 #define APPEARANCE_PATHS(root) \
     root ".appearance.foregroundColor", root ".appearance.backgroundColor", \
     root ".appearance.foregroundBrightness", root ".appearance.backgroundBrightness", \
-    root ".appearance.alignment", root ".appearance.overflow", root ".appearance.scrollMode", \
-    root ".appearance.scrollSpeed", root ".appearance.scrollStartDelayMs", \
-    root ".appearance.scrollEndDelayMs", root ".appearance.scrollGapPixels"
+    PRESENTATION_PATHS(root ".appearance")
+#define LAYER_PATHS(root, flag) \
+    root ".foreground." flag, root ".foreground.color", root ".foreground.brightness", \
+    root ".background." flag, root ".background.type", root ".background.solid.color", \
+    root ".background.solid.brightness", root ".background.animation.effect", \
+    root ".background.animation.primaryColor", root ".background.animation.secondaryColor", \
+    root ".background.animation.brightness", root ".background.animation.speed"
 #define VIEW_PATHS(root) \
-    APPEARANCE_PATHS(root), root ".mode", root ".durationPolicy", \
-    root ".minimumDurationMs", root ".maximumDurationMs"
+    root ".mode", root ".durationPolicy", root ".minimumDurationMs", root ".maximumDurationMs", \
+    PRESENTATION_PATHS(root ".appearance"), LAYER_PATHS(root ".appearance", "global")
 
     constexpr const char* WritablePaths[] = {
         "display.brightness.mode", "display.brightness.manualPercent", "display.brightness.curve",
         "display.manualViewTimeoutMs", "display.temperatureUnit", "display.sequence",
+        LAYER_PATHS("display.appearance", "enabled"),
         VIEW_PATHS("display.views.time"), "display.use24HourFormat", "display.views.time.blinkColon",
         VIEW_PATHS("display.views.date"), "display.dateFormat",
         VIEW_PATHS("display.views.indoor"), "display.views.indoor.showIcon",
@@ -772,6 +784,8 @@ namespace
     };
 #undef VIEW_PATHS
 #undef APPEARANCE_PATHS
+#undef LAYER_PATHS
+#undef PRESENTATION_PATHS
 
     bool under(const char* path, const char* parent)
     {
@@ -966,7 +980,8 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     const bool sequenceChanged = !sameSequence(nextDisplay.sequence, currentDisplay.sequence);
     const bool locationChanged = patch && !sameLocationInputs(patchCandidate->device.location, _config.device.location);
     const bool displayChanged = sequenceChanged || !sameViewPresentation(nextDisplay.views, currentDisplay.views) ||
-                                !sameOverlays(nextDisplay.overlays, currentDisplay.overlays);
+                                !sameOverlays(nextDisplay.overlays, currentDisplay.overlays) ||
+                                !(nextDisplay.appearance == currentDisplay.appearance);
     if (!liveChanged && !curveChanged && !displayChanged && !locationChanged && sameServices(services, _config.services))
         return ConfigurationUpdateResult::Success;
 
@@ -1028,6 +1043,7 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     if (_hasPersistedConfig && !_pendingSequenceAppends && values == _savedSettings &&
         sameServices(_config.services, _savedServices) && sameViewPresentation(_config.display.views, _savedDisplay.views) &&
         sameOverlays(_config.display.overlays, _savedDisplay.overlays) &&
+        _config.display.appearance == _savedDisplay.appearance &&
         sameSequence(_config.display.sequence, _savedDisplay.sequence) &&
         sameLocation(_config.device.location, _savedLocation) &&
         _config.display.brightness.sameAutomaticPolicy(_savedDisplay.brightness) &&

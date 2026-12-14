@@ -457,3 +457,19 @@ configuration input. Production Basic serves web administration and
 station configuration on the trusted network, and enters SoftAP
 provisioning with empty Wi-Fi NVS. Only Wokwi supplies a synthetic
 guest candidate. Regression-only startup remains unchanged.
+
+## Step 37.1 background and appearance design
+
+Design closed with Step 37.3 acceptance.
+
+The display task renders the active view's background directly into the
+existing framebuffer before drawing foreground content. Overlays keep
+their own appearance and output path. The final frame still goes through
+the existing display brightness and power limiting.
+
+Each normal view independently inherits the global foreground and
+background when its corresponding Global flag is set. The corresponding
+global Enabled flag overrides all local choices without changing their
+stored settings. Empty TextView provides background-only display. Step
+37.3 renders solid backgrounds and reserves animation configuration.
+Step 37.4 owns animation algorithms, speed semantics and lifecycle.

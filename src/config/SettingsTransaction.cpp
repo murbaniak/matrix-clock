@@ -4,18 +4,62 @@ EditableSettings EditableSettings::from(const ApplicationConfig& config)
 {
     const auto& presence = config.sensors.presence;
     const auto& ambient = config.sensors.ambientLight;
-    return {config.display.brightness.mode, config.display.manualViewTimeoutMs,
+    EditableSettings result{config.display.brightness.mode, config.display.manualViewTimeoutMs,
             config.display.views.time.blinkColon, config.display.use24HourFormat, config.display.dateFormat,
             config.display.views.modes(), presence.enabled, presence.inactivityTimeoutMs,
             presence.inactiveMode, presence.dimBrightnessPercent, ambient.enabled, ambient.staleTimeoutMs,
             config.display.temperatureUnit, config.sensors.temperature.enabled,
             config.sensors.temperature.staleTimeoutMs};
+    result.foreground = config.display.appearance.foreground;
+    result.background = config.display.appearance.solid;
+    if (config.display.appearance.foregroundEnabled) result.foregroundFlags |= MasterAppearanceBit;
+    if (config.display.appearance.backgroundEnabled) result.backgroundFlags |= MasterAppearanceBit;
+    const auto views = config.display.views.appearances();
+    for (size_t i = 0; i < views.size(); ++i)
+    {
+        if (views[i]->globalForeground) result.foregroundFlags |= 1U << i;
+        if (views[i]->globalBackground) result.backgroundFlags |= 1U << i;
+    }
+    return result;
+}
+
+namespace
+{
+    ChoiceValue colorChoice(MatrixColor color)
+    {
+        for (uint8_t i = 0; i < CustomAppearanceColor; ++i)
+            if (MenuAppearanceColors[i] == color)
+                return {i};
+        return {CustomAppearanceColor};
+    }
+
+    void setAppearanceFlag(uint8_t& flags, uint8_t bit, bool enabled)
+    {
+        if (enabled) flags |= bit;
+        else flags &= ~bit;
+    }
+
+    size_t propertyIndex(SettingProperty property, SettingProperty first)
+    {
+        return static_cast<size_t>(property) - static_cast<size_t>(first);
+    }
 }
 
 SettingValue EditableSettings::get(SettingProperty property) const
 {
+    const auto fg = propertyIndex(property, SettingProperty::ClockForegroundGlobal);
+    const auto bg = propertyIndex(property, SettingProperty::ClockBackgroundGlobal);
+    if (fg < NormalViewCount) return bool(foregroundFlags & (1U << fg));
+    if (bg < NormalViewCount) return bool(backgroundFlags & (1U << bg));
     switch (property)
     {
+        case SettingProperty::GlobalForegroundEnabled: return foregroundOverride();
+        case SettingProperty::GlobalBackgroundEnabled: return backgroundOverride();
+        case SettingProperty::GlobalForegroundColor: return colorChoice(foreground.color);
+        case SettingProperty::GlobalBackgroundColor: return colorChoice(background.color);
+        case SettingProperty::GlobalForegroundBrightness: return uint32_t{foreground.brightness};
+        case SettingProperty::GlobalBackgroundBrightness: return uint32_t{background.brightness};
+        case SettingProperty::GlobalBackgroundType: return ChoiceValue{static_cast<uint8_t>(BackgroundType::Solid)};
         case SettingProperty::BrightnessMode: return ChoiceValue{static_cast<uint8_t>(brightnessMode)};
         case SettingProperty::ManualViewTimeout: return manualViewTimeoutMs;
         case SettingProperty::BlinkColon: return blinkColon;
@@ -39,8 +83,51 @@ SettingValue EditableSettings::get(SettingProperty property) const
 
 bool EditableSettings::set(SettingProperty property, const SettingValue& value)
 {
+    const auto fg = propertyIndex(property, SettingProperty::ClockForegroundGlobal);
+    const auto bg = propertyIndex(property, SettingProperty::ClockBackgroundGlobal);
+    if (fg < NormalViewCount || bg < NormalViewCount)
+    {
+        const bool foregroundLayer = fg < NormalViewCount;
+        const auto* enabled = std::get_if<bool>(&value);
+        if (!enabled || (foregroundLayer ? foregroundOverride() : backgroundOverride()))
+            return false;
+        setAppearanceFlag(foregroundLayer ? foregroundFlags : backgroundFlags, 1U << (foregroundLayer ? fg : bg), *enabled);
+        return true;
+    }
     switch (property)
     {
+        case SettingProperty::GlobalForegroundEnabled:
+        case SettingProperty::GlobalBackgroundEnabled:
+            if (const auto* enabled = std::get_if<bool>(&value))
+            {
+                setAppearanceFlag(property == SettingProperty::GlobalForegroundEnabled
+                    ? foregroundFlags : backgroundFlags, MasterAppearanceBit, *enabled);
+                return true;
+            }
+            break;
+        case SettingProperty::GlobalForegroundColor:
+        case SettingProperty::GlobalBackgroundColor:
+            if (const auto* choice = std::get_if<ChoiceValue>(&value); choice && choice->code <= CustomAppearanceColor)
+            {
+                if (choice->code < CustomAppearanceColor)
+                    (property == SettingProperty::GlobalForegroundColor ? foreground.color
+                        : background.color) = MenuAppearanceColors[choice->code];
+                return true;
+            }
+            break;
+        case SettingProperty::GlobalForegroundBrightness:
+        case SettingProperty::GlobalBackgroundBrightness:
+            if (const auto* level = std::get_if<uint32_t>(&value); level && *level <= UINT8_MAX)
+            {
+                (property == SettingProperty::GlobalForegroundBrightness ? foreground.brightness
+                    : background.brightness) = static_cast<uint8_t>(*level);
+                return true;
+            }
+            break;
+        case SettingProperty::GlobalBackgroundType:
+            if (const auto* choice = std::get_if<ChoiceValue>(&value); choice && choice->code == 0)
+                return true;
+            break;
         case SettingProperty::BrightnessMode:
             if (const auto* choice = std::get_if<ChoiceValue>(&value))
             {
@@ -139,6 +226,16 @@ void EditableSettings::apply(ApplicationConfig& config) const
     config.display.use24HourFormat = use24HourFormat;
     config.display.dateFormat = dateFormat;
     config.display.views.setModes(viewModes);
+    config.display.appearance.foreground = foreground;
+    config.display.appearance.solid = background;
+    config.display.appearance.foregroundEnabled = foregroundOverride();
+    config.display.appearance.backgroundEnabled = backgroundOverride();
+    const auto views = config.display.views.appearances();
+    for (size_t i = 0; i < views.size(); ++i)
+    {
+        views[i]->globalForeground = foregroundFlags & (1U << i);
+        views[i]->globalBackground = backgroundFlags & (1U << i);
+    }
     auto& presence = config.sensors.presence;
     presence.enabled = presenceEnabled;
     presence.inactivityTimeoutMs = presenceInactivityTimeoutMs;
@@ -157,5 +254,7 @@ bool EditableSettings::operator==(const EditableSettings& other) const
            presenceEnabled == other.presenceEnabled && presenceInactivityTimeoutMs == other.presenceInactivityTimeoutMs &&
            presenceInactiveMode == other.presenceInactiveMode && presenceDimBrightnessPercent == other.presenceDimBrightnessPercent &&
            ambientLightEnabled == other.ambientLightEnabled &&
-           temperatureUnit == other.temperatureUnit && temperatureEnabled == other.temperatureEnabled;
+           temperatureUnit == other.temperatureUnit && temperatureEnabled == other.temperatureEnabled &&
+           foreground == other.foreground && background == other.background &&
+           foregroundFlags == other.foregroundFlags && backgroundFlags == other.backgroundFlags;
 }

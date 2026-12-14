@@ -227,7 +227,7 @@ meter { width: 100%; margin-top: .65rem; }
 #wifi-dialog [type=submit] {
   background: var(--active); color: var(--accent);
 }
-.edit-content { padding: 0; border: 0; margin: 0; min-width: 0; }
+.edit-content, .config-editor fieldset:not(.rgbw) { padding: 0; border: 0; margin: 0; min-width: 0; }
 .edit-group { margin-block: .65rem; }
 .edit-group .edit-group { padding: .65rem; }
 .edit-group summary { font-weight: 650; }
@@ -265,7 +265,6 @@ meter { width: 100%; margin-top: .65rem; }
 .weather-grid > :first-child,
 .edit-grid:has(> .rgbw):not(.animation-fields > .edit-grid) > :last-child:nth-child(odd),
 .animation-fields > .edit-grid > :first-child { grid-column: 1 / -1; }
-.animation-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 @media (max-width: 36rem) {
   .split-grid, .weather-grid, .edit-grid:has(> .rgbw) { grid-template-columns: minmax(0, 1fr); }
 }

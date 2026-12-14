@@ -2026,6 +2026,35 @@ times, whereas the corresponding waveform anomalies start at VCD times
 48.918 s and 91.019 s. Use a shared timestamp reference before attributing
 an individual malformed frame to a particular flash operation.
 
+### Step 37.5 manual integration acceptance
+
+Use the normal Wokwi Basic project and its verified LittleFS image at
+`http://localhost:8180`. Use a disposable configuration. Set up Time,
+Date and Text in the automatic sequence, enable the global Waves background,
+and give two views distinct foreground colours. Reuse that session through
+INT-09 and INT-11, then do INT-10 and run INT-12 last.
+
+| ID | Setup and action | Expected result |
+| --- | --- | --- |
+| INT-01 | Set Time and Date to inherit the global background. Let the automatic sequence advance. | Foregrounds remain distinct and the shared wave stays in phase across transitions. |
+| INT-02 | Use the physical navigation buttons to change views, then wait for the manual timeout. | The selected view appears, then automatic navigation resumes with the same advancing global timeline. |
+| INT-03 | Set Text to a local animated effect with visibly different colours and turn off its Global background flag. Visit it twice, then turn inheritance back on. | The local effect starts on each activation. Inheriting again shows the current global phase. |
+| INT-04 | With a local background and foreground saved, toggle each global master independently. Turn both off again. | Each master affects only its own layer. The local values return unchanged. |
+| INT-05 | Set Text to empty, keep an animated background, and visit Text manually and in the sequence. | Animation remains visible, with no glyphs or stale scroll content. The view remains navigable. |
+| INT-06 | Enter long text and enable scrolling with nonzero start/end delays. Try Content with Loop and Extended with Bounce, allowing enough maximum duration to finish. | Loop includes the configured gap. Bounce returns and dwells at the start before sequence advance. Background movement does not determine the dwell. |
+| INT-07 | Open the brightness overlay, dismiss it, then open and exit physical Settings. | Both use their own appearance. Normal presentation resumes with the global animation phase advanced. |
+| INT-08 | Use the Wokwi presence switch with a short inactivity timeout. Exercise Dim, then Off, and restore presence. | Brightness dims or blanks as configured. Presentation recovers and the global animation resumes at its current phase. |
+| INT-09 | Apply a global appearance edit in the browser and a local animated setting in the physical menu. Also Apply an unrelated settings edit during animation. | Appearance edits reach the correct layers. The unrelated edit leaves the current animation and view dwell intact. |
+| INT-10 | Wait for Saved on device, record appearance values, restart once, and reload the web editor. | Schema 20 and saved values return. Animations start with a fresh timeline after boot. |
+| INT-11 | Draft a global change and a local change, visit another configuration page, then return. Apply once. Make a second draft and Discard it. | Effective summaries reflect pending values. Apply persists the intended changes on the current revision. Discard restores the applied values. |
+| INT-12 | Factory Reset last. Complete the normal Wokwi reconnect or provisioning flow if required, then check the display and configuration. | Schema 20 defaults return, with Solid backgrounds, default inheritance and disabled global masters. |
+
+After INT-10 and before reset, collect one authenticated
+`GET /api/v1/diagnostics` snapshot during normal operation. Include free
+heap, cumulative minimum heap, largest free block, LittleFS used and total,
+display/Weather/HTTP stack headroom and NTP status. Record what was running
+when sampled. Use the snapshot as an observation for comparison.
+
 ### Adding a background effect
 
 Add a source module under `src/display/effects/` implementing the registry's

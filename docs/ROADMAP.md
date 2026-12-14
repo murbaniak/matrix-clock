@@ -150,7 +150,26 @@ One Wokwi GPIO23 capture confirms overlength frames and nontrivial repeat
 patterns. Flash/RMT timing correlation and physical hardware verification
 remain open in [Step 32](HARDWARE.md#led-transmission-and-persistence).
 
-**Step 37.5** is the next implementation step.
+**Step 37.5 — Integration and final validation.** Complete. All 12
+[manual integration scenarios](DEVELOPMENT.md#step-375-manual-integration-acceptance)
+and the final structural fieldset visual check passed. Parent Step 37 is
+complete. The next planned activity is final system integration and UX polish.
+
+#### Wi-Fi notification lifecycle and readability
+
+Scheduled for final system integration and UX polish after Step 37. Startup
+`WI-FI CONNECTING` and `WI-FI CONNECTED` notifications sometimes appear
+briefly, and the connected text can disappear before it is fully shown. The
+current implementation and exact cause are still to be investigated.
+
+`WI-FI CONNECTING` reflects the current attempt and may be interrupted by a
+connection state change. `WI-FI CONNECTED` should complete one readable
+scrolling presentation before the normal view sequence resumes. Drive that
+transition from content completion, respecting scroll speed and start and end
+delays. Wi-Fi, NTP, Weather, REST and other services continue independently.
+Preserve notification priority, provisioning interactions and handling of
+obsolete states. Reuse the existing notification and scroller lifecycle
+without adding blocking delays, tasks, queues or configuration properties.
 
 ### Step 33 delivery order
 

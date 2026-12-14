@@ -115,7 +115,10 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
   hardware (RT-03). Wokwi showed recurring clock drift during Step 34.4.2.1.
 - Run long enough to assess heap stability and fragmentation. Record free
   internal byte-addressable heap, per-region low-water-mark sum, largest free
-  block and task stack headroom.
+  block and task stack headroom. For RES-01, compare display task stack
+  headroom during representative appearance and navigation activity with
+  the post-restart Wokwi observations of 1,152 B in Step 37.5 and 1,396 B in
+  Step 37.3.
 - Verify native LittleFS and NVS on disposable physical hardware, including
   backup and reset recovery, interrupted writes, and credential clearing.
 - Re-measure HTTP task stack and heap headroom once authentication and

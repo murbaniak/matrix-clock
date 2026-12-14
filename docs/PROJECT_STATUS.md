@@ -5026,3 +5026,77 @@ frontend host tests and mocked Chromium checks passed, including wide and
 narrow layouts, RGBW edits, inheritance, master overrides, Apply and Discard.
 Both LittleFS packages verified at 29,391 B of compressed web assets, leaving
 3,377 B of headroom. Manual visual acceptance passed.
+
+### Step 37.5 integration and final validation
+
+Reviewed on `main` at `198ad18c9db683b36c2a4d1e1baa9e2d7142803a`.
+The UI follow-up is committed separately. No new integration defect was
+identified in the focused source review. Schema 20 defaults, migration,
+validation and persistence share the existing configuration path. Physical
+and web editors target the same settings, and global overrides select
+effective values while preserving local values. The factory reset path
+restores compiled defaults.
+
+The display task draws the effective background into the existing framebuffer,
+then foreground content; overlays use their own composition when active.
+Presence controls output and visible presentation time, and the driver
+applies power limiting before transmission. Background phase uses monotonic
+time independently of foreground scrolling and sequence dwell. The effect
+registry supplies the physical menu and REST metadata used by the web editor.
+
+Reused the accepted Basic builds, focused rendering and configuration host
+checks, JavaScript syntax, 14 frontend tests, mocked Chromium checks and both
+verified LittleFS packages. Existing checks cover timeline and scrolling
+interactions, the appearance configuration paths and cross-page draft
+behavior. Remaining combined behavior is covered by manual INT-01 through
+INT-12. No additional automated test execution was warranted. The current
+package fingerprints and image hashes matched the saved verification receipts.
+
+| Metric | Production Basic | Wokwi Basic |
+| --- | ---: | ---: |
+| Static RAM | 77,108 B (+560 B) | 75,804 B (+560 B) |
+| Application flash | 1,399,302 B (+19,720 B) | 1,381,790 B (+19,660 B) |
+| Packaged configuration default | 10,008 B (+3,111 B) | 10,009 B (+3,111 B) |
+
+Deltas are against accepted Step 37.2. Build sizes were reused. Default
+sizes and package receipts were checked from the current files. The final shared
+compressed assets total 29,387 B (+1,580 B), leaving 3,381 B of the 32 KiB
+budget. The configuration limit remains 16 KiB per file and LittleFS
+capacity remains 128 KiB.
+
+[Manual integration acceptance](DEVELOPMENT.md#step-375-manual-integration-acceptance)
+passed all 12 scenarios (INT-01 through INT-12). The normal Wokwi REST snapshot
+after the persistence restart gave the following comparison with Step 37.3.
+
+| Metric | Step 37.3 | Step 37.5 | Change |
+| --- | ---: | ---: | ---: |
+| Free heap | 89,324 B | 89,804 B | +480 B |
+| Cumulative heap watermark | 5,268 B | 22,676 B | +17,408 B |
+| Largest free block | 77,812 B | 77,812 B | 0 B |
+| LittleFS used / total | 73,728 / 131,072 B | 73,728 / 131,072 B | 0 B |
+| Display stack headroom | 1,396 B | 1,152 B | −244 B |
+| Weather stack headroom | 3,224 B | 3,216 B | −8 B |
+| HTTP stack headroom | 2,436 B | 6,240 B | +3,804 B |
+
+NTP synchronized in both observations. Step 37.5 reported one successful
+sync at UTC epoch 1797263385, age 20,111 ms, with a 3,600,000 ms active
+interval. These are observations from separate sessions. The cumulative
+per-region heap watermark is distinct from simultaneous free heap. Step 32
+retains the lower display stack headroom observation for physical validation.
+
+The remaining visual correction resets structural configuration fieldsets.
+Mocked Chromium reproduced the browser's 2 px groove border on the local
+appearance group. The shared CSS reset preserves the fieldsets and leaves
+the styled RGBW cards intact. All 14 frontend host tests and the focused
+mocked browser regression passed. Production and Wokwi LittleFS packaging
+verified 29,387 B of compressed web assets with 3,381 B headroom.
+
+The final structural fieldset correction passed manual visual acceptance.
+Step 37.5 and parent Step 37 are complete, including Steps 37.1–37.4.1,
+the scrolling completion and final Bounce dwell corrections, UX35, and
+the responsive animation layout follow-up. Step 32 retains transmission corruption and
+the RMT cache-safety hazard, the separate pre-POST restart stall, uptime
+verification, native flash and power-loss recovery, RES-01 and physical RGBW
+appearance and animation quality. The OperationScheduler decision remains
+deferred. The next planned activity is final system integration and UX polish,
+including the [Wi-Fi notification backlog](ROADMAP.md#wi-fi-notification-lifecycle-and-readability).

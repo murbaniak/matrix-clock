@@ -468,8 +468,8 @@ the promoted configuration matches compiled defaults and NVS confirms the creden
 reset before using configuration or starting network services. A partial failure
 keeps the marker, blocks ordinary writes, and displays RESET INCOMPLETE when invoked
 from the menu. If boot cannot determine or recover reset state it halts application
-startup and logs the cause. Normal operation can continue offline after a successful
-reset. Production credential provisioning remains deferred.
+startup and logs the cause. After a successful reset, Production requests
+provisioning on startup when the Wi-Fi credential record is absent.
 
 ## Schema migration
 

@@ -57,6 +57,10 @@ async function check(browser) {
   });
   try {
     await page.goto('http://clock.test/#services');
+    const editorBorders = await page.locator('.config-editor > fieldset.edit-content').evaluateAll(groups =>
+      groups.map(group => getComputedStyle(group).borderTopWidth));
+    assert.ok(editorBorders.length > 1);
+    assert.ok(editorBorders.every(width => width === '0px'));
     const section = async name => {
       await page.getByRole('navigation', { name: 'Clock settings' }).getByRole('link', { name, exact: true }).click();
       await page.getByRole('heading', { name, level: 1, exact: true }).waitFor();
@@ -109,9 +113,25 @@ async function check(browser) {
     const background = layer('Background');
     const inherits = box => box.getByRole('checkbox', { name: 'Global', exact: true });
     const localBrightness = foreground.getByLabel('Foreground brightness', { exact: true });
+    const checkFieldsetBorders = async box => {
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        const borders = await box.locator('fieldset').filter({ visible: true }).evaluateAll(groups =>
+          groups.map(group => {
+            const style = getComputedStyle(group);
+            return [group.classList.contains('rgbw'), style.borderTopStyle, style.borderTopWidth];
+          }));
+        assert.ok(borders.some(([rgbw]) => rgbw));
+        for (const [rgbw, style, width] of borders)
+          assert.deepEqual([style, width], rgbw ? ['solid', '1px'] : ['none', '0px']);
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
+    };
+    await checkFieldsetBorders(foreground);
     await localBrightness.fill('73');
     await inherits(foreground).check();
     assert.equal(await localBrightness.isVisible(), false);
+    assert.equal(await localBrightness.isDisabled(), true);
     assert.equal(await foreground.getByText('Using global settings', { exact: true }).isVisible(), true);
     const metrics = box => box.locator('dl.metrics > div:not([hidden])').evaluateAll(rows => rows.map(row =>
       [row.querySelector('dt').textContent, row.querySelector('dd').textContent]));
@@ -147,7 +167,9 @@ async function check(browser) {
       await page.setViewportSize({ width: 1280, height: 800 });
     };
     const type = backdrop.getByLabel('Background type', { exact: true });
+    await checkFieldsetBorders(backdrop);
     await type.selectOption('animated');
+    await checkFieldsetBorders(backdrop);
     await checkAnimationLayout(backdrop);
     const effect = backdrop.getByLabel('Effect', { exact: true });
     await effect.selectOption({ label: 'Waves' });
@@ -166,7 +188,9 @@ async function check(browser) {
     await tab('Views');
     await inherits(background).uncheck();
     const localType = background.getByLabel('Background type', { exact: true });
+    await checkFieldsetBorders(background);
     await localType.selectOption('animated');
+    await checkFieldsetBorders(background);
     await checkAnimationLayout(background);
     const animationColour = name => background.getByRole('group', { name, exact: true })
       .getByLabel('Name or #RRGGBBWW', { exact: true });
@@ -179,6 +203,7 @@ async function check(browser) {
     await backgroundMaster.check();
     await tab('Views');
     assert.equal(await localType.isVisible(), false);
+    assert.equal(await localType.isDisabled(), true);
     assert.equal(await background.getByText('Global override active', { exact: true }).isVisible(), true);
     await tab('Appearance');
     await backgroundMaster.uncheck();

@@ -93,7 +93,7 @@ See the [Step 38 delivery order](#step-38-delivery-order) for the current plan.
 | 35 | Wi-Fi provisioning and recovery. Complete within the accepted implementation, host, build, packaging and Wokwi Basic scope. Physical acceptance remains in Step 32. |
 | 36 | TextView refactoring. Complete. |
 
-Future client work includes a mobile application and home automation integration.
+See the [Future BoW](#future-bow) for deferred client work.
 
 Step 35.2 integrates SoftAP and the captive portal. Step 35.3 connects
 the local controls and matrix feedback. Both increments use essential
@@ -165,9 +165,17 @@ work in Wokwi while Step 32 waits for the physical bench.
 | 38.1 | Roadmap and backlog reconciliation. Complete and accepted. |
 | 38.2 | Wi-Fi notification lifecycle and readability. Complete. WIFI-01 through WIFI-12 passed. |
 | 38.3 | Release input cleanup. Complete. Temporary AUX reboot removed and AUX-01 through AUX-10 passed. |
-| 38.4 | Next planned activity. Software release candidate preparation and documentation reconciliation. |
-| 32 | Physical hardware integration and validation. |
-| 39 | Hardware-driven corrections and final release (provisional). |
+| 38.4 | Complete. Software release candidate and documentation reconciliation accepted. Parent Step 38 is complete. |
+| 32 | Next execution milestone. Physical hardware integration and validation awaits assembly. |
+| 39 | Necessary hardware-driven corrections (provisional). |
+
+Step 38 establishes the software release candidate. Step 32 supplies physical
+validation evidence, and Step 39 covers necessary hardware-driven corrections.
+Finalize the Version 1.0 scope after physical validation. Provisional later
+activities are Step 40 (firmware maintenance and administration), Step 41
+(product documentation) and Step 42 (final product integration and Version
+1.0 release). Numbering, implementation scope and release gates for Steps
+40–42 require approval.
 
 Existing Step 32 findings and post-release items retain their scope.
 
@@ -249,7 +257,7 @@ Step 34 completed under the
 - UX-23, DIAG-01 and CFG-02: Closed after targeted manual acceptance.
 - UX-24: Closed. Dashboard refresh accepted, with the provider-dependent Berlin postcode check deferred under LOC-01.
 - RT-02: Resolved within the verified Wokwi Basic scope. Live DateTime, Weather and Sensor configuration accepted.
-- RES-02: Addressed for Step 34.4.3.2 by the combined 72 KiB asset guardrail. Group E observed 24,576 B of mounted LittleFS headroom. Continue asset and filesystem capacity monitoring.
+- RES-02: The historical Step 34.4.3.2 guardrail was 72 KiB, and Group E observed 24,576 B of mounted LittleFS headroom. See the current candidate limits below.
 - RT-03: Investigate recurring Wokwi clock drift and verify periodic synchronization
   and drift correction during physical hardware testing in Step 32.
 
@@ -262,7 +270,7 @@ Step 34 completed under the
 
 - UX-25, UX-26, UX-28, UX-29 and AUTH-01 are closed. See the [final acceptance record](PROJECT_STATUS.md#step-3453-final-acceptance).
 - UX-27 remains open for Step 32 physical verification. Wokwi checks C12 and D15 are deferred.
-- Step 34.5 closed with a temporary 80 KiB combined web asset cap pending the Step 34.6 storage evaluation.
+- Step 34.5 closed with a temporary 80 KiB combined web asset cap, since superseded by the 32 KiB compressed cap.
 
 **Step 34.6.2**
 
@@ -280,22 +288,29 @@ retains the RES-01 resource and interruption checks, including the
 historical 1,280 B heap low-water mark, along with RT-03, sensor, cold-start
 and software restart verification.
 
-Keep endpoints within controlled development testing until HTTP Basic
-authentication is operational on every route. Initial deployment is limited
-to trusted intranets. Step 34 owns the administrator password change interface. Step 35 remains focused on Wi-Fi provisioning.
+Production Basic includes authenticated REST and web administration on the
+station network. Deployment is limited to trusted intranets. Step 34 delivered
+administrator password changes, and Step 35 delivered Wi-Fi provisioning and
+reconfiguration within the accepted software scope.
 
-The physical menu and REST API will share application services and configuration
+The physical menu and REST API share application services and configuration
 transactions. Factory reset remains a confirmed operation. See the
 [reset safeguards](CONFIGURATION.md#factory-reset-and-restart).
 
-Other backlog work includes an OpenWeather adapter, runtime location and provider
-selection, and Google Calendar integration. Physical commissioning remains open.
+Runtime location selection and live service configuration are implemented
+(LOC-01 and RT-02 in the accepted Wokwi scope). The provider-specific Berlin
+postcode limitation remains historical evidence. The [current candidate](RELEASE_CANDIDATE.md)
+uses a 32 KiB compressed web budget and 128 KiB LittleFS. Native recovery
+remains in Step 32.
 
 ## Step 32 physical hardware validation milestone
 
-Hardware has arrived and is awaiting assembly. Use the annotated `step-31-complete` tag at
-`af66168f25f783aa5212a663103d5342e1f2d716` for pre-REST physical validation
-and runtime resource measurements. The full checklist remains open.
+Hardware has arrived and assembly is in progress. Use the
+[software candidate](RELEASE_CANDIDATE.md) and the
+[commissioning order](HARDWARE.md#step-32-commissioning-order) for current
+physical validation. The annotated `step-31-complete` tag at
+`af66168f25f783aa5212a663103d5342e1f2d716` remains the historical pre-REST
+reference. The full checklist remains open.
 
 - Verify LED matrix wiring, orientation, signal integrity, level shifting and
   physical RGBW colour order. Measure supply capacity, current limiting,
@@ -352,23 +367,114 @@ Step 27.4 checks also remain outstanding.
 - Complete runtime heap and task stack measurements.
 - Long-running stability and heap fragmentation assessment.
 
-## Final development tasks
+## Future BoW
 
-- Acquisition task liveness diagnosis and recovery remain open. Shared
-  measurement expiry is complete.
-- Step 33.2 completed coherent configuration snapshots and owner-mediated writes.
-  Later REST increments must use those operations and preserve their runtime
-  application and persistence rules.
+Feature enhancements remain deferred. The documentation deliverables below
+are proposed for Version 1.0. Inclusion in Version 1.0 requires scope approval.
 
-- Minor technical debt. Send the BH1750 power-down command when sensing is disabled.
+### Display and environmental features
 
-## Weather and indoor display backlog
+- **BOW-01 · Additional background effects and animations.** Cap the catalogue
+  at ten effects, including Checkerboard, Waves, Colour Cycle and Diagonal
+  Stripes. Evaluate up to six additions for visual quality on 27×9, compute
+  cost and fit with the existing lightweight registry. Breathing, Plasma,
+  Starfield, Rain, Aurora and Ripple are candidates for evaluation.
+- **BOW-02 · Temperature-dependent foreground colour gradients.** Offer optional
+  Indoor and Outdoor temperature colours transitioning from blue toward red,
+  with suitable intermediate colours and independent ranges if needed.
+  Preserve fixed colours, unified appearance, brightness and global foreground
+  overrides. Compute from temperature independently of the displayed unit.
+  Anchors, palette, interpolation, configuration, defaults and invalid-data
+  behaviour remain open.
+- **BOW-03 · Outdoor Humidity View.** Show relative humidity as a percentage
+  using Weather service data. Reuse the sequence and appearance mechanisms,
+  exclude it from the automatic sequence by default, and allow manual navigation
+  when enabled. Respect unavailable, invalid and stale readings. Exact default
+  mode, icon, layout and provider contract remain open.
+- **BOW-04 · Indoor Humidity View.** Apply the same percentage, sequence,
+  appearance, manual navigation and measurement rules to an indoor view.
+  A humidity-capable sensor is required because MAX6675 provides temperature
+  only. Sensor, acquisition design, icon, layout and default mode remain open.
+- **BOW-13 · Additional weather views.** Apparent temperature, wind speed and
+  weather conditions, including possible day/night icons.
+- **BOW-14 · Alternative indoor sensor support.** Evaluate additional
+  temperature and humidity sensors and acquisition options.
+- **BOW-15 · Additional weather providers.** Evaluate an OpenWeather adapter
+  and provider selection using the existing location input.
 
-- Outdoor humidity view.
-- Apparent temperature view.
-- Wind speed view.
-- Weather condition view with weather icons and day/night variants.
-- Indoor humidity view after the indoor sensor service is implemented.
-- Evaluate shared rendering for the indoor and outdoor humidity views.
+Shared humidity rendering and humidity-dependent foreground colours remain
+optional design considerations.
 
-Use existing service events wherever possible. These views should require no additional API requests or background tasks.
+### Firmware maintenance and administration
+
+BOW-07 through BOW-12 form a coordinated workstream requiring design approval.
+Local authenticated updates are the proposed starting point. Cloud-based
+distribution is outside the current scope.
+
+- **BOW-07 · OTA firmware updates.** Review the existing implementation and
+  design routine updates without serial access. The dual-slot layout establishes
+  available partitions. The complete update path still needs design and evidence.
+- **BOW-08 · Web-based firmware update interface.** Use authenticated web
+  administration. Consider compatibility checks, upload progress, update
+  status, failure feedback and controlled restart.
+- **BOW-09 · LittleFS and web asset updates.** Preserve configuration and other
+  persistent data while ensuring firmware, web assets and schema compatibility.
+  Routine updates should preserve user data when replacing assets.
+- **BOW-10 · Firmware version and build information.** Expose consistent
+  firmware version, build identity and applicable schema in existing interfaces.
+- **BOW-11 · Configuration export and import.** Design backup and restore with
+  schema compatibility, validation, credential exclusion, atomic application
+  and recovery from invalid imports.
+- **BOW-12 · Update failure recovery and rollback.** Verify integrity and cover
+  failed-update recovery, application slot selection, configuration migration
+  and web asset compatibility.
+- **BOW-16 · Configurable AUX functionality.** Proposal. Assignments, gestures
+  and safeguards remain open.
+
+### External integrations
+
+- **BOW-17 · Home Assistant integration.** Proposal. Integration requirements remain open.
+- **BOW-18 · Real-time event notifications.** Proposal. Evaluate SSE and WebSocket.
+- **BOW-19 · Mobile application.** Proposal. Client scope remains open.
+
+Google Calendar integration is indefinitely deferred.
+
+### Product documentation
+
+Both proposed PDFs should identify the applicable firmware and schema
+versions and use repository engineering documentation and code as authoritative
+sources. Maintain editable document sources alongside them.
+
+- **BOW-05 · User Guide and Manual (PDF).** For clock owners without programming
+  or electronics knowledge. Cover introduction, first use and Wi-Fi provisioning,
+  physical controls, views and sequence, colour and brightness, animations,
+  inheritance and master overrides, sensors and presence, web administration,
+  date/time/weather/location and networking. Include user-accessible settings
+  with defaults, ranges and practical explanations, plus maintenance, restart,
+  factory reset and troubleshooting. Use screenshots, photos and illustrations.
+- **BOW-06 · Technical Design and Reference Manual (PDF).** For engineers and
+  maintainers. Cover hardware and software architecture, GPIO and electrical
+  interfaces, FreeRTOS task and core assignments, synchronization and events,
+  display rendering, views, scrolling, overlays, animations and services.
+  Include configuration ownership, validation, storage, the complete JSON
+  schema and migrations, REST and web architecture, security and credentials,
+  RAM and flash layout, reliability and recovery, build and deployment,
+  diagnostics, tests and physical validation, extension guidelines and design
+  decisions. Include technical diagrams and maintainable sources.
+- **BOW-20 · Hardware assembly and wiring guide.** Document the final component
+  selection, assembly, wiring, electrical requirements, enclosure and
+  commissioning. May be incorporated into BOW-06.
+- **BOW-21 · Firmware installation, update and recovery guide.** Cover supported
+  installation, firmware and web asset updates, configuration preservation and
+  recovery. May be incorporated into BOW-05 and BOW-06.
+
+### Technical debt and conditional improvements
+
+Keep [physical findings](HARDWARE.md#step-32-commissioning-order) separate from
+feature scope. RMT transmission correction, the historical pre-POST restart
+stall investigation, OperationScheduler, heap and stack optimization,
+acquisition task liveness and recovery, BH1750 power-down and native storage
+corrections remain conditional on physical findings. Shared measurement expiry
+is complete. Future REST operations must preserve the configuration ownership
+and persistence rules established in Step 33.2. Consider partition
+layout optimization only if measured requirements justify it.

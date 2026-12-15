@@ -85,6 +85,24 @@ open thermocouple. The potentiometer maps raw 0?4095 to 0?50 ?C in 0.25 ?C steps
 
 ## Step 32 network, storage and memory acceptance
 
+### Step 32 commissioning order
+
+Hardware has arrived and assembly is in progress. All stages are pending.
+Use the [Step 38.4 software candidate](RELEASE_CANDIDATE.md) and record
+board, artifact identities, settings and observations at each stage.
+
+| Stage | Commissioning work and evidence |
+| --- | --- |
+| A · Electrical | Identify the controller and actual flash capacity. Verify the wiring and pins in this guide, sensor supply voltages, grounds, power distribution and GPIO23 level shifting. Establish safe initial power and brightness limits from the installed hardware before driving the matrix. |
+| B · Initial firmware | Follow [Production deployment](DEVELOPMENT.md#production-deployment-and-recovery). Capture serial checkpoints and POST. Verify matrix orientation, mapping, GRBW channel order, buttons and supported restart paths. |
+| C · Sensors and display | Calibrate BH1750 and LD2410C in the installed enclosure and check MAX6675 protocol, accuracy and faults. Exercise sensor recovery, manual and automatic brightness, DIMMED/OFF and wake, temperature and Weather presentation, solid and animated RGBW appearance, and scrolling readability. |
+| D · Networking and administration | Follow the [Wi-Fi checklist](#wi-fi-provisioning). Include first-run provisioning and notifications, isolation, cancellation, timeout, stored-credential boot, station rollback and mDNS. Verify authenticated REST and web, real interruption during Weather HTTPS, listener recovery, UX-27 uptime, periodic NTP and RT-03 clock accuracy. |
+| E · Transmission and persistence | Follow [LED waveform capture](#led-transmission-and-persistence). Record the 7,776-bit GRBW reference, both storage startup states and all specified save workloads with shared timestamps. Keep the confirmed cache-safety hazard and unverified physical replay mechanism distinct. Track the pre-POST stall separately. |
+| F · Storage and resources | On disposable storage cover native LittleFS/NVS, backup recovery, interrupted writes, electrical power loss, reset and credential erasure. Use the resource checklist below for RES-01, HTTPS/REST/save overlap, authentication costs, task stacks, sustained operation and recovery. |
+| G · Integration and release gate | Repeat supported restarts under representative combined workloads, record sustained physical operation and final evidence, and triage findings against release requirements. Assess OTA only if an approved physical deployment path is available. Defer the final release decision until physical findings are dispositioned. |
+
+### Detailed checks
+
 - On physical hardware, verify cold startup and repeat software restarts
   with and without browser traffic. Confirm each boot proceeds from the
   startup banner through POST and service startup.

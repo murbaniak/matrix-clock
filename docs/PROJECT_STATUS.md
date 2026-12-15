@@ -1,8 +1,13 @@
 # Project status
 
-Step 33 is next in the temporary execution order while physical hardware
-delivery is pending. Step 32 remains open with its full validation scope and
-original numbering. Step 33.1 is complete. The [REST design](REST_API.md) and
+Steps 33–37 and 38.1–38.3 are complete within their accepted software and
+Wokwi scopes. Step 38.4 and parent Step 38 are complete. The
+[software candidate](RELEASE_CANDIDATE.md) is accepted for commissioning.
+Hardware has arrived and assembly is in progress. Step 32 retains its full
+physical acceptance scope and is next.
+
+During the earlier temporary execution order, Step 33 moved ahead of Step 32
+while hardware delivery was pending. The [REST design](REST_API.md) and
 [OpenAPI 3.1 contract](openapi.yaml) were approved against `main` at
 `f587411`. Steps 33.2 and 33.3 are complete. Step 33.3 passed manual Wokwi acceptance
 for the read-only API and configuration persistence. Step 33.4.1 is complete.
@@ -5198,3 +5203,19 @@ Step 38.3 is complete. Physical button and restart validation remain in
 Step 32. The historical pre-POST restart stall remains a separate open
 finding. Step 38.4 release candidate preparation and documentation
 reconciliation is next.
+
+### Step 38.4 software release candidate preparation
+
+Candidate provenance and artifact receipts were checked on `main` at
+`e2e511e23b44d599c120c3b83a59a0acd4900b53`. The
+[candidate record](RELEASE_CANDIDATE.md) consolidates accepted software
+evidence, build and dependency versions, final resource observations, package
+limits and artifact hashes. Both existing LittleFS hashes and input
+fingerprints matched their receipts. No firmware, package or simulator runs
+were repeated. The Production deployment procedure, Step 32 commissioning
+plan and consolidated software acceptance record were accepted. The
+[Future BoW](ROADMAP.md#future-bow) records deferred features, the coordinated
+maintenance proposals, proposed Version 1.0 documentation and conditional
+technical debt. Step 38.4 and parent Step 38 are complete. Physical validation
+is the next milestone once hardware assembly is ready. The final Version 1.0
+scope and release decision remain pending.

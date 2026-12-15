@@ -19,9 +19,11 @@ Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config
 
 The primary, backup and staging files are each limited to 16 KiB. Together they require
 at most 48 KiB of file data. The host LittleFS packer successfully stored all three at
-their size limits in the new 128 KiB partition, using the same 4 KiB blocks and 256-byte
+their size limits in the 128 KiB partition, using the same 4 KiB blocks and 256-byte
 pages as PlatformIO. This checks configuration capacity including filesystem overhead.
-[Flash layout](HARDWARE.md#flash-layout)
+The current 32 KiB budget applies separately to shared compressed web assets.
+See the [candidate limits and measurements](RELEASE_CANDIDATE.md) and
+[flash layout](HARDWARE.md#flash-layout).
 
 ## Credentials
 
@@ -462,10 +464,11 @@ flushes pending settings and brightness before restart. AUX has no restart actio
 
 Factory Reset restores validated compiled defaults for the active profile. It
 discards pending saves, replaces the application configuration, removes the stale
-backup and staging files, and clears only application-owned Wi-Fi credentials.
+backup and staging files, and clears application-owned Wi-Fi and administrator credentials.
 It preserves unrelated filesystem assets, NVS data and OTA partitions. An
 application-owned NVS marker is committed before these operations and cleared after
-the promoted configuration matches compiled defaults and NVS confirms the credential key is absent. Boot completes interrupted
+the promoted configuration matches compiled defaults, credential clearing succeeds
+and NVS confirms the Wi-Fi credential key is absent. Boot completes interrupted
 reset before using configuration or starting network services. A partial failure
 keeps the marker, blocks ordinary writes, and displays RESET INCOMPLETE when invoked
 from the menu. If boot cannot determine or recover reset state it halts application

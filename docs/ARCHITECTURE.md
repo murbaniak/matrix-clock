@@ -148,10 +148,11 @@ recover changes spanning LittleFS and NVS, discards pending saves and restores v
 compiled profile defaults. The display task only submits the confirmed requests and
 shows pending or failure feedback. [Reset recovery](CONFIGURATION.md#factory-reset-and-restart)
 
-The physical menu contains essential operational settings. Advanced configuration belongs to
-the planned embedded web interface, which will use a versioned REST API. Physical menu
-and API clients will share ConfigurationManager and application services. The API is also
-intended for potential mobile and home automation clients.
+The physical menu contains essential operational settings. Production Basic
+includes embedded web administration over the authenticated, versioned REST
+API on the station network. Both interfaces share ConfigurationManager and
+application services. Deploy on trusted intranets. Mobile and home automation
+clients remain future work.
 
 ## Display
 

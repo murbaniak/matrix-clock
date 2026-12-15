@@ -21,31 +21,80 @@ stages `boot_app0.bin` and verifies the simulator's flash artifacts.
 
 Launch Wokwi from the project in VS Code after building the simulation environment. [wokwi.toml](../wokwi.toml) points at the Wokwi ELF and [flasher_args.json](../flasher_args.json), which stages the bootloader at `0x1000`, partition table at `0x8000`, OTA initialization at `0xE000`, app at `0x10000` and LittleFS at `0x3D0000`. Both profiles use the same [4 MiB partition layout](HARDWARE.md#flash-layout). Recheck the manifest offsets if the board or partition table changes.
 
-## Device and validation
+## Production deployment and recovery
 
-On an intended physical target, `pio run -e esp32dev -t upload` flashes firmware. `pio run -e esp32dev -t uploadfs` separately writes the filesystem image and replaces the on-device filesystem contents. Preserve device settings before using it. Open serial output with `pio device monitor -e esp32dev` at 115200 baud.
+### Initial serial installation
 
-Step 35.5 requires both the Production firmware and its matching
-LittleFS image. Back up existing settings before replacing LittleFS.
-Restore any intended local configuration through the Production input
-without committing private values. Keep the device on a trusted
-network and retain NVS during deployment to preserve stored Wi-Fi and
-administrator credentials.
+1. Confirm the board and wiring using the [Step 32 checklist](HARDWARE.md#step-32-commissioning-order).
+   Identify the ESP32 and actual flash capacity using esptool
+   `--port <PORT> flash-id`. Record the detected chip and capacity before
+   writing. The configured 4 MiB layout needs at least 4 MiB of working flash.
+   [Espressif flash identification](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/basic-commands.html#read-spi-flash-id)
+2. Use the matching Production Basic firmware and LittleFS from the
+   [candidate record](RELEASE_CANDIDATE.md). When building a replacement
+   bundle intentionally, clear diagnostic overrides and run
+   `pio run -e esp32dev`. The normal build verifies LittleFS from `data/`
+   and `web/`. Use `pio run -e esp32dev -t buildfs` if explicit regeneration
+   is needed, then record the new artifact hashes.
+3. On a fresh board, install the bootloader at `0x1000`, partition table at
+   `0x8000`, framework `boot_app0.bin` at `0xE000`, Production firmware at
+   `0x10000` and matching Production LittleFS at `0x3D0000`. From source,
+   `pio run -e esp32dev -t upload` installs the firmware components and
+   `pio run -e esp32dev -t uploadfs` installs LittleFS. To deploy the exact
+   existing candidate without invoking a build, use esptool `write-flash`
+   with the verified files and offsets above. Verify the selected serial
+   port and close any monitor holding it open before writing.
+4. Open `pio device monitor -e esp32dev` at 115200 baud. Check startup,
+   POST and filesystem diagnostics. With empty Wi-Fi NVS and Wi-Fi enabled,
+   follow the matrix provisioning instructions. Use the assigned station IP
+   or `matrixclock-xxxx.local` on a trusted intranet. Change the factory
+   administrator password on first use. Confirm authenticated web and REST
+   access, save a setting, and verify it after a supported restart.
+
+For an exact-candidate initial installation from PowerShell, set the checked
+serial port and the PlatformIO package directory for this machine. Run
+`flash-id` first and review the result before running `write-flash`.
 
 ```powershell
-pio run -e esp32dev
-pio run -e esp32dev -t buildfs
-pio run -e esp32dev -t upload
-pio run -e esp32dev -t uploadfs
+$serialPort = 'COMx'
+$pioPackages = "$HOME/.platformio/packages"
+$esptool = "$pioPackages/tool-esptool/esptool.exe"
+$otaInit = "$pioPackages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+$productionImage = '.pio/build/esp32dev'
+& $esptool --port $serialPort flash-id
+# On a verified fresh target only:
+& $esptool --chip esp32 --port $serialPort write-flash `
+  0x1000 "$productionImage/bootloader.bin" 0x8000 "$productionImage/partitions.bin" `
+  0xE000 $otaInit 0x10000 "$productionImage/firmware.bin" `
+  0x3D0000 "$productionImage/littlefs.bin"
 ```
 
-With empty Wi-Fi NVS, Production starts provisioning. Use the access
-details displayed on the matrix, then open the assigned station IP
-or `matrixclock-xxxx.local`. Use the existing administrator login
-and change the factory administrator password on first use.
-An existing configuration with `services.wifi.enabled: false` retains
-that setting. Set it to true in the intended configuration if the
-device should maintain normal station connectivity.
+### Updates and recovery
+
+For routine updates, preserve NVS and LittleFS. Back up configuration before
+maintenance and check partition and schema compatibility. With a confirmed
+matching layout and active app slot, use a firmware-only update path.
+PlatformIO's serial firmware upload also installs boot components and OTA
+initialization and targets `app0`. Confirm that this is the intended boot
+state before using it on a previously deployed device. `uploadfs` replaces
+all LittleFS contents, including existing settings and their backup. Use it
+only for intentional filesystem installation or recovery, then restore
+settings through a supported configuration path. Keep credentials and
+backups outside Git.
+
+If a deployment fails, save serial output and check the port, flash capacity,
+partition table and image identities before retrying. Re-enter the serial
+bootloader if normal startup is unavailable. Restore a compatible known-good
+firmware and matching web/filesystem image as needed. Preserve NVS and any
+recoverable configuration unless erasure is intentional. Use the supported
+[Restart or Factory Reset](CONFIGURATION.md#factory-reset-and-restart) when
+the running application is reachable. Restart flushes pending settings and
+brightness. Factory Reset intentionally replaces settings and clears the
+application Wi-Fi and administrator credentials. Reserve whole-chip erase
+for an explicitly chosen recovery that can lose all persistent data.
+
+The layout reserves two OTA slots. Physical OTA update and rollback remain
+unverified, so serial is the commissioning and recovery path for this candidate.
 
 ### Migrating a physical device to Step 24.1
 

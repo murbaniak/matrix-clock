@@ -46,14 +46,19 @@ reused all images without writing or rebuilding them.
 
 ## Artifact identities
 
+The local archive at `.pio/release-candidates/step38/` holds the original
+Step 38 artifacts from `.pio/build/`, the LittleFS receipts, the build log and
+the SHA-256 inventory. The archived Wokwi configuration records the original
+build paths. The active workspace now uses separate outputs.
+
 | Path | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `.pio/build/esp32dev/firmware.bin` | 1,430,176 | `48d41a55950e41fc80508f34fd5059e3542303bda7d65f132148d444d6e27697` |
-| `.pio/build/esp32dev/firmware.elf` | 20,059,248 | `3f471a73b6b5fdfd05ec424d2d4290a6ac4ce12b0f9dc3d503ee85892e41b488` |
-| `.pio/build/esp32dev/littlefs.bin` | 131,072 | `324e13b710ed3efde206ce3f88da846cfaa8eccf2c406af99d3a4c788ccdfaa3` |
-| `.pio/build/esp32dev_wokwi/firmware.bin` | 1,412,000 | `445e25f09cba4fda85cd425d0d03f48302d6a55e4991cc1a4b45e1b6199d4c13` |
-| `.pio/build/esp32dev_wokwi/firmware.elf` | 19,897,496 | `3a1a89837338d9d8fe4d819c22697eb2c2ff362f2f7b99a94384099547649d2b` |
-| `.pio/build/esp32dev_wokwi/littlefs.bin` | 131,072 | `3799a2ec0090857b0b2f8e855e99e829599e4ac3083c602ae0380d5606007559` |
+| `.pio/release-candidates/step38/esp32dev/firmware.bin` | 1,430,176 | `48d41a55950e41fc80508f34fd5059e3542303bda7d65f132148d444d6e27697` |
+| `.pio/release-candidates/step38/esp32dev/firmware.elf` | 20,059,248 | `3f471a73b6b5fdfd05ec424d2d4290a6ac4ce12b0f9dc3d503ee85892e41b488` |
+| `.pio/release-candidates/step38/esp32dev/littlefs.bin` | 131,072 | `324e13b710ed3efde206ce3f88da846cfaa8eccf2c406af99d3a4c788ccdfaa3` |
+| `.pio/release-candidates/step38/esp32dev_wokwi/firmware.bin` | 1,412,000 | `445e25f09cba4fda85cd425d0d03f48302d6a55e4991cc1a4b45e1b6199d4c13` |
+| `.pio/release-candidates/step38/esp32dev_wokwi/firmware.elf` | 19,897,496 | `3a1a89837338d9d8fe4d819c22697eb2c2ff362f2f7b99a94384099547649d2b` |
+| `.pio/release-candidates/step38/esp32dev_wokwi/littlefs.bin` | 131,072 | `3799a2ec0090857b0b2f8e855e99e829599e4ac3083c602ae0380d5606007559` |
 | `bootloader.bin` in both build directories | 23,520 | `f7ec7b7d9026e12dd3616bf79cee0e78974a2605afbc2863fcfb0ac9aeb159d4` |
 | `partitions.bin` in both build directories | 3,072 | `0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7` |
 | Arduino framework `tools/partitions/boot_app0.bin`, also copied into the Wokwi build | 8,192 | `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0` |

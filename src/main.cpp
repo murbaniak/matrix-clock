@@ -188,7 +188,7 @@ void applyDisplaySettings()
     displayEngine.replaceSequence(displayConfig.sequence, views.modes());
     inputController.configureBrightnessOverlay(displayConfig.overlays.brightness);
     settingsView.applyConfig(displayConfig.overlays.settings);
-    settingsView.applyBackgroundSettings(displayConfig);
+    settingsView.applyAppearanceSettings(displayConfig);
 }
 
 // --------------------------------------------------
@@ -477,7 +477,7 @@ bool initializeApplicationConfiguration()
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
     textView.configure(views.text);
     applyAppearance(config->display);
-    settingsView.applyBackgroundSettings(config->display);
+    settingsView.applyAppearanceSettings(config->display);
 
     if (!initializeDisplaySequence(config->display.sequence))
     {

@@ -180,6 +180,17 @@ RGBW interpolation, with a compile-time radial lookup for Ripple and
 stateless per-pixel lifecycle selection for Twinkle. The catalogue and speed
 endpoints are in the [configuration guide](CONFIGURATION.md#view-and-overlay-appearance).
 
+Temperature views resolve their optional local foreground gradient from the
+latest valid retained Celsius reading. Global foreground selection retains
+precedence. The same result paints the icon and value with local foreground
+brightness once. The background timeline and view duration pipeline remain
+independent of that colour choice.
+
+Production Basic and standard Wokwi Basic receive outdoor temperature only
+from WeatherService. The isolated temperature fixture uses WeatherService to
+publish synthetic readings through the same event contract. Both Wokwi and the
+fixture build flag are required to compile the synthetic acquisition path.
+
 Graphics measures and renders the same sequence of glyphs for text and independently
 colored symbols, with spacing only between glyphs. [HorizontalScroller](../src/graphics/HorizontalScroller.h) calculates a
 horizontal position from monotonic elapsed time and presentation settings. Each consumer

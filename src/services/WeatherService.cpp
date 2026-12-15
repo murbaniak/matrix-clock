@@ -1,5 +1,6 @@
 #include "../diagnostics/StartupHeapTrace.h"
 #include "WeatherService.h"
+#include "OutdoorTemperatureFixture.h"
 
 #include "DateTimeService.h"
 #include "LocationResolver.h"
@@ -110,6 +111,23 @@ void WeatherService::publishPending()
 
 void WeatherService::run()
 {
+#if defined(WOKWI_SIMULATION) && defined(MATRIX_TEMP_COLOUR_FIXTURE)
+    pinMode(BoardConfig::OUTDOOR_TEMPERATURE_SIM_FAULT, INPUT);
+    Serial.println("[WEATHER] Deterministic outdoor GPIO fixture");
+    for (;;)
+    {
+        LocationResolutionRequest request;
+        _configuration.copyWeatherConfig(_config, request, _epoch, _revision);
+        _latest = OutdoorTemperatureFixture::read(_config.enabled, _epoch, monotonicMs());
+        _status.store(_latest.status);
+        _retrieved.store(_latest.status == WeatherStatus::Valid);
+        _state.store(_config.enabled ? State::Ready : State::Disabled);
+        _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
+        _pendingEvent = true;
+        publishPending();
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+#else
     uint64_t requestFinishedMs = 0;
     uint32_t retryAfterMs = 0;
     bool retrying = false;
@@ -282,4 +300,5 @@ void WeatherService::run()
         }
         vTaskDelay(pdMS_TO_TICKS(250));
     }
+#endif
 }

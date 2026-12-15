@@ -387,6 +387,14 @@ namespace
         serializeAppearance(object["appearance"].to<JsonObject>(), config.appearance);
         object["mode"] = serializeViewMode(config.mode);
         serializeViewDuration(object, config.duration);
+        object["foregroundMode"] = config.foreground.temperatureDependent ? "temperature" : "fixed";
+        auto gradient = object["temperatureGradient"].to<JsonArray>();
+        for (const auto& anchor : config.foreground.anchors)
+        {
+            auto entry = gradient.add<JsonObject>();
+            entry["thresholdCelsius"] = anchor.tenthsC / 10.0;
+            serializeColor(entry, "color", anchor.color);
+        }
 
         object["showIcon"] =
             config.showIcon;
@@ -2251,7 +2259,10 @@ namespace
             return false;
         }
 
-        const bool appearanceValid = Version < 16
+        const bool appearanceValid = Version >= 21
+            ? deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration,
+                                                  result, "showIcon", "foregroundMode", "temperatureGradient")
+            : Version < 16
             ? deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration,
                                                   result, "unit", "showIcon")
             : deserializeViewAppearance<Version>(object, path, config.appearance, config.mode, config.duration,
@@ -2273,6 +2284,49 @@ namespace
             object, path, "showIcon",
             config.showIcon, result, readBoolean
         );
+
+        if constexpr (Version >= 21)
+        {
+            auto mode = object["foregroundMode"];
+            if (mode == "fixed" || mode == "temperature")
+                config.foreground.temperatureDependent = mode == "temperature";
+            else
+            {
+                result.addError(ValidationErrorCode::InvalidEnumValue, path, "Unsupported foreground mode");
+                valid = false;
+            }
+            auto anchors = object["temperatureGradient"].template as<JsonArrayConst>();
+            if (anchors.size() != TemperatureForeground::Count)
+            {
+                result.addError(ValidationErrorCode::InvalidArrayCount, path, "Expected five temperature anchors");
+                return false;
+            }
+            constexpr const char* fields[] = {"thresholdCelsius", "color"};
+            size_t i = 0;
+            for (auto node : anchors)
+            {
+                char entryPath[ConfigurationLimits::MaxValidationPathLength + 1];
+                std::snprintf(entryPath, sizeof(entryPath), "%s.temperatureGradient[%u]", path, static_cast<unsigned>(i));
+                JsonObjectConst entry;
+                auto& anchor = config.foreground.anchors[i++];
+                if (!readObject(node, entryPath, entry, result) || !validateProperties(entry, entryPath, fields, result))
+                    return false;
+                float temperature = 0;
+                if (!readProperty(entry, entryPath, "thresholdCelsius", temperature, result, readFloat))
+                    return false;
+                const float tenths = temperature * 10.0f;
+                const float rounded = std::round(tenths);
+                if (!std::isfinite(tenths) || rounded < TemperatureForeground::Minimum ||
+                    rounded > TemperatureForeground::Maximum || std::fabs(tenths - rounded) > 0.0002f)
+                {
+                    result.addError(ValidationErrorCode::InvalidValue, entryPath,
+                                    "Use -100 to 150 Celsius in tenths of a degree");
+                    return false;
+                }
+                anchor.tenthsC = static_cast<int16_t>(rounded);
+                valid &= readProperty(entry, entryPath, "color", anchor.color, result, readColor);
+            }
+        }
 
         return valid;
     }
@@ -2377,6 +2431,11 @@ namespace
             { return deserializeDateView<Version>(input, field, output, display.dateFormat, validation); }
         );
 
+        if constexpr (Version < 21)
+        {
+            config.indoor.foreground = {};
+            config.outdoor.foreground = TemperatureForeground::outdoor();
+        }
         valid &= readProperty(
             object, path, "indoor",
             config.indoor, result,
@@ -2575,7 +2634,8 @@ namespace
             schemaVersion < 16 ? deserializeViews<14> :
             schemaVersion < 17 ? deserializeViews<16> :
             schemaVersion < 19 ? deserializeViews<17> :
-            schemaVersion < 20 ? deserializeViews<19> : deserializeViews<20>
+            schemaVersion < 20 ? deserializeViews<19> :
+            schemaVersion < 21 ? deserializeViews<20> : deserializeViews<21>
         );
 
         if (schemaVersion >= 17)

@@ -36,7 +36,8 @@ namespace RestReadModelTest
             config->display.appearance.animation.effect = BackgroundEffect::Checkerboard;
             config->display.views.text.appearance.animation.effect = BackgroundEffect::Checkerboard;
             if (!ConfigurationSerializer::decodeDocument(json.as<JsonVariantConst>(), *config, validation) ||
-                config->schemaVersion != 20 || config->display.appearance.animation.effect != menu.animation.effect ||
+                config->schemaVersion != ConfigurationLimits::SchemaVersion ||
+                config->display.appearance.animation.effect != menu.animation.effect ||
                 config->display.views.text.appearance.animation.effect != menu.animation.effect)
                 return false;
         }

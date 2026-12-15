@@ -4,6 +4,7 @@
 #include "ViewDurationConfig.h"
 
 #include "ViewAppearanceConfig.h"
+#include "TemperatureForeground.h"
 
 struct TemperatureViewConfig
 {
@@ -12,4 +13,5 @@ struct TemperatureViewConfig
     bool showIcon = true;
     ViewMode mode = ViewMode::Auto;
     ViewDurationConfig duration{};
+    TemperatureForeground foreground;
 };

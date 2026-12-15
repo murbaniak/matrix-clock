@@ -79,7 +79,7 @@ paths:
           "$ref": "#/components/responses/Error409"
   "/config":
     get:
-      summary: "Read coherent non-secret schema 18 configuration"
+      summary: "Read coherent non-secret schema 21 configuration"
       operationId: "getConfig"
       responses:
         "200":
@@ -449,7 +449,7 @@ components:
       required: ["schemaVersion","device","services","sensors","display"]
       properties:
         schemaVersion:
-          const: 18
+          const: 21
         device:
           type: "object"
         services:
@@ -459,7 +459,7 @@ components:
         display:
           type: "object"
       additionalProperties: false
-      description: "The existing configuration serializer is authoritative for nested schema 18 properties. See CONFIGURATION.md. No credentials are serialized."
+      description: "The existing configuration serializer is authoritative for nested schema 21 properties. See CONFIGURATION.md. No credentials are serialized."
     ConfigurationPatch:
       type: "object"
       additionalProperties: false
@@ -652,6 +652,20 @@ components:
         - $ref: "#/components/schemas/NormalViewPatch"
         - properties:
             showIcon: {type: "boolean"}
+            foregroundMode: {enum: ["fixed", "temperature"]}
+            temperatureGradient:
+              type: "array"
+              minItems: 5
+              maxItems: 5
+              description: "Replace all anchors together, with strictly increasing thresholds in canonical Celsius."
+              items:
+                type: "object"
+                required: ["thresholdCelsius", "color"]
+                additionalProperties: false
+                properties:
+                  thresholdCelsius: {type: "number", minimum: -100, maximum: 150, multipleOf: 0.1}
+                  color:
+                    $ref: "#/components/schemas/ConfigurationColor"
       unevaluatedProperties: false
     AppearancePatch:
       type: "object"

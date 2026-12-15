@@ -35,7 +35,7 @@ struct ViewsConfig
     TemperatureViewConfig outdoor
     {
         {MatrixColors::OutdoorTemperature},
-        true
+        true, ViewMode::Auto, {}, TemperatureForeground::outdoor()
     };
 
     TextViewConfig text;

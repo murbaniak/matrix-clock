@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 20 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 21 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -332,9 +332,48 @@ are speed 1 and speed 100.
 | Plasma | `plasma` | Multiple spatial and temporal waves form a continuously changing two-dimensional pattern | 15,000 ms/cycle | 3,000 ms/cycle |
 
 All effects support RGBW and the existing brightness scale; zero brightness
-renders black. Schema 20 and defaults are unchanged. Older firmware that
+renders black. Step 39.1 preserved schema 20 and its defaults. Older firmware that
 predates Step 39.1 does not recognize the added IDs. Select one of the original
 effects in all animation settings before downgrading to that firmware.
+
+### Temperature foreground
+
+Only `display.views.indoor` and `display.views.outdoor` have
+`foregroundMode` (`fixed` or `temperature`) and a `temperatureGradient`
+array of exactly five `{thresholdCelsius, color}` anchors. Fixed is the default.
+The existing foreground colour is retained as the fixed and invalid-reading
+fallback. Default gradients are independent:
+
+| RGBW colour | Indoor °C | Outdoor °C |
+| --- | ---: | ---: |
+| Blue | 10 | −10 |
+| Cyan | 16 | 5 |
+| Full-intensity Green (`lime` in JSON) | 21 | 22 |
+| Yellow | 25 | 28 |
+| Red | 30 | 35 |
+
+Schema 21 migrations from schema 20 retain the previous fixed foreground
+and initialize each gradient to these defaults. The deterministic Wokwi
+fixture uses build-time controls and adds no configuration properties.
+
+Thresholds must strictly increase and lie from −100.0 °C through 150.0 °C,
+inclusive, in 0.1 °C increments. JSON, REST and storage use Celsius.
+Fahrenheit presentation converts the same underlying thresholds. Web edits
+round to the nearest canonical tenth of a degree Celsius. The physical
+editor steps in canonical tenths and shows the converted value to one decimal.
+Switching units without changing an anchor preserves the stored value.
+
+The renderer uses the unrounded valid Celsius value to interpolate each RGBW
+channel between adjacent colours, with endpoint colours outside the anchor
+range. Temperature text retains its existing formatting. The chosen colour
+also applies to the icon and is scaled by foreground brightness once.
+Global foreground overrides and local inheritance select the existing global
+fixed colour and brightness. Unavailable, invalid, stale and disabled values
+use the effective fixed foreground. Background effects remain independent.
+
+Schema 20 and earlier migrate to Fixed with these gradients. Existing
+appearance, view and service settings are preserved. Factory reset restores
+the same Fixed defaults. A REST PATCH replaces a gradient array as a unit.
 
 ## Content presentation
 
@@ -488,14 +527,14 @@ provisioning on startup when the Wi-Fi credential record is absent.
 
 ## Schema migration
 
-Versions 1 through 19 migrate to schema 20 through the existing validated
-save path. Schema 20 nests each normal view's foreground and background.
+Versions 1 through 20 migrate to schema 21 through the existing validated
+save path. Schema 20 introduced nested foreground and background appearance.
 Migration copies its old colors and brightness, selects a solid background,
 and initializes both master overrides and both per-view inheritance flags
 to false. The existing sequence, text and presentation attributes carry forward. The reader maps legacy `display.views.scrolling` and sequence ID
 `scrolling` to `display.views.text` and `text` before validation. View mode,
 text content, appearance, scrolling attributes and sequence order and
-durations are preserved. Canonical schema 20 and REST writes use only the
+durations are preserved. Canonical schema 21 and REST writes use only the
 new identifiers. Schema 17 copies `device.location.postalCode` exactly to
 `device.location.searchTerm`, including leading zeroes, while preserving
 resolved name and coordinates. It reads legacy nested regional fields into
@@ -579,7 +618,7 @@ The existing clock preference
 remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 20 or its JSON projection. Factory reset erases and verifies absence
+schema 21 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -588,12 +627,12 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 20 codec. The owner
+of required fields before decoding with the schema 21 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
 NTP replacement through PATCH accepts one to three entries and replaces
-the entire array. Empty trailing slots keep the persisted schema 20
+the entire array. Empty trailing slots keep the persisted schema 21
 three-slot representation and do not retain servers from the old array.
 The primary server remains required.
 
@@ -610,7 +649,7 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The existing schema 20 paths and validation constraints apply.
+The schema 21 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
 DateTime, Weather, country and location search, ambient light enablement,

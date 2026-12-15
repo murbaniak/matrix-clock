@@ -32,6 +32,10 @@ namespace BoardConfig
     constexpr uint8_t PRESENCE_SIM_FAULT = 19;
     constexpr uint8_t TEMPERATURE_SIM_LEVEL = 36;
     constexpr uint8_t TEMPERATURE_SIM_FAULT = 27;
+#ifdef MATRIX_TEMP_COLOUR_FIXTURE
+    constexpr uint8_t OUTDOOR_TEMPERATURE_SIM_LEVEL = 39; // VN, ADC1
+    constexpr uint8_t OUTDOOR_TEMPERATURE_SIM_FAULT = 4;
+#endif
 #else
     constexpr uint8_t MAX6675_SCK = 18;
     constexpr uint8_t MAX6675_SO = 19;

@@ -642,6 +642,12 @@ void ConfigurationValidator::validateViews(
     validateAppearance(config.date.appearance, "display.views.date.appearance", result);
     validateAppearance(config.indoor.appearance, "display.views.indoor.appearance", result);
     validateAppearance(config.outdoor.appearance, "display.views.outdoor.appearance", result);
+    if (!config.indoor.foreground.valid())
+        result.addError(ValidationErrorCode::InvalidValue, "display.views.indoor.temperatureGradient",
+                        "Temperature anchors must increase within -100 to 150 Celsius");
+    if (!config.outdoor.foreground.valid())
+        result.addError(ValidationErrorCode::InvalidValue, "display.views.outdoor.temperatureGradient",
+                        "Temperature anchors must increase within -100 to 150 Celsius");
     validateAppearance(config.text.appearance, "display.views.text.appearance", result);
 
     const ViewDurationConfig durations[] = {config.time.duration, config.date.duration,

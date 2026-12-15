@@ -1137,6 +1137,24 @@ namespace
 
         check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
               "Schema 14 round-trips the editing color");
+        JsonDocument schema20 = legacy;
+        schema20["schemaVersion"] = 20;
+        for (const char* id : {"indoor", "outdoor"})
+        {
+            auto view = schema20["display"]["views"][id].as<JsonObject>();
+            view.remove("foregroundMode");
+            view.remove("temperatureGradient");
+        }
+        uint16_t schema20Version = 0;
+        fixture.restoredJson.clear();
+        check(statistics, serializeJson(schema20, fixture.restoredJson) != 0 &&
+              ConfigurationSerializer::deserialize(
+                  reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
+                  fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema20Version) &&
+              migrated && schema20Version == 20 &&
+              fixture.restored.display.views.indoor.foreground == TemperatureForeground{} &&
+              fixture.restored.display.views.outdoor.foreground == TemperatureForeground::outdoor(),
+              "Schema 20 migrates to Fixed with independent default gradients");
         JsonDocument schema19 = legacy;
         schema19["schemaVersion"] = 19;
         useLegacyAppearanceLayers(schema19);
@@ -1146,7 +1164,7 @@ namespace
               ConfigurationSerializer::deserialize(
                   reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
                   fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema19Version) &&
-              migrated && schema19Version == 19 && fixture.restored.schemaVersion == 20 &&
+              migrated && schema19Version == 19 && fixture.restored.schemaVersion == ConfigurationLimits::SchemaVersion &&
               appearance.foregroundColor == MatrixColor(9, 8, 7, 6) &&
               appearance.foregroundBrightness == 130 && appearance.backgroundColor == MatrixColors::Red &&
               appearance.backgroundBrightness == 60 &&
@@ -1173,7 +1191,7 @@ namespace
               ConfigurationSerializer::deserialize(
                   reinterpret_cast<const uint8_t*>(fixture.restoredJson.content().c_str()),
                   fixture.restoredJson.length(), fixture.restored, fixture.validation, &migrated, &schema18Version) &&
-              migrated && schema18Version == 18 && fixture.restored.schemaVersion == 20 &&
+              migrated && schema18Version == 18 && fixture.restored.schemaVersion == ConfigurationLimits::SchemaVersion &&
               std::strcmp(fixture.restored.display.views.text.text, "CUSTOM TEST TEXT") == 0 &&
               fixture.restored.display.views.text.mode == ViewMode::Off &&
               fixture.restored.display.views.text.appearance.presentation.scrollMode == ScrollMode::Once &&

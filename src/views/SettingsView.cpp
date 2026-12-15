@@ -135,6 +135,62 @@ namespace
     bool canEditForegroundInheritance(const EditableSettings& values) { return !values.foregroundOverride(); }
     bool canEditBackgroundInheritance(const EditableSettings& values) { return !values.backgroundOverride(); }
 
+    template<size_t N>
+    constexpr MenuDefinition menu(const MenuItem (&items)[N])
+    {
+        return {items, N};
+    }
+
+    template<TemperatureUnit Unit>
+    void formatThreshold(uint32_t offset, char* output, size_t size)
+    {
+        const auto celsius = (static_cast<int>(offset) + TemperatureForeground::Minimum) / 10.0;
+        std::snprintf(output, size, "%.1f %s", Unit == TemperatureUnit::Fahrenheit ? celsius * 1.8 + 32 : celsius,
+                      Unit == TemperatureUnit::Fahrenheit ? "F" : "C");
+    }
+
+    constexpr EditorChoice TemperatureForegroundModes[] = {{{0}, "FIXED"}, {{1}, "TEMPERATURE"}};
+
+    template<size_t Target, unsigned Index>
+    struct TemperatureAnchorMenu
+    {
+        inline static constexpr EditorBinding Threshold{TemperatureForegroundMenu::property(Target, 3 + 2 * Index),
+            EditorType::Numeric};
+        inline static constexpr EditorBinding Color{TemperatureForegroundMenu::property(Target, 4 + 2 * Index),
+            EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
+        inline static constexpr MenuItem Items[] = {
+            {"temperature", "Temperature", Type::Numeric, nullptr, MenuAction::None, nullptr, &Threshold},
+            {"color", "Colour", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Color}
+        };
+        inline static constexpr auto Definition = menu(Items);
+    };
+
+    template<size_t Target>
+    struct TemperatureForegroundChoices
+    {
+        inline static constexpr MenuItem Anchors[] = {
+            {"anchor1", "Anchor 1", Type::Submenu, &TemperatureAnchorMenu<Target, 0>::Definition},
+            {"anchor2", "Anchor 2", Type::Submenu, &TemperatureAnchorMenu<Target, 1>::Definition},
+            {"anchor3", "Anchor 3", Type::Submenu, &TemperatureAnchorMenu<Target, 2>::Definition},
+            {"anchor4", "Anchor 4", Type::Submenu, &TemperatureAnchorMenu<Target, 3>::Definition},
+            {"anchor5", "Anchor 5", Type::Submenu, &TemperatureAnchorMenu<Target, 4>::Definition}
+        };
+        inline static constexpr auto Gradient = menu(Anchors);
+        inline static constexpr EditorBinding Mode{TemperatureForegroundMenu::property(Target, 0),
+            EditorType::Enumeration, TemperatureForegroundModes, 2};
+        inline static constexpr EditorBinding Color{TemperatureForegroundMenu::property(Target, 1),
+            EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
+        inline static constexpr EditorBinding Brightness{TemperatureForegroundMenu::property(Target, 2),
+            EditorType::Numeric, nullptr, 0, 0, 255};
+        inline static constexpr MenuItem Items[] = {
+            {"mode", "Colour Mode", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Mode},
+            {"fixed", "Fixed Colour", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Color},
+            {"brightness", "Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &Brightness},
+            {"gradient", "Gradient", Type::Submenu, &Gradient}
+        };
+        inline static constexpr auto Definition = menu(Items);
+    };
+
     template<size_t Index>
     struct ViewMenu
     {
@@ -148,6 +204,11 @@ namespace
         {
             return !values.backgroundOverride() && !(values.backgroundFlags & (1U << Index));
         }
+        static bool canEditTemperatureForeground(const EditableSettings& values)
+        {
+            return (Index == 2 || Index == 3) && !values.foregroundOverride() &&
+                   !(values.foregroundFlags & (1U << Index));
+        }
         inline static constexpr MenuItem Items[] = {
             {"mode", "Mode", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[Index]},
             {"foregroundGlobal", "Foreground Global", Type::Boolean, nullptr, MenuAction::None,
@@ -155,7 +216,9 @@ namespace
             {"backgroundGlobal", "Background Global", Type::Boolean, nullptr, MenuAction::None,
                 nullptr, &Background, nullptr, nullptr, canEditBackgroundInheritance},
             {"background", "Background", Type::Submenu, &BackgroundMenu<Index + 1>::Definition,
-                MenuAction::None, nullptr, nullptr, nullptr, nullptr, canEditLocalBackground}
+                MenuAction::None, nullptr, nullptr, nullptr, nullptr, canEditLocalBackground},
+            {"foreground", "Foreground", Type::Submenu, &TemperatureForegroundChoices<Index == 3 ? 1 : 0>::Definition,
+                MenuAction::None, nullptr, nullptr, nullptr, nullptr, canEditTemperatureForeground}
         };
         inline static constexpr MenuDefinition Definition{Items, sizeof(Items) / sizeof(Items[0])};
     };
@@ -219,12 +282,6 @@ namespace
         return std::strcmp(item.id, "temperatureReading") == 0;
     }
 
-    template<size_t N>
-    constexpr MenuDefinition menu(const MenuItem (&items)[N])
-    {
-        return {items, N};
-    }
-
     constexpr auto Display = menu(DisplayItems);
     constexpr auto Views = menu(ViewItems);
     constexpr auto Format = menu(FormatItems);
@@ -248,10 +305,12 @@ namespace
     constexpr auto Root = menu(RootItems);
 }
 
-void SettingsView::applyBackgroundSettings(const DisplayConfig& display)
+void SettingsView::applyAppearanceSettings(const DisplayConfig& display)
 {
     for (size_t i = 0; i < _backgroundSettings.size(); ++i)
         _backgroundSettings[i] = BackgroundMenuSettings::read(display, i);
+    for (size_t i = 0; i < _temperatureForeground.size(); ++i)
+        _temperatureForeground[i] = TemperatureForegroundMenu::read(display, i);
 }
 
 void SettingsView::configure(const SettingsMenuConfig& config, EditableSettings values,
@@ -342,14 +401,40 @@ MenuResult SettingsView::navigate(MenuCommand command, uint64_t nowMs)
                     feedback("USING GLOBAL", nowMs);
                     return MenuResult::Unavailable;
                 }
-                const auto value = isBackground
-                    ? _backgroundSettings[target].get(field) : _values.get(property);
-                if (!_editor.begin(*item->editor, value))
+                size_t foregroundTarget;
+                unsigned foregroundField;
+                const bool isTemperature = TemperatureForegroundMenu::decode(property, foregroundTarget, foregroundField);
+                auto* binding = item->editor;
+                auto value = isBackground ? _backgroundSettings[target].get(field) : _values.get(property);
+                if (isTemperature)
+                {
+                    if (_values.foregroundOverride() || (_values.foregroundFlags & (1U << (foregroundTarget + 2))))
+                    {
+                        feedback("USING GLOBAL", nowMs);
+                        return MenuResult::Unavailable;
+                    }
+                    const auto& foreground = _temperatureForeground[foregroundTarget];
+                    value = foreground.get(foregroundField);
+                    if (foregroundField >= 3 && foregroundField % 2)
+                    {
+                        const auto index = (foregroundField - 3) / 2;
+                        const auto& anchors = foreground.gradient.anchors;
+                        _thresholdEditor = *binding;
+                        _thresholdEditor.minimum = index == 0 ? 0 :
+                            anchors[index - 1].tenthsC + 1 - TemperatureForeground::Minimum;
+                        _thresholdEditor.maximum = (index + 1 == anchors.size() ? TemperatureForeground::Maximum :
+                            anchors[index + 1].tenthsC - 1) - TemperatureForeground::Minimum;
+                        _thresholdEditor.format = _values.temperatureUnit == TemperatureUnit::Fahrenheit
+                            ? formatThreshold<TemperatureUnit::Fahrenheit> : formatThreshold<TemperatureUnit::Celsius>;
+                        binding = &_thresholdEditor;
+                    }
+                }
+                if (!_editor.begin(*binding, value))
                 {
                     feedback("INVALID VALUE", nowMs);
                     return MenuResult::Unavailable;
                 }
-                _binding = item->editor;
+                _binding = binding;
                 setMode(Mode::Edit, nowMs);
                 return MenuResult::Changed;
             }

@@ -114,7 +114,7 @@ function decode(route, response) {
       const persistence = headers.get('X-Config-Persistence');
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
-      if (body.schemaVersion === 20 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
+      if (body.schemaVersion === 21 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
           Array.isArray(body.display.brightness?.curve) &&
           Array.isArray(body.display.sequence) && body.display.views && body.display.overlays && body.display.appearance &&
@@ -687,6 +687,52 @@ function appearanceSource(master, local) {
   return { inherited: master || local, locked: master };
 }
 
+function temperatureForegroundFields(editor, parent, path) {
+  const mode = fields(editor, parent, path, [
+    ['foregroundMode', 'Colour mode', [['fixed', 'Fixed'], ['temperature', 'Temperature-dependent']]]
+  ]).querySelector('select');
+  const gradient = group(parent, 'Temperature gradient');
+  const unitPath = 'display.temperatureUnit';
+  let unit = at(editor.base.body, unitPath);
+  const fahrenheit = () => unit === 'fahrenheit';
+  const displayValue = celsius => Math.round((fahrenheit() ? celsius * 1.8 + 32 : celsius) * 10) / 10;
+  const canonical = value => Math.round((fahrenheit() ? (value - 32) / 1.8 : value) * 10) / 10;
+  const anchorPath = path + '.temperatureGradient';
+  const rows = at(editor.base.body, anchorPath).map((anchor, index) => {
+    const row = element('div', '', { class: 'edit-grid' });
+    gradient.append(row);
+    const input = control(row, 'Anchor ' + (index + 1) + ' temperature', displayValue(anchor.thresholdCelsius),
+      range(displayValue(-100), displayValue(150), .1));
+    const readColor = colorControl(row, 'Anchor ' + (index + 1) + ' colour', anchor.color);
+    return { input, readColor };
+  });
+  const unitLabel = element('p');
+  gradient.prepend(unitLabel);
+  const error = element('p', '', { class: 'field-error', role: 'status' });
+  gradient.append(error);
+  editor.groupErrors.set(anchorPath, error);
+  const readAnchors = () => rows.map(({ input, readColor }) => ({
+    thresholdCelsius: canonical(input.valueAsNumber), color: readColor()
+  }));
+  editor.readers.set(anchorPath, readAnchors);
+  editor.appearanceUpdates.push(() => {
+    const next = editor.readers.get(unitPath)();
+    if (next !== unit) {
+      const temperatures = readAnchors();
+      unit = next;
+      rows.forEach(({ input }, i) => {
+        input.min = displayValue(-100);
+        input.max = displayValue(150);
+        document.getElementById(input.getAttribute('aria-describedby')).textContent = input.min + '–' + input.max;
+        const value = temperatures[i].thresholdCelsius;
+        if (Number.isFinite(value)) input.value = displayValue(value);
+      });
+    }
+    unitLabel.textContent = fahrenheit() ? 'Temperatures in °F' : 'Temperatures in °C';
+    gradient.hidden = mode.value !== 'temperature';
+  });
+}
+
 function individualAppearance(editor, parent, prefix, layer) {
   const box = group(parent, label(layer));
   const localPath = prefix + '.' + layer;
@@ -724,7 +770,12 @@ function individualAppearance(editor, parent, prefix, layer) {
   });
   box.append(local, effective, globalSettings);
   if (layer === 'background') backgroundFields(editor, local, localPath);
-  else appearancePaintFields(editor, local, localPath, layer);
+  else {
+    appearancePaintFields(editor, local, localPath, layer);
+    const viewPath = prefix.slice(0, -'.appearance'.length);
+    if (at(editor.base.body, viewPath)?.temperatureGradient)
+      temperatureForegroundFields(editor, local, viewPath);
+  }
   editor.appearanceUpdates.push(() => {
     const read = path => editor.readers.get(path)();
     const { inherited, locked } = appearanceSource(read(globalPath + '.enabled'), inherit.checked);
@@ -1085,6 +1136,12 @@ function groupValidation(editor, patch) {
     let available = false;
     for (const [id, name] of viewNames) {
       const path = 'display.views.' + id;
+      const gradientPath = path + '.temperatureGradient';
+      const gradient = at(patch, gradientPath);
+      if (gradient && (gradient.length !== 5 || gradient.some(({ thresholdCelsius }, index) =>
+        !Number.isFinite(thresholdCelsius) || thresholdCelsius < -100 || thresholdCelsius > 150 ||
+        (index > 0 && thresholdCelsius <= gradient[index - 1].thresholdCelsius))))
+        errors[gradientPath] = 'Use five temperatures in strictly increasing order within the allowed range.';
       const mode = lookup(path + '.mode');
       available ||= mode !== 'off';
       if (lookup(path + '.minimumDurationMs') > lookup(path + '.maximumDurationMs'))

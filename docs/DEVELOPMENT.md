@@ -122,6 +122,12 @@ a filesystem capacity of 131,072 bytes.
 
 ## Validation policy
 
+Use the main VS Code workspace for routine development, Basic builds and
+standard Wokwi acceptance. Reserve isolated workspaces for specifically
+justified diagnostic builds, deterministic fixtures and destructive storage or
+recovery tests. Keep archived release candidates separate from active outputs
+so routine builds continue to use `.pio/build`.
+
 The [engineering guide](../AGENTS.md#validation-policy) governs validation for normal
 development increments. It supersedes earlier instructions to run complete suites by default.
 
@@ -2158,6 +2164,59 @@ the display visible while checking animation.
 | ANIM-08 | Check foreground readability, scrolling, brightness overlay and settings. Check DIMMED and OFF recovery without resetting the global timeline. |
 | ANIM-09 | Apply and wait for save, then restart and verify the new ID and colour, speed and brightness values. Check that Discard restores the prior values. |
 | ANIM-10 | Run Plasma and Twinkle under normal operation and record display FPS and runtime heap and stack diagnostics. |
+
+### Step 39.2 temperature foreground acceptance
+
+Use the main workspace and `http://localhost:8180` for standard Wokwi Basic.
+To reproduce the deterministic fixture, run the following from the repository
+root in a disposable PowerShell session with diagnostic overrides cleared:
+
+```powershell
+$env:PLATFORMIO_BUILD_DIR = '.pio/step392-fixture'
+$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_TEMP_COLOUR_FIXTURE'
+pio run -e esp32dev_wokwi
+if ($LASTEXITCODE -eq 0) { python -B scripts/prepare_temperature_fixture.py }
+```
+
+Close the disposable shell. Open `.pio/step392-fixture` and its
+`diagram.json` in a separate VS Code window and start Wokwi there. Fixture web
+access is at `http://localhost:8181`.
+
+The labelled fixture controls run left to right in three columns beside the
+ESP32. Presence and radar fault remain below the ambient controls.
+
+| Column | Potentiometer | Fault switch |
+| --- | --- | --- |
+| Ambient light | GPIO34 (ADC1), existing light range | GPIO35 |
+| Indoor temperature | VP / GPIO36 (ADC1), 0–50 °C | GPIO27 |
+| Outdoor temperature | VN / GPIO39 (ADC1), −20–50 °C | GPIO4 |
+
+Fault switches are healthy at GND and fault at 3.3 V. The outdoor fixture
+publishes the GPIO39 sample through the existing Weather task and event,
+independently of live Weather retrieval and the indoor controls. Use normal
+Basic to smoke-check live Weather delivery. Neither normal Basic profile
+uses the fixture mapping.
+
+Hold Outdoors near its midpoint and sweep Indoor between its endpoints, then
+hold Indoor fixed and sweep Outdoor. Confirm the other reading stays steady.
+Toggle each fault switch separately and check the corresponding placeholder
+and recovery. Sweep both pots beyond their first and last default anchors to
+check colour clamping. Ambient light and presence controls remain independent.
+
+| ID | Check |
+| --- | --- |
+| TEMP-C01 | Verify both views use the configured fixed colour and brightness by default. |
+| TEMP-C02 | Enable Indoor Temperature-dependent and compare displayed colours with the indoor anchors. |
+| TEMP-C03 | Enable Outdoor Temperature-dependent and check the outdoor anchors using the fixture. |
+| TEMP-C04 | Move the knob below, between and above anchors. Check endpoint colours while the text retains the actual temperature. |
+| TEMP-C05 | Configure distinct colours and thresholds in each view and check independent results. |
+| TEMP-C06 | Switch C/F at a fixed knob position. Check unchanged colour, converted anchor labels and preserved canonical thresholds after Apply. |
+| TEMP-C07 | Toggle the fault switch or disable the indoor sensor. Check fixed foreground on the placeholder, then recovery and valid zero. |
+| TEMP-C08 | Change foreground brightness over an animated background. Check the icon and value match and the background continues. |
+| TEMP-C09 | Toggle global foreground master and per-view inheritance. Verify effective global fixed colour and brightness, then restoration of the previous local gradient. |
+| TEMP-C10 | In physical Views → Indoor/Outdoor → Foreground → Gradient, edit an anchor temperature and colour. Verify adjacent thresholds bound the temperature editor. |
+| TEMP-C11 | Reject duplicate or descending anchors and invalid colours, Discard a draft, then Apply a valid edit. Check schema 21 REST returns Celsius and atomically rejects an invalid five-anchor replacement. |
+| TEMP-C12 | Restart after a saved change and verify both gradients. Factory Reset last and verify Fixed mode and the default anchors. |
 
 ### Adding a background effect
 

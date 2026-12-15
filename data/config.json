@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 20,
+  "schemaVersion": 21,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -254,6 +254,14 @@
         }
       },
       "indoor": {
+        "foregroundMode": "fixed",
+        "temperatureGradient": [
+          {"thresholdCelsius": 10, "color": "blue"},
+          {"thresholdCelsius": 16, "color": "cyan"},
+          {"thresholdCelsius": 21, "color": "lime"},
+          {"thresholdCelsius": 25, "color": "yellow"},
+          {"thresholdCelsius": 30, "color": "red"}
+        ],
         "mode": "auto",
         "durationPolicy": "timed",
         "minimumDurationMs": 3000,
@@ -290,6 +298,14 @@
         }
       },
       "outdoor": {
+        "foregroundMode": "fixed",
+        "temperatureGradient": [
+          {"thresholdCelsius": -10, "color": "blue"},
+          {"thresholdCelsius": 5, "color": "cyan"},
+          {"thresholdCelsius": 22, "color": "lime"},
+          {"thresholdCelsius": 28, "color": "yellow"},
+          {"thresholdCelsius": 35, "color": "red"}
+        ],
         "mode": "auto",
         "durationPolicy": "timed",
         "minimumDurationMs": 3000,

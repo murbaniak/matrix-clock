@@ -2,6 +2,7 @@
 
 #include "View.h"
 #include "../config/BackgroundMenuSettings.h"
+#include "../config/TemperatureForegroundMenu.h"
 #include "../events/EventListener.h"
 #include "../services/AmbientLightMeasurement.h"
 #include "../services/IndoorTemperatureMeasurement.h"
@@ -17,7 +18,7 @@ class SettingsView : public View, public EventListener
 {
 public:
     const char* name() const override { return "Settings"; }
-    void applyBackgroundSettings(const DisplayConfig& display);
+    void applyAppearanceSettings(const DisplayConfig& display);
     void applyConfig(const SettingsMenuConfig& config) { _config = config; }
     void configure(const SettingsMenuConfig& config, EditableSettings values = {},
                    SettingsMailbox* mailbox = nullptr);
@@ -46,6 +47,8 @@ private:
     bool submit(SettingsRequest request, uint64_t nowMs);
 
     std::array<BackgroundMenuSettings::Values, BackgroundMenuSettings::TargetCount> _backgroundSettings;
+    std::array<TemperatureForegroundMenu::Values, 2> _temperatureForeground;
+    EditorBinding _thresholdEditor{};
     SettingsMenuConfig _config;
     MenuNavigation _navigation;
     ValueEditor _editor;

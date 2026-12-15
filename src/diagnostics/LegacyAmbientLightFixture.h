@@ -9,6 +9,8 @@ inline void useLegacyAppearanceLayers(JsonDocument& doc)
     display.remove("appearance");
     for (auto view : display["views"].as<JsonObject>())
     {
+        view.value().as<JsonObject>().remove("foregroundMode");
+        view.value().as<JsonObject>().remove("temperatureGradient");
         auto appearance = view.value()["appearance"];
         if (appearance["foreground"].isUnbound())
             continue;

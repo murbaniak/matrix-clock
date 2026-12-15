@@ -1,4 +1,5 @@
 #include "BackgroundMenuSettings.h"
+#include "TemperatureForegroundMenu.h"
 #include "../diagnostics/StartupHeapTrace.h"
 #include "ConfigurationSerializer.h"
 #include <Arduino.h>
@@ -48,9 +49,9 @@ namespace
         return a.time.appearance == b.time.appearance && sameDuration(a.time.duration, b.time.duration) &&
                a.date.appearance == b.date.appearance && sameDuration(a.date.duration, b.date.duration) &&
                a.indoor.appearance == b.indoor.appearance && sameDuration(a.indoor.duration, b.indoor.duration) &&
-               a.indoor.showIcon == b.indoor.showIcon &&
+               a.indoor.showIcon == b.indoor.showIcon && a.indoor.foreground == b.indoor.foreground &&
                a.outdoor.appearance == b.outdoor.appearance && sameDuration(a.outdoor.duration, b.outdoor.duration) &&
-               a.outdoor.showIcon == b.outdoor.showIcon &&
+               a.outdoor.showIcon == b.outdoor.showIcon && a.outdoor.foreground == b.outdoor.foreground &&
                a.text.appearance == b.text.appearance && sameDuration(a.text.duration, b.text.duration) &&
                std::strcmp(a.text.text, b.text.text) == 0;
     }
@@ -729,6 +730,25 @@ ConfigurationUpdateResult ConfigurationManager::applySetting(
         return status;
 
     size_t target;
+    unsigned foregroundField;
+    if (TemperatureForegroundMenu::decode(change.property, target, foregroundField))
+    {
+        if (_config.display.appearance.foregroundEnabled ||
+            TemperatureForegroundMenu::view(_config.display, target).appearance.globalForeground)
+            return ConfigurationUpdateResult::ValidationFailed;
+        auto foreground = TemperatureForegroundMenu::read(_config.display, target);
+        if (foreground.get(foregroundField) != change.original)
+            return ConfigurationUpdateResult::RevisionConflict;
+        if (!foreground.set(foregroundField, change.proposed))
+            return ConfigurationUpdateResult::ValidationFailed;
+        auto candidate = std::unique_ptr<ApplicationConfig>(new (std::nothrow) ApplicationConfig(_config));
+        if (!candidate)
+            return ConfigurationUpdateResult::ResourceUnavailable;
+        TemperatureForegroundMenu::apply(candidate->display, target, foreground);
+        const auto values = EditableSettings::from(*candidate);
+        uint8_t mask = 0;
+        return acceptSettings(values, _config.services, nowMs, registry, mask, std::move(candidate));
+    }
     BackgroundMenuSettings::Field field;
     if (BackgroundMenuSettings::decode(change.property, target, field))
     {
@@ -790,7 +810,9 @@ namespace
         VIEW_PATHS("display.views.time"), "display.use24HourFormat", "display.views.time.blinkColon",
         VIEW_PATHS("display.views.date"), "display.dateFormat",
         VIEW_PATHS("display.views.indoor"), "display.views.indoor.showIcon",
+        "display.views.indoor.foregroundMode", "display.views.indoor.temperatureGradient",
         VIEW_PATHS("display.views.outdoor"), "display.views.outdoor.showIcon",
+        "display.views.outdoor.foregroundMode", "display.views.outdoor.temperatureGradient",
         VIEW_PATHS("display.views.text"), "display.views.text.text",
         APPEARANCE_PATHS("display.overlays.brightness"), "display.overlays.brightness.durationMs",
         APPEARANCE_PATHS("display.overlays.settings"), "display.overlays.settings.inactivityTimeoutMs",

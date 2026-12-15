@@ -258,7 +258,7 @@ async function check(browser) {
     assert.deepEqual(patches[1].patch.display.appearance.foreground, { brightness: 92 });
     assert.ok(!('scrolling' in config.display.views));
     assert.equal(patches[1].patch.device.location.searchTerm, 'Z\u00fcrich Stadt');
-    assert.equal(config.schemaVersion, 20);
+    assert.equal(config.schemaVersion, 21);
     assert.deepEqual(config.device, { ...unrelated, location: { ...unrelated.location, searchTerm: 'Z\u00fcrich Stadt' } });
 
     await section('Display');
@@ -298,6 +298,32 @@ async function check(browser) {
     await page.waitForFunction(index => document.querySelectorAll('#display ol.edit-array input')[index]?.value === '23', timeIndex);
     assert.equal(patches.length, 3);
     assert.equal(await button('Apply').isDisabled(), true);
+
+    await tab('Views');
+    await page.getByLabel('View editor', { exact: true }).selectOption('indoor');
+    const appearancePanel = page.getByText('Appearance and scrolling', { exact: true }).filter({ visible: true });
+    if (!await appearancePanel.evaluate(summary => summary.parentElement.open))
+      await appearancePanel.click();
+    const mode = page.getByLabel('Colour mode', { exact: true }).filter({ visible: true });
+    const anchor = page.getByLabel('Anchor 1 temperature', { exact: true }).filter({ visible: true });
+    await mode.selectOption('temperature');
+    assert.equal(await anchor.inputValue(), '10');
+    await anchor.fill('17');
+    assert.equal(await button('Apply').isDisabled(), true);
+    await anchor.fill('11.2');
+    await tab('General');
+    await page.getByLabel('Temperature unit', { exact: true }).selectOption('fahrenheit');
+    await tab('Views');
+    assert.equal(await anchor.inputValue(), '52.2');
+    assert.equal(await anchor.evaluate(input =>
+      document.getElementById(input.getAttribute('aria-describedby')).textContent), '-148–302');
+    await apply();
+    assert.equal(patches.at(-1).patch.display.views.indoor.foregroundMode, 'temperature');
+    assert.equal(patches.at(-1).patch.display.views.indoor.temperatureGradient[0].thresholdCelsius, 11.2);
+    assert.equal(config.display.views.outdoor.foregroundMode, 'fixed');
+    await anchor.fill('54');
+    await button('Discard').click();
+    assert.equal(await anchor.inputValue(), '52.2');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

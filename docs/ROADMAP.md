@@ -369,6 +369,10 @@ Step 27.4 checks also remain outstanding.
 
 ## Future BoW
 
+An open sequence editor usability improvement requires a separate design
+decision. Removing an Automatic-mode view blocks Apply until its mode is
+changed. Existing sequence validation and navigation remain in effect.
+
 Feature enhancements remain deferred. The documentation deliverables below
 are proposed for Version 1.0. Inclusion in Version 1.0 requires scope approval.
 
@@ -388,8 +392,9 @@ are proposed for Version 1.0. Inclusion in Version 1.0 requires scope approval.
   with suitable intermediate colours and independent ranges if needed.
   Preserve fixed colours, unified appearance, brightness and global foreground
   overrides. Compute from temperature independently of the displayed unit.
-  Anchors, palette, interpolation, configuration, defaults and invalid-data
-  behaviour remain open.
+  Step 39.2 implements independent five-anchor schema 21 gradients and the
+  fixed-colour fallback. Complete with all 12 manual scenarios accepted.
+
 - **BOW-03 · Outdoor Humidity View.** Show relative humidity as a percentage
   using Weather service data. Reuse the sequence and appearance mechanisms,
   exclude it from the automatic sequence by default, and allow manual navigation

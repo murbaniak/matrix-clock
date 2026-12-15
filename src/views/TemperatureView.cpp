@@ -32,7 +32,7 @@ void TemperatureView::onEvent(const Event& event)
 void TemperatureView::setTemperature(float celsius)
 {
     _temperatureCelsius = celsius;
-    _available = true;
+    _available = std::isfinite(celsius);
 }
 
 void TemperatureView::setUnavailable()
@@ -44,17 +44,17 @@ void TemperatureView::render(
     Graphics& graphics,
     uint64_t nowMs)
 {
-    const int roundedTemperature =
-        static_cast<int>(std::round(temperatureInUnit(_temperatureCelsius, _unit)));
-
     char text[16];
 
     if (!_available)
         std::snprintf(text, sizeof(text), "--\xC2\xB0");
     else
-        std::snprintf(text, sizeof(text), "%d\xC2\xB0", roundedTemperature);
+        std::snprintf(text, sizeof(text), "%d\xC2\xB0",
+                      static_cast<int>(std::round(temperatureInUnit(_temperatureCelsius, _unit))));
 
-    const MatrixColor color = foregroundColor();
+    const MatrixColor color = _available && _config.foreground.temperatureDependent && !usesGlobalForeground()
+        ? _config.foreground.colorAt(_temperatureCelsius).scaled(_config.appearance.foregroundBrightness)
+        : foregroundColor();
     constexpr int16_t Margin = 1;
     const Font* font = graphics.getFont();
     const auto& presentation = _config.appearance.presentation;

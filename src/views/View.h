@@ -111,9 +111,14 @@ protected:
                              config ? config->presentation : ContentPresentationConfig{}, nowMs);
     }
 
+    bool usesGlobalForeground() const
+    {
+        return _globalAppearance && (_globalAppearance->foregroundEnabled || _inheritForeground);
+    }
+
     MatrixColor foregroundColor() const
     {
-        if (_globalAppearance && (_globalAppearance->foregroundEnabled || _inheritForeground))
+        if (usesGlobalForeground())
             return _globalAppearance->foreground.effectiveColor();
         const auto* config = appearance();
         return config ? config->effectiveForeground()

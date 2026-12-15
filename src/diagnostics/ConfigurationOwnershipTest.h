@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../config/TemperatureForegroundMenu.h"
+
 #include "../config/ConfigurationMailbox.h"
 #include "../config/ConfigurationManager.h"
 
@@ -310,6 +312,44 @@ namespace ConfigurationOwnershipTest
                manager->persistSettings(5100, registry, {}) == Result::Success &&
                manager->copySnapshot(*snapshot) && snapshot->revision.revision == accepted.revision &&
                snapshot->persistence == ConfigurationPersistence::Saved && !snapshot->restartRequired;
+    }
+
+    inline bool temperatureForeground(const ViewRegistry& registry)
+    {
+        using Result = ConfigurationUpdateResult;
+        auto manager = std::unique_ptr<ConfigurationManager>(new (std::nothrow) ConfigurationManager);
+        auto snapshot = std::unique_ptr<ConfigurationSnapshot>(new (std::nothrow) ConfigurationSnapshot);
+        auto errors = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult);
+        if (!manager || !snapshot || !errors)
+            return false;
+        manager->setBootId({5});
+        if (!manager->begin(ConfigurationProfile::Wokwi, registry, *errors) || !manager->copySnapshot(*snapshot))
+            return false;
+        const auto apply = [&](const char* json) {
+            JsonDocument patch;
+            uint8_t appended = 0;
+            if (deserializeJson(patch, json))
+                return Result::ValidationFailed;
+            return manager->applyMergePatch(patch, snapshot->revision, 100, registry, appended);
+        };
+        const auto original = snapshot->revision.revision;
+        if (apply(R"({"display":{"views":{"indoor":{"foregroundMode":"temperature","temperatureGradient":[]}}}})") !=
+                Result::ValidationFailed || manager->getRevision() != original)
+            return false;
+        if (apply(R"({"display":{"views":{"indoor":{"foregroundMode":"temperature"}}}})") != Result::Success ||
+            !manager->copySnapshot(*snapshot) || !snapshot->config.display.views.indoor.foreground.temperatureDependent ||
+            snapshot->config.display.views.outdoor.foreground.temperatureDependent)
+            return false;
+
+        const auto threshold = TemperatureForegroundMenu::property(0, 3);
+        auto values = TemperatureForegroundMenu::read(snapshot->config.display, 0);
+        if (manager->applySetting({threshold, values.get(3), uint32_t(1160)}, 200, registry) != Result::ValidationFailed ||
+            manager->applySetting({threshold, values.get(3), uint32_t(1110)}, 200, registry) != Result::Success ||
+            !manager->copySnapshot(*snapshot))
+            return false;
+        return snapshot->config.display.views.indoor.foreground.anchors[0].tenthsC == 110 &&
+               snapshot->config.display.views.outdoor.foreground == TemperatureForeground::outdoor() &&
+               manager->persistSettings(5200, registry, {}) == Result::Success;
     }
 
     inline bool displayHandoff(const ViewRegistry& registry)

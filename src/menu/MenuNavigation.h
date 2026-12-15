@@ -39,7 +39,7 @@ struct MenuDefinition
 class MenuNavigation
 {
 public:
-    static constexpr size_t MaxDepth = 4;
+    static constexpr size_t MaxDepth = 6;
 
     void reset(const MenuDefinition& root, const EditableSettings* values = nullptr);
     void reconcile();

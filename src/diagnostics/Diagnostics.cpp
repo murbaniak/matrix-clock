@@ -71,6 +71,7 @@ void Diagnostics::reportBasic(
 #include "IndoorTemperatureTest.h"
 #include "MeasurementFreshnessTest.h"
 #include "TemperatureSettingsTest.h"
+#include "TemperatureForegroundTest.h"
 #include "PresenceSensorTest.h"
 #include "PresenceControllerTest.h"
 #include "AutomaticBrightnessTest.h"
@@ -123,6 +124,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Nested Wokwi merge patches", assertionResult(ConfigurationOwnershipTest::nestedWokwiPatches(registry)));
     reportResult(totals, "Web editor merge patches", assertionResult(ConfigurationOwnershipTest::editorPatches(registry)));
     reportResult(totals, "Live display snapshot", assertionResult(ConfigurationOwnershipTest::displayHandoff(registry)));
+    reportResult(totals, "Temperature foreground transactions", assertionResult(ConfigurationOwnershipTest::temperatureForeground(registry)));
     reportResult(totals, "Live DateTime snapshot", assertionResult(ConfigurationOwnershipTest::dateTimeHandoff(registry)));
     reportResult(totals, "Live Weather snapshot", assertionResult(ConfigurationOwnershipTest::weatherHandoff(registry)));
     reportResult(totals, "Configuration serializer", ConfigurationSerializerTest::run(registry));
@@ -136,6 +138,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
                  assertionResult(IndoorTemperatureTest::scrollContinuity()));
     reportResult(totals, "Temperature settings menu and live readings", assertionResult(TemperatureSettingsTest::menu()));
     reportResult(totals, "Live temperature unit changes", assertionResult(TemperatureSettingsTest::views()));
+    reportResult(totals, "Temperature foreground gradients", assertionResult(TemperatureForegroundTest::run()));
     reportResult(totals, "Ambient light", assertionResult(AmbientLightTest::monitor() && AmbientLightTest::events()));
     reportResult(totals, "Presence sensor", assertionResult(PresenceSensorTest::parser() &&
                  PresenceSensorTest::monitor() && PresenceSensorTest::events()));

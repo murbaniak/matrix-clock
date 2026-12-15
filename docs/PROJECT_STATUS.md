@@ -5294,3 +5294,51 @@ Simulation speed is distinct from ESP32 CPU utilization and rendered FPS.
 No physical animation performance defect has been established. The
 [persistence observations](#step-3741-led-transmission-and-flash-persistence-diagnostics)
 remain part of the open RMT investigation.
+
+### Step 39.2 temperature-dependent foreground colours
+
+Implemented on `main` from `9af7600d3f4a45459a4cf4b7f34e2e108c8b2164`.
+BOW-02 adds optional indoor and outdoor RGBW foreground gradients. Five
+independent anchors use canonical tenths of a degree Celsius. Schema 20
+migrates to schema 21 with Fixed mode, the original foreground settings
+and the respective default gradients. Factory reset restores Fixed and
+the same defaults. The physical and web editors present thresholds in the
+selected unit. Global fixed appearance takes precedence, and invalid
+measurements use the effective fixed fallback. Background animation and
+the display update, measurement and persistence schedules are unchanged.
+
+The deterministic rendering and menu-value fixture, schema 20 migration
+and schema 21 round-trip checks, invalid gradient cases, 14 frontend host
+tests, JavaScript syntax and mocked browser checks passed. The owner fixture
+verified atomic rejection of an invalid REST configuration PATCH, live
+foreground updates and acceptance of a valid physical-menu anchor change.
+The normal Production and Wokwi Basic builds used isolated artifacts.
+The separate Wokwi acceptance build provides deterministic outdoor samples
+through the existing Weather event using a dedicated GPIO39 potentiometer and
+GPIO4 fault switch. Indoor, ambient light and presence wiring are unchanged.
+The fixture-only rebuild passed. Focused mocked GPIO checks passed independent
+values, faults, recovery and endpoint coverage. Manual fixture validation
+confirmed independent indoor and outdoor adjustment, fault and recovery,
+default and custom gradients, interpolation and endpoint clamping.
+
+| Basic profile | Static RAM | Application flash |
+| --- | ---: | ---: |
+| Production | 77,508 B (+392 B) | 1,412,386 B (+10,260 B) |
+| Wokwi | 76,204 B (+392 B) | 1,394,810 B (+10,136 B) |
+
+Deltas are against Step 39.1. Both verified LittleFS images contain the
+matching schema 21 profile defaults (10,712 B and 10,713 B). Shared
+compressed web assets total 30,106 B, leaving 2,662 B of budget headroom.
+The [Step 38 release candidate](RELEASE_CANDIDATE.md) was archived and its
+hashes verified. The accepted Step 39.2 Basic artifacts were restored to the
+main workspace for routine builds and standard Wokwi.
+
+[TEMP-C01 through TEMP-C12](DEVELOPMENT.md#step-392-temperature-foreground-acceptance)
+passed (12/12). Step 39.2 and BOW-02 are complete.
+
+The sequence editor usability issue remains open for a separate design
+decision. Removing an Automatic-mode view from the sequence blocks Apply
+until its mode is changed. Current validation is consistent with the
+configuration contract. Step 32 commissioning remains open, including the RMT
+persistence corruption investigation and the separate historical pre-POST
+restart stall.

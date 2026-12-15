@@ -10,7 +10,6 @@ enum class InputAction : uint8_t
     DismissOverlay,
     MoreBrightness,
     LessBrightness,
-    TemporaryRestart,
     OpenSettings,
     MenuPrevious,
     MenuNext,
@@ -26,10 +25,6 @@ inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool
     if (provisioningActive)
         return button.id == ButtonId::Set && button.action == ButtonAction::ShortPress
             ? InputAction::CancelProvisioning : InputAction::None;
-
-    // Temporary persistence validation gesture. Remove during final development.
-    if (button.id == ButtonId::Aux && button.action == ButtonAction::LongPress)
-        return InputAction::TemporaryRestart;
 
     if (settingsActive)
     {

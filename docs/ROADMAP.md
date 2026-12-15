@@ -164,8 +164,8 @@ work in Wokwi while Step 32 waits for the physical bench.
 | --- | --- |
 | 38.1 | Roadmap and backlog reconciliation. Complete and accepted. |
 | 38.2 | Wi-Fi notification lifecycle and readability. Complete. WIFI-01 through WIFI-12 passed. |
-| 38.3 | Next implementation step. Release input cleanup and retirement of the temporary AUX reboot. |
-| 38.4 | Software release candidate preparation and documentation reconciliation. |
+| 38.3 | Release input cleanup. Complete. Temporary AUX reboot removed and AUX-01 through AUX-10 passed. |
+| 38.4 | Next planned activity. Software release candidate preparation and documentation reconciliation. |
 | 32 | Physical hardware integration and validation. |
 | 39 | Hardware-driven corrections and final release (provisional). |
 
@@ -361,8 +361,6 @@ Step 27.4 checks also remain outstanding.
   application and persistence rules.
 
 - Minor technical debt. Send the BH1750 power-down command when sensing is disabled.
-- Remove the temporary AUX long-press reboot shortcut after persistence validation and
-  before final release.
 
 ## Weather and indoor display backlog
 

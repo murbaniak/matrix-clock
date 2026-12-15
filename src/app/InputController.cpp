@@ -1,6 +1,5 @@
 #include "InputController.h"
 
-#include <Arduino.h>
 #include <cstdio>
 #include <esp_timer.h>
 #include "AppEvents.h"
@@ -115,13 +114,6 @@ void InputController::onEvent(const Event& event)
 
         case InputAction::CancelProvisioning:
             _displayEngine.cancelProvisioning();
-            break;
-
-        case InputAction::TemporaryRestart:
-            // Temporary: reboot in place for persistence validation.
-            Serial.println("[APP] AUX long press: restarting ESP32");
-            Serial.flush();
-            ESP.restart();
             break;
 
         case InputAction::None:

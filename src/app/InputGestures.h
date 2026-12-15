@@ -24,9 +24,8 @@ public:
             return !wakeOnly;
         }
 
-        // AUX is independent of menu context but still needs a routed press.
         const bool accepted = gesture.route == Route::Actionable &&
-            (button.id == ButtonId::Aux || gesture.generation == generation);
+            gesture.generation == generation;
         if (button.action != ButtonAction::Repeat)
             gesture.route = Route::None;
         return accepted;

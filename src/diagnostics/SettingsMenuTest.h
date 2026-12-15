@@ -68,7 +68,7 @@ namespace SettingsMenuTest
                inputAction({ButtonId::Select, ButtonAction::LongPress}, true, true) == InputAction::ToggleSettings &&
                inputAction(setShort, false) == InputAction::OpenSettings &&
                inputAction(setShort, true, true) == InputAction::MenuEnter &&
-               inputAction({ButtonId::Aux, ButtonAction::LongPress}, true, true) == InputAction::TemporaryRestart &&
+               inputAction({ButtonId::Aux, ButtonAction::LongPress}, true, true) == InputAction::None &&
                gestures.accepts(plusDown, 0, false) && gestures.accepts(plusRepeat, 0, false) &&
                !gestures.accepts(plusRepeat, 1, false) && !gestures.accepts(plusRepeat, 2, false) &&
                gestures.accepts(setDown, 2, true) && !gestures.accepts(setShort, 2, false) &&

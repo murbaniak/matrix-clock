@@ -5161,3 +5161,40 @@ samples do not establish a resource optimization or justify allocation
 changes. All Step 32 resource validation remains open.
 
 Step 38.2 is complete. Step 38.3 release input cleanup is next.
+
+### Step 38.3 release input cleanup
+
+Implemented on `main` from `299c06cad5a2a093e47da4e126500baff709df5f`.
+The button task debounced and published the AUX hold through the shared
+event queue. The display-task input controller mapped it to
+`TemporaryRestart`, flushed serial and called `ESP.restart()` directly.
+That bypassed owner-mediated restart preparation and the pending settings
+and brightness save.
+
+Removed the action, mapping, handler and its AUX-specific modal generation
+exception. AUX remains wired and scanned, emits generic button events, and
+participates in presence wake. It has no assigned application action.
+Physical Settings → System → Restart and authenticated REST/web restart
+retain their current confirmation, save, failure and restart semantics.
+Existing restart and persistence acceptance remains applicable.
+
+The focused host fixture passed AUX gesture generation with no mapped action,
+existing button mappings, modal and wake routing, and shared confirmation
+binding checks. `pio run -e esp32dev -e esp32dev_wokwi -j 6` passed with
+diagnostic overrides cleared. Production Basic used 77,116 B static RAM
+and 1,399,370 B application flash. Wokwi Basic used 75,812 B static RAM
+and 1,381,846 B application flash. Static RAM was unchanged from Step 38.2
+and flash decreased by 116 B and 124 B respectively. Both LittleFS images
+were verified current by the build hooks. No separate packaging was run.
+
+[Manual Wokwi Basic acceptance](DEVELOPMENT.md#step-383-release-input-acceptance)
+passed 10/10 (AUX-01 through AUX-10). Short and long AUX presses in normal
+operation and Settings triggered no application action. Generic wake and
+SELECT, PLUS, MINUS and SET worked as expected. Physical restart cancellation
+and confirmed restart with pending brightness persistence passed. Web restart
+cancellation, confirmation and browser recovery also passed.
+
+Step 38.3 is complete. Physical button and restart validation remain in
+Step 32. The historical pre-POST restart stall remains a separate open
+finding. Step 38.4 release candidate preparation and documentation
+reconciliation is next.

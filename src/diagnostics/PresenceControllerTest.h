@@ -28,7 +28,7 @@ namespace PresenceControllerTest
         // Pressed replaces the old route even if its terminating event was lost.
         if (gestures.accepts({ButtonId::Plus, ButtonAction::Pressed}, 0, false, true) ||
             !gestures.accepts({ButtonId::Aux, ButtonAction::Pressed}, 0, false) ||
-            !gestures.accepts({ButtonId::Aux, ButtonAction::LongPress}, 1, false) ||
+            gestures.accepts({ButtonId::Aux, ButtonAction::LongPress}, 1, false) ||
             gestures.accepts({ButtonId::Plus, ButtonAction::Repeat}, 1, false) ||
             !gestures.accepts({ButtonId::Plus, ButtonAction::Pressed}, 1, false) ||
             !gestures.accepts({ButtonId::Plus, ButtonAction::Repeat}, 1, false))

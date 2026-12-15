@@ -84,7 +84,7 @@ namespace BrightnessFeedbackTest
                inputAction({ButtonId::Aux, ButtonAction::Pressed}, false) == InputAction::None;
     }
 
-    inline bool temporaryRestartGesture()
+    inline bool unassignedAuxGestures()
     {
         ButtonState aux;
         ButtonAction action{};
@@ -95,11 +95,11 @@ namespace BrightnessFeedbackTest
             inputAction({ButtonId::Aux, action}, false) != InputAction::None ||
             aux.update(true, 3029, false, action) ||
             !aux.update(true, 3030, false, action) ||
-            inputAction({ButtonId::Aux, action}, false) != InputAction::TemporaryRestart ||
+            action != ButtonAction::LongPress ||
             aux.update(true, 4000, false, action))
             return false;
 
-        // A reboot during the hold must not restart again after startup.
+        // A button held at boot still needs a fresh press after release.
         aux.reset(true, 0);
         if (aux.update(true, 4000, false, action))
             return false;
@@ -107,7 +107,17 @@ namespace BrightnessFeedbackTest
         if (aux.update(false, 4040, false, action))
             return false;
 
-        return inputAction({ButtonId::Aux, ButtonAction::ShortPress}, false) == InputAction::None;
+        for (const auto gesture : {ButtonAction::Pressed, ButtonAction::ShortPress,
+                                   ButtonAction::LongPress, ButtonAction::Repeat})
+        {
+            const ButtonEvent event{ButtonId::Aux, gesture};
+            if (inputAction(event, false) != InputAction::None ||
+                inputAction(event, true) != InputAction::None ||
+                inputAction(event, true, true) != InputAction::None ||
+                inputAction(event, true, false, true) != InputAction::None)
+                return false;
+        }
+        return true;
     }
 
     inline bool persistence()
@@ -197,6 +207,6 @@ namespace BrightnessFeedbackTest
 
     inline bool run()
     {
-        return values() && correctionGrid() && gestures() && temporaryRestartGesture() && persistence() && overlay();
+        return values() && correctionGrid() && gestures() && unassignedAuxGestures() && persistence() && overlay();
     }
 }

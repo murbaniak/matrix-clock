@@ -457,7 +457,8 @@ re-enablement. The selected brightness mode is preserved.
 
 The System menu's Restart flushes pending confirmed settings and brightness before it
 reboots. A write failure leaves the changes pending for retry and shows SAVE FAILED.
-The temporary AUX long-press reboot bypasses that flush.
+Web administration uses the authenticated REST restart operation, which also
+flushes pending settings and brightness before restart. AUX has no restart action.
 
 Factory Reset restores validated compiled defaults for the active profile. It
 discards pending saves, replaces the application configuration, removes the stale

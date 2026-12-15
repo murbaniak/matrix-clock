@@ -117,12 +117,9 @@ Use several rapid adjustments and look for one `[BRIGHTNESS] Configuration saved
 line after five seconds of inactivity. Repeated gestures at the limit should not
 produce another save.
 
-To verify persistence, wait for the save line, then hold **AUX** for about three seconds
-without closing the Wokwi tab. The temporary shortcut prints
-`[APP] AUX long press: restarting ESP32` and calls `ESP.restart()`. Verify that the
-startup logs reappear and the saved percentage is restored in the same mode.
-AUX short press stays unassigned. The shortcut works in both Basic profiles and leaves
-deferred saving on its normal schedule. Restore the normal configuration after testing.
+To verify persistence, wait for the save line and confirm **Settings → System →
+Restart**. Verify that the startup logs reappear and the saved percentage is
+restored in the same mode. Restore the normal configuration after testing.
 
 ### Settings menu checks
 
@@ -167,10 +164,9 @@ separator in both formats. Check 00:45 maps to 12:45 and 13:15 maps to 01:15.
 Under **System**, check the IP address while connected and disconnected, then use
 SELECT to return from the read-only screen.
 
-Check that confirmed edits apply before the five-second persistence deadline and
-survive an AUX reboot after the save finishes. To test permanent Restart, confirm a
-change and select Restart before that deadline. The firmware must save the change
-before rebooting. AUX long press skips this forced save.
+Check that confirmed edits apply before the five-second persistence deadline.
+Confirm a change and select **Restart** before that deadline. The firmware
+must save the change before rebooting.
 
 For Factory Reset, use a disposable simulator configuration and synthetic credentials.
 Verify the default NO, SELECT cancellation, inactivity cancellation, and that short
@@ -259,8 +255,8 @@ still appears and the no-op does not schedule a save. Start from a disposable
 configuration with a saved 25% correction and check that it stays 25% until
 you press PLUS (30%) or MINUS (20%). Switch to MANUAL and change illumination.
 Manual output should remain fixed. Switch to AUTO to reuse the fresh filter.
-After five seconds without editing, use the temporary AUX reboot to check that
-manual brightness and correction persist independently.
+After five seconds without editing, confirm **Settings → System → Restart**
+and check that manual brightness and correction persist independently.
 
 ### Presence sensor manual checks
 
@@ -2069,6 +2065,24 @@ when sampled. Use the snapshot as an observation for comparison.
    continue to use their existing service path. Check normal navigation,
    brightness feedback and the settings menu after dismissal. Use physical
    Step 32 acceptance for real link interruption, SoftAP and station changes.
+
+### Step 38.3 release input acceptance
+
+1. Start Wokwi Basic and confirm normal startup and display sequencing.
+   Tap and hold AUX for at least three seconds on the normal display and
+   in Settings. Expect button events in serial and no restart or menu
+   action. Check that AUX still wakes a presence-blanked display through
+   the shared button activity path.
+2. Check SELECT navigation, PLUS and MINUS adjustment and repeat, and SET
+   entry. Open **Settings → System → Restart**, verify the default NO and
+   cancel with SELECT. Confirm that the clock stays running.
+3. Change brightness with PLUS or MINUS and promptly confirm Restart
+   before the deferred save. Verify from serial that the save was pending
+   at confirmation and that the clock restarts with the new value. If the
+   ordinary save won the race, retry the pending-save check.
+4. Verify the supported web Restart dialog still cancels and, on a
+   confirmed request, reports successful restart and recovers the page.
+   REST remains the authenticated backend for this operation.
 
 ### Adding a background effect
 

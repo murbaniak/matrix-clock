@@ -30,8 +30,8 @@ the button ID and action. A full queue drops new button events without retry.
 task. Outside settings, SELECT short press advances through available views in sequence order,
 including manual-only entries, and restarts the manual timeout. SELECT long press or SET
 short press opens settings. A SET press that dismisses a brightness overlay consumes that
-gesture. PLUS and MINUS adjust brightness outside modals. AUX long press temporarily
-restarts the ESP32, and AUX short press remains unassigned.
+gesture. PLUS and MINUS adjust brightness outside modals. AUX participates in
+generic button activity and display wake, with no assigned application action.
 
 ## Physical settings menu
 

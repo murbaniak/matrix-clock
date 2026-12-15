@@ -1,11 +1,50 @@
 #pragma once
 
 #include "../app/AppEvents.h"
+#include "../config/BackgroundMenuSettings.h"
+#include "../config/ConfigurationDefaults.h"
+#include "../config/ConfigurationSerializer.h"
+#include "../config/ConfigurationValidator.h"
 #include "../services/RestReadModel.h"
+#include <memory>
+#include <new>
 
 namespace RestReadModelTest
 {
-    inline bool run()
+    inline bool effectConfiguration(const ViewRegistry& registry, JsonArrayConst effects)
+    {
+        if (effects.size() != EffectRegistry::Count)
+            return false;
+        std::unique_ptr<ApplicationConfig> config(new (std::nothrow) ApplicationConfig);
+        if (!config)
+            return false;
+        ValidationResult validation;
+        JsonDocument json;
+        for (uint8_t i = 0; i < EffectRegistry::Count; ++i)
+        {
+            ConfigurationDefaults::apply(*config, ConfigurationProfile::Wokwi);
+            const auto& effect = EffectRegistry::Effects[i];
+            BackgroundMenuSettings::Values menu;
+            if (effects[i]["id"] != effect.id || effects[i]["name"] != effect.name ||
+                !menu.set(BackgroundMenuSettings::Effect, ChoiceValue{i}))
+                return false;
+            config->display.appearance.animation.effect = menu.animation.effect;
+            config->display.views.text.appearance.animation.effect = menu.animation.effect;
+            if (!ConfigurationValidator::validate(*config, registry, validation) ||
+                !ConfigurationSerializer::buildDocument(*config, json))
+                return false;
+            config->display.appearance.animation.effect = BackgroundEffect::Checkerboard;
+            config->display.views.text.appearance.animation.effect = BackgroundEffect::Checkerboard;
+            if (!ConfigurationSerializer::decodeDocument(json.as<JsonVariantConst>(), *config, validation) ||
+                config->schemaVersion != 20 || config->display.appearance.animation.effect != menu.animation.effect ||
+                config->display.views.text.appearance.animation.effect != menu.animation.effect)
+                return false;
+        }
+        json["display"]["appearance"]["background"]["animation"]["effect"] = "unknown";
+        return !ConfigurationSerializer::decodeDocument(json.as<JsonVariantConst>(), *config, validation);
+    }
+
+    inline bool run(const ViewRegistry& registry)
     {
         using namespace RestReadModel;
         if (route("/api/v1/config?check=1") != Route::Config ||
@@ -22,9 +61,10 @@ namespace RestReadModelTest
 
         JsonDocument body;
         system(body.to<JsonObject>(), "Matrix Clock", "test", 12, 0xC0A801FE);
-        if (body.size() != 5 || body["wifi"]["ipv4"] != "192.168.1.254" ||
+        if (body.size() != 6 || body["wifi"]["ipv4"] != "192.168.1.254" ||
             body["wifi"]["connected"] != true || body["profile"] != "wokwi" ||
-            body["uptimeMs"] != 12)
+            body["uptimeMs"] != 12 ||
+            !effectConfiguration(registry, body["backgroundEffects"].as<JsonArrayConst>()))
             return false;
         system(body.to<JsonObject>(), "Matrix Clock", "test", 20, 0);
         if (body["wifi"]["connected"] != false || !body["wifi"]["ipv4"].isNull())

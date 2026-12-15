@@ -318,12 +318,23 @@ Overlays retain their flat appearance fields and independent rendering.
 Animation speed maps linearly to the following durations. The endpoints
 are speed 1 and speed 100.
 
-| Effect | Motion | Slow | Fast |
-| --- | --- | ---: | ---: |
-| Checkerboard | Three-pixel blocks, one horizontal pixel per step | 700 ms/step | 90 ms/step |
-| Waves | Interpolated 12-column bands traveling one wavelength per cycle | 5,500 ms/cycle | 1,000 ms/cycle |
-| Colour Cycle | Whole frame interpolates from primary to secondary and back | 12,000 ms/cycle | 2,400 ms/cycle |
-| Diagonal Stripes | Three-pixel bands with interpolated movement, six pixels per cycle | 4,200 ms/cycle | 720 ms/cycle |
+| Effect | Identifier | Motion | Slow | Fast |
+| --- | --- | --- | ---: | ---: |
+| Checkerboard | `checkerboard` | Three-pixel blocks, one horizontal pixel per step | 700 ms/step | 90 ms/step |
+| Waves | `waves` | Interpolated 12-column bands traveling one wavelength per cycle | 5,500 ms/cycle | 1,000 ms/cycle |
+| Colour Cycle | `colorCycle` | Whole frame interpolates from primary to secondary and back | 12,000 ms/cycle | 2,400 ms/cycle |
+| Diagonal Stripes | `diagonalStripes` | Three-pixel bands with interpolated movement, six pixels per cycle | 4,200 ms/cycle | 720 ms/cycle |
+| Breathing | `breathing` | Whole-frame colour blend and smooth brightness envelope, capped at configured brightness | 12,000 ms/cycle | 2,000 ms/cycle |
+| Horizontal Gradient | `horizontalGradient` | Periodic gradient travels left to right, uniform within each column | 15,000 ms/cycle | 2,000 ms/cycle |
+| Vertical Gradient | `verticalGradient` | Periodic gradient travels top to bottom, uniform within each row | 10,000 ms/cycle | 2,000 ms/cycle |
+| Ripple | `ripple` | Symmetric colour waves travel outward from the centre | 8,000 ms/cycle | 1,500 ms/cycle |
+| Twinkle | `twinkle` | Pseudorandom pixels fade from secondary toward primary and back, with staggered lifecycles | 6,000 ms/lifecycle | 800 ms/lifecycle |
+| Plasma | `plasma` | Multiple spatial and temporal waves form a continuously changing two-dimensional pattern | 15,000 ms/cycle | 3,000 ms/cycle |
+
+All effects support RGBW and the existing brightness scale; zero brightness
+renders black. Schema 20 and defaults are unchanged. Older firmware that
+predates Step 39.1 does not recognize the added IDs. Select one of the original
+effects in all animation settings before downgrading to that firmware.
 
 ## Content presentation
 

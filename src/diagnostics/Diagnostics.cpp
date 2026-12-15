@@ -114,7 +114,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "Display sequence", assertionResult(DisplaySequenceTest::run()));
     reportResult(totals, "Configuration validation and transactions", ConfigurationTest::run(registry));
     reportResult(totals, "REST Basic header validation", assertionResult(RestBasicAuthTest::run()));
-    reportResult(totals, "REST read-only response model", assertionResult(RestReadModelTest::run()));
+    reportResult(totals, "REST read-only response model", assertionResult(RestReadModelTest::run(registry)));
     reportResult(totals, "Configuration owner handoff", assertionResult(ConfigurationOwnershipTest::mailbox()));
     reportResult(totals, "REST runtime validation and handoff", assertionResult(RuntimeCommandTest::run()));
     reportResult(totals, "Web asset routes and bounded streaming", assertionResult(WebAssetsTest::run()));

@@ -378,7 +378,11 @@ are proposed for Version 1.0. Inclusion in Version 1.0 requires scope approval.
   at ten effects, including Checkerboard, Waves, Colour Cycle and Diagonal
   Stripes. Evaluate up to six additions for visual quality on 27×9, compute
   cost and fit with the existing lightweight registry. Breathing, Plasma,
-  Starfield, Rain, Aurora and Ripple are candidates for evaluation.
+  Starfield, Rain, Aurora and Ripple were candidates for evaluation. Step 39.1
+  added Breathing, Horizontal Gradient, Vertical Gradient, Ripple, Twinkle
+  and Plasma. **Complete.** ANIM-01–09 passed and ANIM-10 passed functionally.
+  Quantitative physical performance validation remains in Step 32. The
+  accepted Step 38 candidate remains intact.
 - **BOW-02 · Temperature-dependent foreground colour gradients.** Offer optional
   Indoor and Outdoor temperature colours transitioning from blue toward red,
   with suitable intermediate colours and independent ranges if needed.

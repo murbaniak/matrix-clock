@@ -12,6 +12,12 @@ namespace EffectRegistry
     void waves(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
     void colorCycle(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
     void diagonalStripes(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
+    void breathing(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
+    void horizontalGradient(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
+    void verticalGradient(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
+    void ripple(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
+    void twinkle(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
+    void plasma(FrameBuffer&, const BackgroundAnimationConfig&, uint64_t);
 
     struct Descriptor
     {
@@ -24,7 +30,13 @@ namespace EffectRegistry
         {"checkerboard", "Checkerboard", checkerboard},
         {"waves", "Waves", waves},
         {"colorCycle", "Colour Cycle", colorCycle},
-        {"diagonalStripes", "Diagonal Stripes", diagonalStripes}
+        {"diagonalStripes", "Diagonal Stripes", diagonalStripes},
+        {"breathing", "Breathing", breathing},
+        {"horizontalGradient", "Horizontal Gradient", horizontalGradient},
+        {"verticalGradient", "Vertical Gradient", verticalGradient},
+        {"ripple", "Ripple", ripple},
+        {"twinkle", "Twinkle", twinkle},
+        {"plasma", "Plasma", plasma}
     };
     inline constexpr size_t Count = sizeof(Effects) / sizeof(Effects[0]);
 

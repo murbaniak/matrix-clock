@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BackgroundEffectsTest.h"
 #include "../display/PowerLimiter.h"
 #include "../display/BackgroundRenderer.h"
 #include "../display/TemporaryOverlay.h"
@@ -38,8 +39,11 @@ namespace ViewAppearanceTest
             const auto original = config.secondaryColor;
             config.secondaryColor = config.primaryColor;
             effect.render(first, config, UINT64_C(4294967400));
-            second.clear(config.primaryColor.scaled(config.brightness));
-            if (!equal()) return false;
+            if (effect.render != EffectRegistry::breathing)
+            {
+                second.clear(config.primaryColor.scaled(config.brightness));
+                if (!equal()) return false;
+            }
             config.secondaryColor = original;
             config.brightness = 0;
             effect.render(first, config, 913);
@@ -97,7 +101,7 @@ namespace ViewAppearanceTest
 
     inline bool run()
     {
-        if (!animations()) return false;
+        if (!BackgroundEffectsTest::run() || !animations()) return false;
         FrameBuffer buffer;
         Graphics graphics(buffer);
         Font5x7 font;

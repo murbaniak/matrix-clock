@@ -173,6 +173,13 @@ color. Settings has its own configurable appearance. The driver combines global
 brightness with the existing power limit using the complete frame. Global brightness zero
 sends black pixels while rendering, event dispatch and services continue.
 
+The effect registry drives the renderer, configuration codec and validator,
+physical choice editor and REST discovery used by the web interface. The
+added effects render into the same framebuffer. They use integer phase and
+RGBW interpolation, with a compile-time radial lookup for Ripple and
+stateless per-pixel lifecycle selection for Twinkle. The catalogue and speed
+endpoints are in the [configuration guide](CONFIGURATION.md#view-and-overlay-appearance).
+
 Graphics measures and renders the same sequence of glyphs for text and independently
 colored symbols, with spacing only between glyphs. [HorizontalScroller](../src/graphics/HorizontalScroller.h) calculates a
 horizontal position from monotonic elapsed time and presentation settings. Each consumer

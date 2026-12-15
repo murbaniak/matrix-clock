@@ -2133,6 +2133,32 @@ when sampled. Use the snapshot as an observation for comparison.
    confirmed request, reports successful restart and recovers the page.
    REST remains the authenticated backend for this operation.
 
+### Step 39.1 Wokwi animation acceptance
+
+From the repository root, open the isolated Basic build and simulator project:
+
+```powershell
+code --new-window .pio/step391-build .pio/step391-build/diagram.json
+```
+
+Stop the normal simulation first. Start Wokwi from the isolated window and
+open `http://localhost:8181`. The normal Step 38 candidate files stay in
+`.pio/build`. Use visibly distinct primary and secondary colours and keep
+the display visible while checking animation.
+
+| ID | Check |
+| --- | --- |
+| ANIM-01 | Find all ten effects in the physical and web settings, for global and local backgrounds. Verify long gradient names remain readable. |
+| ANIM-02 | Observe Breathing, both travel directions, centred Ripple, staggered Twinkle and Plasma. Check smooth wrapping and use an empty TextView for background-only inspection. |
+| ANIM-03 | Change both colours, including an RGBW value. Verify both affect the result. Wokwi simulates the white channel through RGB. |
+| ANIM-04 | Use animation brightness 0 and 255. Check black at zero and the brightest configured result at 255 subject to overall brightness and power limits. |
+| ANIM-05 | Compare speed 1 and 100 using the documented periods. For Twinkle, compare the rate of individual fades. |
+| ANIM-06 | Use a shared global effect across manual and automatic transitions. Toggle inheritance and master override and confirm shared phase continuity. |
+| ANIM-07 | Activate a view with its own effect twice and check its local phase restarts on activation. |
+| ANIM-08 | Check foreground readability, scrolling, brightness overlay and settings. Check DIMMED and OFF recovery without resetting the global timeline. |
+| ANIM-09 | Apply and wait for save, then restart and verify the new ID and colour, speed and brightness values. Check that Discard restores the prior values. |
+| ANIM-10 | Run Plasma and Twinkle under normal operation and record display FPS and runtime heap and stack diagnostics. |
+
 ### Adding a background effect
 
 Add a source module under `src/display/effects/` implementing the registry's

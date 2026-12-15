@@ -155,12 +155,19 @@ Track the historical pre-POST LED initialization restart stall separately.
   resolved-location persistence.
 - Capture a Weather interval change and a foreground colour change as separate
   saves. Include manual brightness adjustment through deferred save completion.
-- Repeat a configuration save while an animated background runs continuously.
-  Compare against a no-save animation capture.
+- With brightness and presence held steady, repeat a Weather interval save
+  with static red, active static black, identical-colour animation and
+  continuously changing animation. Compare against no-save captures. Use
+  settled presence OFF as an additional transmission-free control after its
+  initial black clear. Decode active-black frames even if the display stays black.
 - Use a shared time reference for GPIO23, visible corruption and precise
   persistence start and completion markers. Check for overlength frames,
   repeated RMT symbols and invalid pulse pairs before, during and after each
   save. Record any timestamp uncertainty.
+- Measure actual rendered FPS, LED transmission frequency, rendering
+  duration and runtime heap and task stack headroom for representative
+  static and animated workloads. Use the same timebase for frame
+  submissions and persistence markers when comparing overlap.
 
 Keep two corrective design options open pending physical evidence. An
 application-level option is to finish LED transmission before flash work and

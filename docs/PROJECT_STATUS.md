@@ -5017,6 +5017,27 @@ persistence. The exact replay mechanism, flash overlap and physical ESP32
 behavior remain unverified.
 
 Transmission corruption remains open for [Step 32](HARDWARE.md#led-transmission-and-persistence).
+
+During Step 39.1 Wokwi acceptance, Weather interval saves produced visible
+corruption with changing animations and with static red. The user observed
+more severe and longer corruption as display activity increased. Identical-red
+Colour Cycle showed corruption in four of five saves. Active static black
+showed no visible corruption. An all-zero payload can conceal malformed
+transmissions visually.
+
+Source review confirmed a 1,000 ms forced refresh and unchanged-frame
+comparison before final brightness scaling, power limiting and colour
+conversion. Identical Colour Cycle colours keep the rendered background
+constant, but static frames can still be retransmitted. Active black uses
+the normal refresh path. Presence OFF sends an entry clear and skips normal
+refreshes while held OFF.
+
+A Weather-only change and ordinary save completion do not directly request
+LED transmission. NeoPixelBus submits RMT asynchronously, and the LittleFS
+save path does not wait for LED idle or prevent a new submission. The
+1,000 ms refresh and 5,000 ms deferred save could align. Exact flash
+overlap, the cause of the new observations and physical behaviour remain
+unverified. The RMT finding remains open.
 The historical pre-POST LED initialization restart stall remains a separate
 finding. Corrective design is deferred. Step 37.5 is the next implementation
 step.
@@ -5219,3 +5240,57 @@ maintenance proposals, proposed Version 1.0 documentation and conditional
 technical debt. Step 38.4 and parent Step 38 are complete. Physical validation
 is the next milestone once hardware assembly is ready. The final Version 1.0
 scope and release decision remain pending.
+
+### Step 39.1 additional background animations
+
+Implemented on `main` from `072c34f99b984071d96ca6d3ecdb724487fbf27e`.
+BOW-01 adds Breathing, Horizontal Gradient, Vertical Gradient, Ripple,
+Twinkle and Plasma after the four existing entries. Registry-driven menu,
+REST and web discovery continue to use the same configuration fields.
+Schema 20 and both packaged defaults are unchanged. The effects use
+integer rendering in the existing framebuffer. Twinkle is stateless and
+Ripple computes its spatial phases at compile time. Frame rate and runtime
+resources have not yet been measured for these effects.
+
+Focused host checks passed catalogue and ID resolution, RGBW participation,
+brightness and speed bounds, deterministic large-time rendering, cycle wraps,
+gradient orientation, Ripple symmetry and Twinkle lifecycle continuity. The
+existing shared animation fixture also passed. Both default configurations
+passed validation and all ten IDs passed global and local codec round trips,
+menu choice binding, REST catalogue discovery and unknown ID rejection.
+
+Both Basic profiles passed via `pio run -e esp32dev -e esp32dev_wokwi -j 8`
+with `PLATFORMIO_BUILD_DIR=.pio/step391-build` and diagnostic overrides cleared.
+
+| Basic profile | Static RAM | Application flash | App-slot headroom |
+| --- | ---: | ---: | ---: |
+| Production | 77,116 B (0 B) | 1,402,126 B (+2,756 B) | 563,954 B |
+| Wokwi | 75,812 B (0 B) | 1,384,674 B (+2,828 B) | 581,406 B |
+
+Deltas are against Step 38. The normal build hooks verified isolated
+LittleFS images with unchanged input fingerprints. No separate packaging
+was run. Compressed assets remain 29,387 B with 3,381 B headroom. The
+accepted firmware, ELF and LittleFS hashes at the normal candidate paths
+were verified unchanged.
+
+[ANIM-01 through ANIM-09](DEVELOPMENT.md#step-391-wokwi-animation-acceptance)
+passed. ANIM-10 passed functionally. Quantitative physical performance and
+resource validation are deferred to Step 32. BOW-01 and Step 39.1 are complete.
+A separate animation performance investigation is unnecessary at this stage.
+
+Running two Wokwi instances together significantly reduced simulation speed.
+With one instance running, the user observed:
+
+| Colour Cycle colours | Brightness | Speed | Wokwi simulation speed |
+| --- | ---: | ---: | ---: |
+| Red / Blue | 200 | 1 | 80–90% |
+| Red / Blue | 200 | 100 | 80–90% |
+| Red / Blue | 20 | 1 | 95–100% |
+| Red / Blue | 20 | 100 | 95–100% |
+| Red / Red | 200 | 100 | 95–100% |
+
+LED transmission frequency is a plausible contributor to simulator overhead.
+Simulation speed is distinct from ESP32 CPU utilization and rendered FPS.
+No physical animation performance defect has been established. The
+[persistence observations](#step-3741-led-transmission-and-flash-persistence-diagnostics)
+remain part of the open RMT investigation.

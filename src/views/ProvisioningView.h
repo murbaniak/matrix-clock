@@ -9,7 +9,7 @@ public:
     explicit ProvisioningView(WiFiService& wifi) : _wifi(wifi) {}
 
     const char* name() const override { return "Wi-Fi Setup"; }
-    bool visible() const { return _wifi.provisioningVisible(); }
+    bool visible() const;
     void cancel() { _wifi.cancelProvisioning(); }
     void onEnter(uint64_t nowMs) override;
     void render(Graphics& graphics, uint64_t nowMs) override;
@@ -17,5 +17,6 @@ public:
 private:
     WiFiService& _wifi;
     WiFiService::Provisioning _phase = WiFiService::Provisioning::Inactive;
+    uint32_t _successId = 0;
     uint64_t _phaseStartedMs = 0;
 };

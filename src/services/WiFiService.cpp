@@ -236,6 +236,7 @@ void WiFiService::commitVerifiedCandidate(ConfigurationManager& manager)
     {
         _credentials = _candidate;
         discardCandidate();
+        ++_provisioningSuccessId;
         _provisioning = Provisioning::Succeeded;
         Serial.println("[WIFI] Provisioning succeeded");
     }
@@ -497,6 +498,7 @@ void WiFiService::update(uint64_t nowMs)
                     "[WIFI] Connection lost"
                 );
 
+                _verifiedAddress = 0;
                 WiFi.disconnect();
                 const std::lock_guard<std::mutex> lock(_provisioningMutex);
                 if (_stationScan)

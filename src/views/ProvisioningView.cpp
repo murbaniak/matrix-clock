@@ -5,6 +5,17 @@
 #include <cstdio>
 #include <mbedtls/platform_util.h>
 
+bool ProvisioningView::visible() const
+{
+    using Phase = WiFiService::Provisioning;
+    if (_wifi.provisioning() != Phase::Succeeded)
+        return _wifi.provisioningVisible();
+
+    return _wifi.provisionedAddress() != 0 &&
+           (_phase != Phase::Succeeded || _successId != _wifi.provisioningSuccessId() ||
+            !presentationComplete());
+}
+
 void ProvisioningView::onEnter(uint64_t nowMs)
 {
     View::onEnter(nowMs);
@@ -16,11 +27,13 @@ void ProvisioningView::render(Graphics& graphics, uint64_t nowMs)
 {
     using Phase = WiFiService::Provisioning;
     const auto phase = _wifi.provisioning();
-    if (_phase != phase)
+    const auto successId = _wifi.provisioningSuccessId();
+    if (_phase != phase || _successId != successId)
     {
         _phase = phase;
+        _successId = successId;
         _phaseStartedMs = nowMs;
-        _scroller.activate(nowMs);
+        _scroller.activate(nowMs, phase == Phase::Succeeded);
     }
 
     ProvisioningAccess access{};
@@ -48,8 +61,11 @@ void ProvisioningView::render(Graphics& graphics, uint64_t nowMs)
         text = message;
     }
 
-    static constexpr ContentPresentationConfig Presentation{
+    static constexpr ContentPresentationConfig Instructions{
         ContentAlignment::Center, ContentOverflow::Scroll, ScrollMode::Loop, 24, 450, 0, 12
+    };
+    static constexpr ContentPresentationConfig Success{
+        ContentAlignment::Center, ContentOverflow::Scroll, ScrollMode::Once, 24, 450, 450, 0
     };
     static const Font5x7 SetupFont(true);
     if (const auto* previous = graphics.getFont())
@@ -57,7 +73,7 @@ void ProvisioningView::render(Graphics& graphics, uint64_t nowMs)
         graphics.setFont(SetupFont);
         const ContentRun run{text, MatrixColors::White};
         graphics.drawContent(0, FrameBuffer::Width, (FrameBuffer::Height - graphics.getFontHeight()) / 2,
-                             &run, 1, _scroller, Presentation, nowMs);
+                             &run, 1, _scroller, phase == Phase::Succeeded ? Success : Instructions, nowMs);
         graphics.setFont(*previous);
     }
     mbedtls_platform_zeroize(message, sizeof(message));

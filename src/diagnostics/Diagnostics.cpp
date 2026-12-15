@@ -59,6 +59,7 @@ void Diagnostics::reportBasic(
 #include "ViewRegistryTest.h"
 #include "ViewAppearanceTest.h"
 #include "ContentPresentationTest.h"
+#include "ProvisioningPresentationTest.h"
 #include "ConfigurationOwnershipTest.h"
 #include "RuntimeCommandTest.h"
 #include "WebAssetsTest.h"
@@ -109,6 +110,7 @@ void Diagnostics::runRegression(const ViewRegistry& registry)
     reportResult(totals, "View registry", assertionResult(ViewRegistryTest::run()));
     reportResult(totals, "View appearance", assertionResult(ViewAppearanceTest::run()));
     reportResult(totals, "Content presentation", assertionResult(ContentPresentationTest::run()));
+    reportResult(totals, "Provisioning presentation", assertionResult(ProvisioningPresentationTest::run()));
     reportResult(totals, "Display sequence", assertionResult(DisplaySequenceTest::run()));
     reportResult(totals, "Configuration validation and transactions", ConfigurationTest::run(registry));
     reportResult(totals, "REST Basic header validation", assertionResult(RestBasicAuthTest::run()));

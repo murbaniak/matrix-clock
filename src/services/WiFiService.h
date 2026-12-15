@@ -63,11 +63,14 @@ public:
     bool touchProvisioning();
     bool copyProvisioningAccess(ProvisioningAccess& access) const { return _portal.copyAccess(access); }
     uint32_t provisionedAddress() const { return _verifiedAddress.load(); }
+    uint32_t provisioningSuccessId() const { return _provisioningSuccessId.load(); }
     void commitVerifiedCandidate(ConfigurationManager& manager);
 
     uint32_t localAddress() const { return _localAddress.load(std::memory_order_relaxed); }
 
 private:
+    friend struct ProvisioningPresentationTest;
+
     enum class State : uint8_t
     {
         Disconnected,
@@ -96,6 +99,7 @@ private:
     ProvisioningPortal _portal;
     std::atomic<bool> _portalOpen{false};
     std::atomic<uint32_t> _verifiedAddress{0};
+    std::atomic<uint32_t> _provisioningSuccessId{0};
     uint64_t _completionStartMs = 0;
     bool _headlessSession = false;
     std::atomic<bool> _stationMode{false}, _stationBusy{false}, _stationFeedback{false};

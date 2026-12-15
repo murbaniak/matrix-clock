@@ -2055,6 +2055,21 @@ heap, cumulative minimum heap, largest free block, LittleFS used and total,
 display/Weather/HTTP stack headroom and NTP status. Record what was running
 when sampled. Use the snapshot as an observation for comparison.
 
+### Step 38.2 Wi-Fi display acceptance
+
+1. Start normal Wokwi Basic with disposable fresh storage and the existing
+   guest provisioning path. Watch for setup and connection progress, then
+   `CONNECTED` and the full address. The status can give way to success as
+   soon as verification and credential persistence finish.
+2. Follow success through its final characters and short end dwell. Confirm
+   the normal display resumes once, and the success text does not repeat.
+   Check that NTP, Weather and authenticated REST startup do not depend on
+   completion of the matrix scroll.
+3. Restart with retained credentials. Ordinary station startup and retry
+   continue to use their existing service path. Check normal navigation,
+   brightness feedback and the settings menu after dismissal. Use physical
+   Step 32 acceptance for real link interruption, SoftAP and station changes.
+
 ### Adding a background effect
 
 Add a source module under `src/display/effects/` implementing the registry's

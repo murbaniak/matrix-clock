@@ -5100,3 +5100,64 @@ verification, native flash and power-loss recovery, RES-01 and physical RGBW
 appearance and animation quality. The OperationScheduler decision remains
 deferred. The next planned activity is final system integration and UX polish,
 including the [Wi-Fi notification backlog](ROADMAP.md#wi-fi-notification-lifecycle-and-readability).
+
+### Steps 38.1 and 38.2 software integration
+
+The Step 38.1 roadmap reconciliation is complete. Hardware has arrived and
+assembly is pending. The approved sequence is 38.2 notification readability,
+38.3 temporary AUX reboot retirement, 38.4 software release candidate
+preparation, Step 32 physical validation, then provisional Step 39.
+
+Step 38.2 was implemented on `main` from
+`2621c6ef9ba59ac1267ec413bfbaf5b0013aaa09`. The observed feedback comes from
+the Wi-Fi Setup modal, including simulated guest provisioning and authenticated
+station changes. The old modal depended on the portal being open or the
+station feedback window still running. The headless Wokwi flow has no portal,
+so a success could make the modal ineligible before the first success frame.
+Timed portal or station teardown could also end the former looping scroll.
+Ordinary stored-credential startup and retries do not use this modal.
+
+The display task now keeps a verified, saved success eligible until the
+existing scroller completes one forward pass of `CONNECTED` and its address,
+with a 450 ms start and end dwell at 24 pixels/s. The first rendered frame
+starts the scroll. A new successful operation has its own identity, and
+connection loss invalidates the displayed address. Pending and failure
+instructions keep their existing lifecycle. Portal grace, station result
+publication and service scheduling do not wait for the display.
+
+The deterministic host fixture passed fast and slow attempts, end-column
+rendering, end dwell, completion, repeated observation, supersession and
+provisioning eligibility. The unchanged DisplayEngine modal dismissal path
+resumes the normal presentation. Manual Wokwi Basic acceptance passed
+12/12 (WIFI-01 through WIFI-12), including immediate replacement of obsolete
+progress, independent service initialization, duplicate suppression and
+unchanged ordinary stored-credential startup and reconnection. See the
+[Wokwi checklist](DEVELOPMENT.md#step-382-wi-fi-display-acceptance).
+Physical SoftAP provisioning, station switching and real link interruption
+remain in Step 32.
+
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` passed with diagnostic
+overrides cleared. Production Basic used 77,116 B static RAM and
+1,399,486 B application flash (+8 B and +184 B versus Step 37). Wokwi
+Basic used 75,812 B static RAM and 1,381,970 B application flash (+8 B
+and +180 B). The normal build hooks verified both LittleFS images from
+unchanged inputs. No separate packaging or Extended/Full run was needed.
+
+| Wokwi Basic metric | Step 37.5 | Step 38.2 snapshot 1 | Step 38.2 snapshot 2 |
+| --- | ---: | ---: | ---: |
+| Free heap | 89,804 B | 89,864 B | 89,796 B |
+| Cumulative minimum free heap | 22,676 B | 22,696 B | 22,660 B |
+| Largest free block | 77,812 B | 81,908 B | 77,812 B |
+| LittleFS capacity | 131,072 B | 131,072 B | 131,072 B |
+| LittleFS used | 73,728 B | 73,728 B | 73,728 B |
+| Display stack headroom | 1,152 B | 1,164 B | 1,320 B |
+| Weather stack headroom | 3,216 B | 3,036 B | 3,224 B |
+| HTTP stack headroom | 6,240 B | 6,284 B | 6,248 B |
+| NTP synchronized | Yes | Yes | Yes |
+
+LittleFS usage was unchanged. Heap and task stack observations were broadly
+consistent with the baseline, with no material regression observed. These
+samples do not establish a resource optimization or justify allocation
+changes. All Step 32 resource validation remains open.
+
+Step 38.2 is complete. Step 38.3 release input cleanup is next.

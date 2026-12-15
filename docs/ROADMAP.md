@@ -80,18 +80,18 @@
 - Step 31.4.5 accepted the integrated technical review and closed Step 31 with
   95/95 manual Wokwi checks and 25/25 focused Step 31.4 host checks.
 
-## Next work
+## Earlier delivery order
 
-Step 33 moves ahead of Step 32 while physical hardware delivery is pending.
-Step numbers are unchanged.
+Step 33 moved ahead of Step 32 while physical hardware delivery was pending.
+See the [Step 38 delivery order](#step-38-delivery-order) for the current plan.
 
 | Step | Scope |
 | --- | --- |
-| 32 | Physical hardware integration and validation. Temporarily deferred pending hardware delivery. |
-| 33 | Next in execution order. Application services and comprehensive versioned REST API. |
+| 32 | Physical hardware integration and validation. Deferred while hardware is assembled. |
+| 33 | Application services and comprehensive versioned REST API. Complete within the accepted scope. |
 | 34 | Complete within the accepted Wokwi Basic scope. [Design and coverage review](WEB_INTERFACE.md). |
 | 35 | Wi-Fi provisioning and recovery. Complete within the accepted implementation, host, build, packaging and Wokwi Basic scope. Physical acceptance remains in Step 32. |
-| 36 | Final integration and release readiness |
+| 36 | TextView refactoring. Complete. |
 
 Future client work includes a mobile application and home automation integration.
 
@@ -155,12 +155,29 @@ remain open in [Step 32](HARDWARE.md#led-transmission-and-persistence).
 and the final structural fieldset visual check passed. Parent Step 37 is
 complete. The next planned activity is final system integration and UX polish.
 
+### Step 38 delivery order
+
+Hardware has arrived and is awaiting assembly. Continue the following software
+work in Wokwi while Step 32 waits for the physical bench.
+
+| Step | Scope |
+| --- | --- |
+| 38.1 | Roadmap and backlog reconciliation. Complete and accepted. |
+| 38.2 | Wi-Fi notification lifecycle and readability. Complete. WIFI-01 through WIFI-12 passed. |
+| 38.3 | Next implementation step. Release input cleanup and retirement of the temporary AUX reboot. |
+| 38.4 | Software release candidate preparation and documentation reconciliation. |
+| 32 | Physical hardware integration and validation. |
+| 39 | Hardware-driven corrections and final release (provisional). |
+
+Existing Step 32 findings and post-release items retain their scope.
+
 #### Wi-Fi notification lifecycle and readability
 
 Scheduled for final system integration and UX polish after Step 37. Startup
 `WI-FI CONNECTING` and `WI-FI CONNECTED` notifications sometimes appear
 briefly, and the connected text can disappear before it is fully shown. The
-current implementation and exact cause are still to be investigated.
+existing setup and station-change modal used service-side portal and feedback
+lifetimes to decide when to close, independent of what had been rendered.
 
 `WI-FI CONNECTING` reflects the current attempt and may be interrupted by a
 connection state change. `WI-FI CONNECTED` should complete one readable
@@ -276,7 +293,7 @@ selection, and Google Calendar integration. Physical commissioning remains open.
 
 ## Step 32 physical hardware validation milestone
 
-Hardware delivery is pending. Use the annotated `step-31-complete` tag at
+Hardware has arrived and is awaiting assembly. Use the annotated `step-31-complete` tag at
 `af66168f25f783aa5212a663103d5342e1f2d716` for pre-REST physical validation
 and runtime resource measurements. The full checklist remains open.
 

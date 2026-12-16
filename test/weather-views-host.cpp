@@ -7,9 +7,10 @@
 #include "src/services/HttpsJson.h"
 #include "src/services/OpenMeteoProvider.h"
 #include "src/services/RestReadModel.h"
-#include "src/views/WeatherView.h"
+#include "src/views/OutdoorHumidityView.h"
+#include "src/views/PressureView.h"
 
-FetchResult fetchOpenMeteoJson(const char *, uint32_t, JsonDocument &)
+FetchResult fetchOpenMeteoJson(const char *, uint32_t, std::size_t, JsonDocument &)
 {
     std::abort();
 }
@@ -75,26 +76,28 @@ int main()
     Font5x7 font;
     g.setFont(font);
     ref.setFont(font);
-    WeatherView humidity(WeatherView::Kind::Humidity), pressure(WeatherView::Kind::Pressure);
+    OutdoorHumidityView humidity;
+    PressureView pressure;
     DisplayConfig cfg;
-    humidity.configure(cfg);
-    pressure.configure(cfg);
+    humidity.configure(cfg.views.humidity);
+    pressure.configure(cfg.views.pressure, cfg.pressureUnit);
     constexpr uint8_t masks[][7] = {{14, 17, 1, 2, 4, 0, 4},
                                     {4, 14, 21, 4, 4, 4, 4},
                                     {4, 4, 4, 4, 21, 14, 4},
                                     {0, 4, 2, 31, 2, 4, 0},
                                     {4, 14, 14, 27, 23, 31, 14}};
-    auto frame = [&](WeatherView &view, int icon, const char *text, int width, int x, int ms,
-                     MatrixColor color) {
-        assert(g.measureText(text) + 6 == width);
+    auto frame = [&](View &view, int icon, const char *text, int width, int x, int ms,
+                     MatrixColor color, int valueX = -1) {
+        assert(g.measureText(text) + (icon >= 0 ? 6 : 0) == width);
         g.clear();
         ref.clear();
         view.renderFrame(g, ms);
-        for (int y = 0; y < 7; y++)
-            for (int i = 0; i < 5; i++)
-                if (masks[icon][y] & (16 >> i))
-                    expected.setPixel(x + i, y + 1, color);
-        ref.drawText(x + 6, 1, text, color);
+        if (icon >= 0)
+            for (int y = 0; y < 7; y++)
+                for (int i = 0; i < 5; i++)
+                    if (masks[icon][y] & (16 >> i))
+                        expected.setPixel(x + i, y + 1, color);
+        ref.drawText(valueX < 0 ? x + 6 : valueX, 1, text, color);
         for (int i = 0; i < FrameBuffer::PixelCount; i++)
             assert(buf.data()[i] == expected.data()[i]);
     };
@@ -110,28 +113,39 @@ int main()
     frame(pressure, 1, "1018", 29, -2, 1200, yellow);
     frame(pressure, 1, "1018", 29, 0, 2400, yellow);
     cfg.pressureUnit = PressureUnit::InHg;
-    pressure.configure(cfg, 2400);
-    frame(pressure, 1, "30.1", 25, 1, 2400, yellow);
+    pressure.configure(cfg.views.pressure, cfg.pressureUnit, 2400);
+    frame(pressure, 1, "30.1", 25, 1, 2400, yellow, 7);
     cfg.pressureUnit = PressureUnit::HPa;
-    pressure.configure(cfg, 2450);
+    pressure.configure(cfg.views.pressure, cfg.pressureUnit, 2450);
     sample.pressureHpa = 999.5f;
     pressure.onEvent(AppEvents::createWeatherChanged(sample));
     frame(pressure, 1, "1000", 29, 0, 2450, yellow);
     cfg.pressureUnit = PressureUnit::InHg;
-    pressure.configure(cfg, 2500);
+    pressure.configure(cfg.views.pressure, cfg.pressureUnit, 2500);
     sample.status = WeatherStatus::Stale;
     pressure.onEvent(AppEvents::createWeatherChanged(sample));
-    frame(pressure, 0, "--.-", 19, 4, 2500, yellow);
+    frame(pressure, 0, "--.-", 19, 1, 2500, yellow, 13);
     cfg.pressureUnit = PressureUnit::HPa;
-    pressure.configure(cfg);
-    frame(pressure, 0, "----", 21, 3, 2600, yellow);
+    pressure.configure(cfg.views.pressure, cfg.pressureUnit);
+    frame(pressure, 0, "----", 21, 1, 2600, yellow, 11);
+    auto& presentation = cfg.views.humidity.appearance.presentation;
+    const auto scrolling = presentation;
+    presentation.alignment = ContentAlignment::Center;
+    presentation.overflow = ContentOverflow::Clip;
+    humidity.configure(cfg.views.humidity);
     humidity.onEvent(AppEvents::createWeatherChanged(sample));
-    frame(humidity, 4, "--%", 19, 4, 0, cyan);
+    frame(humidity, 4, "--%", 19, 1, 0, cyan, 13);
     sample.status = WeatherStatus::Valid;
     humidity.onEvent(AppEvents::createWeatherChanged(sample));
-    frame(humidity, 4, "0%", 17, 5, 10, cyan);
+    frame(humidity, 4, "0%", 17, 1, 10, cyan, 15);
+    sample.humidityPercent = 82;
+    humidity.onEvent(AppEvents::createWeatherChanged(sample));
+    frame(humidity, 4, "82%", 23, 1, 15, cyan, 9);
     sample.humidityPercent = 100;
     humidity.onEvent(AppEvents::createWeatherChanged(sample));
+    frame(humidity, -1, "100%", 23, 0, 20, cyan, 2);
+    presentation = scrolling;
+    humidity.configure(cfg.views.humidity, 20);
     frame(humidity, 4, "100%", 29, 0, 20, cyan);
     cfg.appearance.foregroundEnabled = true;
     cfg.appearance.foreground.color = MatrixColors::Red;
@@ -140,7 +154,7 @@ int main()
     cfg.appearance.foregroundEnabled = false;
     cfg.views.humidity.appearance.globalForeground = true;
     cfg.views.humidity.appearance.presentation.scrollMode = ScrollMode::Loop;
-    humidity.configure(cfg, 1300);
+    humidity.configure(cfg.views.humidity, 1300);
     humidity.useGlobalAppearance(cfg.appearance, cfg.views.humidity.appearance);
     frame(humidity, 4, "100%", 29, 0, 1300, MatrixColors::Red);
     frame(humidity, 4, "100%", 29, -2, 2500, MatrixColors::Red);

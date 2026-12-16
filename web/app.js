@@ -1147,7 +1147,9 @@ function displayFields(editor, parent) {
   brightness.append(editor.effective);
   arrayEditor(editor, panels.get('brightness'), true);
   arrayEditor(editor, panels.get('sequence'), false);
-  const views = sections(panels.get('views'), 'View editor', [...viewNames],
+  const viewOptions = [...viewNames].filter(([id]) => id !== 'text');
+  viewOptions.push(['text', viewNames.get('text')]);
+  const views = sections(panels.get('views'), 'View editor', viewOptions,
     editor.view, id => { editor.view = id; });
   const specifics = {
     time: [['blinkColon', 'Blink colon', toggle]],

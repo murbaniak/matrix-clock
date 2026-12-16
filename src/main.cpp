@@ -59,7 +59,8 @@
 #include "views/IndoorTemperatureView.h"
 #include "views/OutdoorTemperatureView.h"
 #include "views/TextView.h"
-#include "views/WeatherView.h"
+#include "views/OutdoorHumidityView.h"
+#include "views/PressureView.h"
 #include "views/SettingsView.h"
 #include "views/ProvisioningView.h"
 
@@ -148,8 +149,8 @@ DateView dateView;
 IndoorTemperatureView indoorTemperatureView;
 OutdoorTemperatureView outdoorTemperatureView;
 
-WeatherView humidityView(WeatherView::Kind::Humidity);
-WeatherView pressureView(WeatherView::Kind::Pressure);
+OutdoorHumidityView humidityView;
+PressureView pressureView;
 TextView textView;
 GlobalAppearanceConfig globalAppearance;
 BackgroundTimeline globalBackgroundTimeline;
@@ -192,8 +193,8 @@ void applyDisplaySettings()
     dateView.configure(views.date, displayConfig.dateFormat, nowMs);
     indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, nowMs);
     outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, nowMs);
-    humidityView.configure(displayConfig, nowMs);
-    pressureView.configure(displayConfig, nowMs);
+    humidityView.configure(views.humidity, nowMs);
+    pressureView.configure(views.pressure, displayConfig.pressureUnit, nowMs);
     textView.configure(views.text, nowMs);
     applyAppearance(displayConfig);
     displayEngine.configureManualViewTimeout(displayConfig.manualViewTimeoutMs);
@@ -491,8 +492,8 @@ bool initializeApplicationConfiguration()
     dateView.configure(views.date, config->display.dateFormat);
     indoorTemperatureView.configure(views.indoor, config->display.temperatureUnit);
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
-    humidityView.configure(config->display);
-    pressureView.configure(config->display);
+    humidityView.configure(views.humidity);
+    pressureView.configure(views.pressure, config->display.pressureUnit);
     textView.configure(views.text);
     applyAppearance(config->display);
     settingsView.applyAppearanceSettings(config->display);

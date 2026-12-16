@@ -5,13 +5,13 @@
 #include "../events/EventListener.h"
 #include "../services/WeatherData.h"
 
-class WeatherView : public View, public EventListener
+#include <cmath>
+
+class PressureView final : public View, public EventListener
 {
 public:
-    enum class Kind { Humidity, Pressure };
-    explicit WeatherView(Kind kind) : _kind(kind), _config(MatrixColors::White) {}
     const char* name() const override;
-    void configure(const DisplayConfig& display, uint64_t nowMs = 0);
+    void configure(const WeatherViewConfig& config, PressureUnit unit, uint64_t nowMs = 0);
     void onEvent(const Event& event) override;
     void render(Graphics& graphics, uint64_t nowMs) override;
 
@@ -20,8 +20,7 @@ protected:
     const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
 
 private:
-    const Kind _kind;
-    WeatherViewConfig _config;
+    WeatherViewConfig _config{MatrixColors::White};
     PressureUnit _unit = PressureUnit::HPa;
     float _value = NAN;
     PressureTrend _trend = PressureTrend::Unknown;

@@ -1,0 +1,19 @@
+{
+  "files.exclude": {
+    "**/.pio": true,
+    "**/build": true,
+    "**/.espressif": true,
+    "**/managed_components": true
+  },
+  "search.exclude": {
+    "**/.pio": true,
+    "**/build": true,
+    "**/.espressif": true,
+    "**/managed_components": true
+  },
+  "files.watcherExclude": {
+    "**/.pio/**": true,
+    "**/build/**": true,
+    "**/.espressif/**": true
+  }
+}

@@ -40,6 +40,10 @@ namespace
         {{static_cast<uint8_t>(TemperatureUnit::Celsius)}, "CELSIUS"},
         {{static_cast<uint8_t>(TemperatureUnit::Fahrenheit)}, "FAHRENHEIT"}
     };
+    constexpr EditorChoice PressureChoices[] = {{{0}, "hPa"}, {{1}, "inHg"}};
+    constexpr EditorBinding PressureUnitEditor{
+        SettingProperty::PressureUnit, EditorType::Enumeration, PressureChoices, 2
+    };
     constexpr EditorBinding TemperatureUnitEditor{
         SettingProperty::TemperatureUnit, EditorType::Enumeration, TemperatureChoices, 2
     };
@@ -50,7 +54,9 @@ namespace
         {SettingProperty::DateMode, EditorType::Enumeration, ViewModeChoices, 3},
         {SettingProperty::IndoorMode, EditorType::Enumeration, ViewModeChoices, 3},
         {SettingProperty::OutdoorMode, EditorType::Enumeration, ViewModeChoices, 3},
-        {SettingProperty::TextMode, EditorType::Enumeration, ViewModeChoices, 3}
+        {SettingProperty::TextMode, EditorType::Enumeration, ViewModeChoices, 3},
+        {SettingProperty::HumidityMode, EditorType::Enumeration, ViewModeChoices, 3},
+        {SettingProperty::PressureMode, EditorType::Enumeration, ViewModeChoices, 3}
     };
     constexpr EditorBinding PresenceEnabledEditor{SettingProperty::PresenceEnabled, EditorType::Boolean};
     constexpr EditorBinding PresenceTimeoutEditor{
@@ -235,12 +241,16 @@ namespace
         {NormalViewIds[1], "Date", Type::Submenu, &ViewMenu<1>::Definition},
         {NormalViewIds[2], "Indoor Temperature", Type::Submenu, &ViewMenu<2>::Definition},
         {NormalViewIds[3], "Outdoor Temperature", Type::Submenu, &ViewMenu<3>::Definition},
-        {NormalViewIds[4], "Text", Type::Submenu, &ViewMenu<4>::Definition}
+        {NormalViewIds[4], "Text", Type::Submenu, &ViewMenu<4>::Definition},
+        {NormalViewIds[5], "Outdoor Humidity", Type::Submenu, &ViewMenu<5>::Definition},
+        {NormalViewIds[6], "Atmospheric Pressure", Type::Submenu, &ViewMenu<6>::Definition}
     };
     constexpr MenuItem FormatItems[] = {
         {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor},
         {"temperatureUnit", "Temperature Unit", Type::Enumeration, nullptr, MenuAction::None,
-         nullptr, &TemperatureUnitEditor}
+         nullptr, &TemperatureUnitEditor},
+        {"pressureUnit", "Pressure Unit", Type::Enumeration, nullptr, MenuAction::None,
+         nullptr, &PressureUnitEditor}
     };
     constexpr MenuItem PresenceItems[] = {
         {"presenceEnabled", "Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &PresenceEnabledEditor},

@@ -1,4 +1,5 @@
 #include "../diagnostics/StartupHeapTrace.h"
+#include "../diagnostics/OperationHeapTrace.h"
 #include "WeatherService.h"
 #include "OutdoorTemperatureFixture.h"
 
@@ -41,37 +42,6 @@ bool WeatherService::begin()
 bool WeatherService::takeResolution(Resolution& resolution)
 {
     return _resolutionQueue && xQueueReceive(_resolutionQueue, &resolution, 0) == pdTRUE;
-}
-
-bool WeatherService::tryBeginLocationPersistence()
-{
-    return tryBeginHttps(0);
-}
-
-void WeatherService::finishLocationPersistence(uint64_t generation)
-{
-    portENTER_CRITICAL(&_locationLock);
-    _completedLocation = generation;
-    _locationOperationActive = false;
-    portEXIT_CRITICAL(&_locationLock);
-}
-
-bool WeatherService::tryBeginHttps(uint64_t pendingLocation)
-{
-    portENTER_CRITICAL(&_locationLock);
-    const bool ready = !_locationOperationActive &&
-        (!pendingLocation || _completedLocation == pendingLocation);
-    if (ready)
-        _locationOperationActive = true;
-    portEXIT_CRITICAL(&_locationLock);
-    return ready;
-}
-
-void WeatherService::finishHttps()
-{
-    portENTER_CRITICAL(&_locationLock);
-    _locationOperationActive = false;
-    portEXIT_CRITICAL(&_locationLock);
 }
 
 void WeatherService::reportHealth() const
@@ -128,35 +98,58 @@ void WeatherService::run()
         vTaskDelay(pdMS_TO_TICKS(250));
     }
 #else
-    uint64_t requestFinishedMs = 0;
-    uint32_t retryAfterMs = 0;
-    bool retrying = false;
-    bool terminalLocation = false;
-    uint64_t pendingLocation = 0;
+    using Scheduler = OperationScheduler;
+    enum class LookupState : uint8_t { Pending, AwaitingSave, Terminal };
+    LookupState lookup = LookupState::Pending;
+    uint64_t lookupFinishedMs = 0;
+    uint32_t lookupRetryAfterMs = 0;
+    uint64_t durableGeneration = 0;
+    uint64_t retrievalFinishedMs = 0;
+    uint32_t retrievalRetryAfterMs = 0;
+    bool retrievalRetrying = false;
+    bool refreshPending = false;
+    Scheduler::IntentToken intent;
+    const auto cancelIntent = [&]
+    {
+        if (intent.generation)
+        {
+            _scheduler.cancel(intent);
+            intent = {};
+        }
+    };
     const auto refresh = [&]
     {
-        LocationResolutionRequest request;
+        LocationResolutionRequest request{};
         const uint32_t previousEpoch = _epoch;
-        if (!_configuration.copyWeatherConfig(_config, request, _epoch, _revision))
+        const uint64_t previousDurable = durableGeneration;
+        const bool wasEnabled = _config.enabled;
+        if (!_configuration.copyWeatherConfig(_config, request, _epoch, _revision, &durableGeneration))
             return;
-        if (request.generation != _generation || (_epoch != previousEpoch && !pendingLocation))
+
+        if (request.generation != _generation || (_config.enabled && !wasEnabled && lookup == LookupState::Terminal))
         {
-            _location = request.location;
-            pendingLocation = 0;
+            lookup = LookupState::Pending;
+            lookupFinishedMs = 0;
         }
-        if (_epoch != previousEpoch)
+        if (!_config.enabled || request.generation != _generation || _epoch != previousEpoch ||
+            durableGeneration != previousDurable)
+            cancelIntent();
+
+        if (_epoch != previousEpoch || durableGeneration != previousDurable || wasEnabled != _config.enabled)
         {
             _latest = {};
             _sampleAgeMs = 0;
             _status.store(_latest.status);
             _retrieved.store(false);
             _pendingEvent = true;
-            requestFinishedMs = 0;
-            terminalLocation = false;
+            retrievalFinishedMs = 0;
+            retrievalRetrying = false;
+            refreshPending = _config.enabled && durableGeneration;
             setState(_config.enabled ? State::Waiting : State::Disabled);
         }
+        _location = request.location;
         _generation = request.generation;
-        _resolved.store(_location.resolved);
+        _resolved.store(durableGeneration != 0);
     };
     _pendingEvent = true;
     for (;;)
@@ -182,80 +175,108 @@ void WeatherService::run()
         publishPending();
         _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
 
-        if (_config.enabled && !terminalLocation)
+        if (_config.enabled && durableGeneration && retrievalFinishedMs &&
+            now - retrievalFinishedMs >= (retrievalRetrying
+                ? std::max(_config.retryIntervalMs, retrievalRetryAfterMs) : _config.updateIntervalMs))
+            refreshPending = true;
+
+        const bool geocode = !_location.resolved && lookup == LookupState::Pending &&
+            (!lookupFinishedMs || now - lookupFinishedMs >= std::max(_config.retryIntervalMs, lookupRetryAfterMs));
+        const bool retrieve = durableGeneration && refreshPending;
+        if (!_config.enabled || WiFi.status() != WL_CONNECTED || _clock.getMode() != DateTimeMode::Ntp ||
+            !_clock.hasSynchronized() || utc < 1704067200)
         {
-            if (WiFi.status() != WL_CONNECTED || _clock.getMode() != DateTimeMode::Ntp ||
-                !_clock.hasSynchronized() || utc < 1704067200)
+            cancelIntent();
+            setState(_config.enabled ? State::Waiting : State::Disabled);
+        }
+        else if (geocode || retrieve)
+        {
+            if (!intent.generation)
+                intent = _scheduler.request(Scheduler::Producer::Weather,
+                    geocode ? Scheduler::Operation::WeatherGeocoding : Scheduler::Operation::WeatherRetrieval,
+                    Scheduler::Priority::Low, Scheduler::nowMs());
+            Scheduler::Lease permit(_scheduler, _scheduler.tryAcquire(intent, Scheduler::nowMs()));
+            if (permit)
             {
-                setState(State::Waiting);
-            }
-            else if (!requestFinishedMs || now - requestFinishedMs >= (retrying
-                ? std::max(_config.retryIntervalMs, retryAfterMs) : _config.updateIntervalMs))
-            {
-                if (!tryBeginHttps(pendingLocation))
-                {
-                    if (pendingLocation)
-                        setState(State::Persisting);
-                    vTaskDelay(pdMS_TO_TICKS(250));
-                    continue;
-                }
-                const uint32_t startedEpoch = _epoch;
-                const uint64_t startedGeneration = _generation;
-                FetchResult result{FetchStatus::Success};
-                if (!_location.resolved)
+                intent = {};
+                const auto startedEpoch = _epoch;
+                const auto lookupGeneration = _generation;
+                const auto committedGeneration = durableGeneration;
+                if (geocode)
                 {
                     setState(State::Resolving);
                     LocationConfig resolved;
                     STARTUP_HEAP_ONCE("geocode.first.before");
-                    result = LocationResolver::resolve(_location, _config.requestTimeoutMs, resolved);
+                    const auto result = [&]
+                    {
+                        OperationHeapTrace heapTrace("location.resolve");
+                        const auto fetched = LocationResolver::resolve(_location, _config.requestTimeoutMs, resolved);
+                        heapTrace.setResult(fetched.status == FetchStatus::Success ? "success" :
+                            fetched.status == FetchStatus::Retry ? "retry" :
+                            fetched.status == FetchStatus::InvalidResponse ? "invalid_response" : "failed");
+                        return fetched;
+                    }();
                     STARTUP_HEAP_ONCE("geocode.first.cleaned");
-                    finishHttps();
+                    permit.reset();
                     refresh();
-                    if (_epoch != startedEpoch || _generation != startedGeneration)
+                    if (!_config.enabled || _generation != lookupGeneration)
                         continue;
                     if (result.status == FetchStatus::Success)
                     {
-                        const Resolution message{resolved, startedGeneration};
+                        const Resolution message{resolved, lookupGeneration};
                         if (xQueueOverwrite(_resolutionQueue, &message) == pdPASS)
                         {
-                            pendingLocation = startedGeneration;
-                            requestFinishedMs = 0;
-                            _location = resolved;
-                            _resolved.store(true);
-                            setState(State::Persisting);
+                            lookup = LookupState::AwaitingSave;
+                            if (_config.enabled)
+                                setState(State::Persisting);
                         }
                     }
-                    else if (result.status != FetchStatus::Retry)
+                    else if (result.status == FetchStatus::Retry)
                     {
-                        terminalLocation = true;
-                        setState(State::Unresolved);
+                        lookupFinishedMs = monotonicMs();
+                        lookupRetryAfterMs = result.retryAfterMs;
+                        if (_config.enabled)
+                            setState(State::Retrying);
+                    }
+                    else
+                    {
+                        lookup = LookupState::Terminal;
+                        if (_config.enabled)
+                            setState(State::Unresolved);
                         Serial.printf("[LOCATION] Lookup stopped, result %u\r\n",
                                       static_cast<unsigned>(result.status));
                     }
                 }
                 else
                 {
-                    // Stay in Ready/Retrying between follow-up requests to
-                    // keep serial output focused on service transitions.
+                    refreshPending = false;
                     if (!_retrieved.load() && _state.load() != State::Retrying)
                         setState(State::Retrieving);
                     WeatherData observation;
                     STARTUP_HEAP_ONCE("weather.first.before");
-                    result = _provider.fetchCurrent(_location, _config.requestTimeoutMs, observation);
+                    auto result = [&]
+                    {
+                        OperationHeapTrace heapTrace("weather.fetch");
+                        const auto fetched = _provider.fetchCurrent(_location, _config.requestTimeoutMs, observation);
+                        heapTrace.setResult(fetched.status == FetchStatus::Success ? "success" :
+                            fetched.status == FetchStatus::Retry ? "retry" :
+                            fetched.status == FetchStatus::InvalidResponse ? "invalid_response" : "failed");
+                        return fetched;
+                    }();
                     STARTUP_HEAP_ONCE("weather.first.cleaned");
-                    finishHttps();
+                    permit.reset();
                     const auto received = monotonicMs();
                     refresh();
-                    if (_epoch != startedEpoch)
+                    if (!_config.enabled || _epoch != startedEpoch || durableGeneration != committedGeneration)
                         continue;
+
                     if (result.status == FetchStatus::Success)
                     {
                         const auto ageSeconds = std::max<int64_t>(0, time(nullptr) - observation.observedUtc);
                         auto ageMs = static_cast<uint64_t>(ageSeconds) * 1000;
                         if (_latest.status != WeatherStatus::Unavailable && observation.observedUtc == _latest.observedUtc)
                             ageMs = std::max(ageMs, _sampleAgeMs + received - _latest.receivedMs);
-                        if (ageMs >= _config.staleTimeoutMs ||
-                            observation.observedUtc < _latest.observedUtc)
+                        if (ageMs >= _config.staleTimeoutMs || observation.observedUtc < _latest.observedUtc)
                         {
                             result.status = FetchStatus::InvalidResponse;
                         }
@@ -281,22 +302,26 @@ void WeatherService::run()
                             publishPending();
                             _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
                             setState(State::Ready);
-                            requestFinishedMs = received;
-                            retrying = false;
                         }
                     }
-                }
-                if (result.status != FetchStatus::Success && !terminalLocation)
-                {
-                    if (_state.load() != State::Retrying)
-                        Serial.printf("[WEATHER] Request failed, result %u, HTTP status %d\r\n",
-                                      static_cast<unsigned>(result.status), result.httpStatus);
-                    setState(State::Retrying);
-                    requestFinishedMs = monotonicMs();
-                    retryAfterMs = result.retryAfterMs;
-                    retrying = true;
+                    retrievalFinishedMs = received;
+                    retrievalRetrying = result.status != FetchStatus::Success;
+                    retrievalRetryAfterMs = result.retryAfterMs;
+                    if (retrievalRetrying)
+                    {
+                        if (_state.load() != State::Retrying)
+                            Serial.printf("[WEATHER] Request failed, result %u, HTTP status %d\r\n",
+                                          static_cast<unsigned>(result.status), result.httpStatus);
+                        setState(State::Retrying);
+                    }
                 }
             }
+        }
+        else
+        {
+            cancelIntent();
+            if (!durableGeneration && (lookup == LookupState::AwaitingSave || _location.resolved))
+                setState(State::Persisting);
         }
         vTaskDelay(pdMS_TO_TICKS(250));
     }

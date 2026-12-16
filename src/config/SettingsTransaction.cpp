@@ -9,7 +9,7 @@ EditableSettings EditableSettings::from(const ApplicationConfig& config)
             config.display.views.modes(), presence.enabled, presence.inactivityTimeoutMs,
             presence.inactiveMode, presence.dimBrightnessPercent, ambient.enabled, ambient.staleTimeoutMs,
             config.display.temperatureUnit, config.sensors.temperature.enabled,
-            config.sensors.temperature.staleTimeoutMs};
+            config.display.pressureUnit, config.sensors.temperature.staleTimeoutMs};
     result.foreground = config.display.appearance.foreground;
     result.background = config.display.appearance.solid;
     if (config.display.appearance.foregroundEnabled) result.foregroundFlags |= MasterAppearanceBit;
@@ -70,6 +70,7 @@ SettingValue EditableSettings::get(SettingProperty property) const
         case SettingProperty::PresenceDimBrightness: return uint32_t{presenceDimBrightnessPercent};
         case SettingProperty::AmbientLightEnabled: return ambientLightEnabled;
         case SettingProperty::TemperatureUnit: return ChoiceValue{static_cast<uint8_t>(temperatureUnit)};
+        case SettingProperty::PressureUnit: return ChoiceValue{static_cast<uint8_t>(pressureUnit)};
         case SettingProperty::TemperatureEnabled: return temperatureEnabled;
         default:
         {
@@ -163,6 +164,14 @@ bool EditableSettings::set(SettingProperty property, const SettingValue& value)
                 return true;
             }
             break;
+        case SettingProperty::PressureUnit:
+            if (const auto* unit = std::get_if<ChoiceValue>(&value);
+                unit && unit->code <= static_cast<uint8_t>(PressureUnit::InHg))
+            {
+                pressureUnit = static_cast<PressureUnit>(unit->code);
+                return true;
+            }
+            break;
         case SettingProperty::TemperatureEnabled:
             if (const auto* enabled = std::get_if<bool>(&value))
             {
@@ -242,6 +251,7 @@ void EditableSettings::apply(ApplicationConfig& config) const
     presence.inactiveMode = presenceInactiveMode;
     presence.dimBrightnessPercent = presenceDimBrightnessPercent;
     config.sensors.ambientLight.enabled = ambientLightEnabled;
+    config.display.pressureUnit = pressureUnit;
     config.display.temperatureUnit = temperatureUnit;
     config.sensors.temperature.enabled = temperatureEnabled;
 }
@@ -254,7 +264,7 @@ bool EditableSettings::operator==(const EditableSettings& other) const
            presenceEnabled == other.presenceEnabled && presenceInactivityTimeoutMs == other.presenceInactivityTimeoutMs &&
            presenceInactiveMode == other.presenceInactiveMode && presenceDimBrightnessPercent == other.presenceDimBrightnessPercent &&
            ambientLightEnabled == other.ambientLightEnabled &&
-           temperatureUnit == other.temperatureUnit && temperatureEnabled == other.temperatureEnabled &&
+           pressureUnit == other.pressureUnit && temperatureUnit == other.temperatureUnit && temperatureEnabled == other.temperatureEnabled &&
            foreground == other.foreground && background == other.background &&
            foregroundFlags == other.foregroundFlags && backgroundFlags == other.backgroundFlags;
 }

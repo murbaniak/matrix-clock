@@ -95,17 +95,23 @@ public:
     EditableSettings editableSettings() const;
     ConfigurationUpdateResult applySetting(const SettingChange& change, uint64_t nowMs,
                                            const ViewRegistry& registry, uint8_t* appendedView = nullptr);
+    bool settingsSavePending() const { return _settingsSave.pending(); }
     bool settingsSaveReady(uint64_t nowMs) const { return _settingsSave.ready(nowMs); }
     ConfigurationUpdateResult persistSettings(uint64_t nowMs, const ViewRegistry& registry,
-                                              const BrightnessChange& brightness);
+                                              const BrightnessChange& brightness,
+                                              const LocationConfig* resolved = nullptr,
+                                              uint64_t lookupGeneration = 0);
 
     ConfigurationUpdateResult flushForRestart(uint64_t nowMs, const ViewRegistry& registry,
                                              const BrightnessChange& brightness);
     ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation,
                                            bool prepareOnly = false);
     LocationResolutionRequest locationResolutionRequest() const;
+    // With durableGeneration, copy the full snapshot even at the same revision.
+    // Zero means the current location has no confirmed durable coordinates.
     bool copyWeatherConfig(WeatherConfig& config, LocationResolutionRequest& request,
-                           uint32_t& epoch, uint32_t& revision) const;
+                           uint32_t& epoch, uint32_t& revision,
+                           uint64_t* durableGeneration = nullptr) const;
     uint32_t weatherEpoch() const { return _weatherEpoch; }
     bool weatherEnabled() const { return _config.services.weather.enabled; }
     const BrightnessConfig& brightnessConfig() const { return _config.display.brightness; }
@@ -131,6 +137,8 @@ private:
         std::unique_ptr<ApplicationConfig> patchCandidate = {}, bool replaceSequence = false);
     void loadCredentials();
     ConfigurationUpdateResult checkUpdate(uint32_t expectedRevision) const;
+    bool matchesResolution(const LocationConfig& location, uint64_t generation) const;
+    uint64_t durableLocationGeneration() const;
 
     ConfigurationStorage* _configurationStorage = nullptr;
     CredentialStorage* _credentialStorage = nullptr;
@@ -149,6 +157,7 @@ private:
     ConfigurationRuntime _runtime = ConfigurationRuntime::NoLiveChange;
     bool _saveFailed = false;
     bool _hasPersistedConfig = false;
+    bool _savedLocationKnown = false;
     uint8_t _pendingSequenceAppends = 0;
     DeferredSave _settingsSave;
     WiFiCredentials _wifiCredentials{};

@@ -8,6 +8,8 @@
 
 namespace
 {
+    constexpr size_t MaxWeatherBodyBytes = 4096;
+
     WeatherCondition normalizeCondition(int code)
     {
         using C = WeatherCondition;
@@ -46,6 +48,38 @@ namespace
         output = static_cast<float>(number);
         return true;
     }
+
+    PressureTrend forecastTrend(JsonVariantConst root, int64_t target, float current)
+    {
+        const auto units = root["hourly_units"].as<JsonObjectConst>();
+        const auto times = root["hourly"]["time"].as<JsonArrayConst>();
+        const auto values = root["hourly"]["pressure_msl"].as<JsonArrayConst>();
+        if (!hasUnit(units, "time", "unixtime") || !hasUnit(units, "pressure_msl", "hPa") ||
+            times.size() != values.size())
+            return PressureTrend::Unknown;
+
+        // Quarter-hour observations can fall between two UTC forecast hours.
+        const int64_t lower = target - target % 3600;
+        float before = NAN, after = NAN;
+        for (size_t i = 0; i < times.size(); ++i)
+        {
+            if (!times[i].is<int64_t>())
+                continue;
+            const auto stamp = times[i].as<int64_t>();
+            if (stamp != lower && (target == lower || stamp != lower + 3600))
+                continue;
+            float& pressure = stamp == lower ? before : after;
+            if (std::isfinite(pressure) || !readNumber(values[i], 800, 1100, pressure))
+                return PressureTrend::Unknown;
+        }
+        if (!std::isfinite(before) || (target != lower && !std::isfinite(after)))
+            return PressureTrend::Unknown;
+        const double forecast = target == lower ? before :
+            before + (after - before) * ((target - lower) / 3600.0);
+        const double change = forecast - current;
+        return change > 1 ? PressureTrend::Rising :
+               change < -1 ? PressureTrend::Falling : PressureTrend::Stable;
+    }
 }
 
 bool OpenMeteoProvider::parseCurrent(JsonVariantConst root, int64_t nowUtc, WeatherData& data)
@@ -54,29 +88,33 @@ bool OpenMeteoProvider::parseCurrent(JsonVariantConst root, int64_t nowUtc, Weat
     const auto current = root["current"].as<JsonObjectConst>();
     if (!root["utc_offset_seconds"].is<int>() || root["utc_offset_seconds"].as<int>() != 0 ||
         !hasUnit(units, "time", "unixtime") ||
-        !hasUnit(units, "temperature_2m", "\xC2\xB0" "C") ||
-        !hasUnit(units, "apparent_temperature", "\xC2\xB0" "C") ||
-        !hasUnit(units, "relative_humidity_2m", "%") ||
-        !hasUnit(units, "wind_speed_10m", "km/h") ||
-        !hasUnit(units, "weather_code", "wmo code") ||
-        !current["time"].is<int64_t>() ||
-        !current["weather_code"].is<int>() ||
-        !current["is_day"].is<int>())
+        !current["time"].is<int64_t>())
         return false;
 
     WeatherData candidate;
     candidate.observedUtc = current["time"].as<int64_t>();
-    const auto day = current["is_day"].as<int>();
-    if (candidate.observedUtc < nowUtc - 172800 || candidate.observedUtc > nowUtc + 900 ||
-        (day != 0 && day != 1) ||
-        !readNumber(current["temperature_2m"], -200, 200, candidate.temperatureCelsius) ||
-        !readNumber(current["apparent_temperature"], -200, 200, candidate.apparentCelsius) ||
-        !readNumber(current["relative_humidity_2m"], 0, 100, candidate.humidityPercent) ||
-        !readNumber(current["wind_speed_10m"], 0, 2000, candidate.windKmh))
+    if (candidate.observedUtc < nowUtc - 172800 || candidate.observedUtc > nowUtc + 900)
         return false;
 
-    candidate.isDay = day == 1;
-    candidate.condition = normalizeCondition(current["weather_code"].as<int>());
+    if (hasUnit(units, "temperature_2m", "\xC2\xB0" "C"))
+        readNumber(current["temperature_2m"], -200, 200, candidate.temperatureCelsius);
+    if (hasUnit(units, "relative_humidity_2m", "%"))
+        readNumber(current["relative_humidity_2m"], 0, 100, candidate.humidityPercent);
+    if (hasUnit(units, "pressure_msl", "hPa") &&
+        readNumber(current["pressure_msl"], 800, 1100, candidate.pressureHpa))
+        candidate.trend = forecastTrend(root, candidate.observedUtc + 10800, candidate.pressureHpa);
+
+    if (!std::isfinite(candidate.temperatureCelsius) && !std::isfinite(candidate.humidityPercent) &&
+        !std::isfinite(candidate.pressureHpa))
+        return false;
+
+    if (hasUnit(units, "apparent_temperature", "\xC2\xB0" "C"))
+        readNumber(current["apparent_temperature"], -200, 200, candidate.apparentCelsius);
+    if (hasUnit(units, "wind_speed_10m", "km/h"))
+        readNumber(current["wind_speed_10m"], 0, 2000, candidate.windKmh);
+    candidate.isDay = current["is_day"] == 1;
+    if (hasUnit(units, "weather_code", "wmo code") && current["weather_code"].is<int>())
+        candidate.condition = normalizeCondition(current["weather_code"].as<int>());
     data = candidate;
     return true;
 }
@@ -87,15 +125,16 @@ FetchResult OpenMeteoProvider::fetchCurrent(
     if (!location.resolved || !validCoordinates(location.latitude, location.longitude))
         return {FetchStatus::InvalidResponse};
 
-    char url[320];
+    char url[352];
     std::snprintf(url, sizeof(url),
         "https://api.open-meteo.com/v1/forecast?latitude=%.8f&longitude=%.8f"
-        "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m"
+        "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,pressure_msl"
+        "&hourly=pressure_msl&forecast_hours=5"
         "&temperature_unit=celsius&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT",
         location.latitude, location.longitude);
 
     JsonDocument response;
-    const auto result = fetchOpenMeteoJson(url, timeoutMs, response);
+    const auto result = fetchOpenMeteoJson(url, timeoutMs, MaxWeatherBodyBytes, response);
     if (result.status != FetchStatus::Success)
         return result;
     return {parseCurrent(response.as<JsonVariantConst>(), time(nullptr), data)

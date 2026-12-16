@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 ASSETS = ("index.html", "styles.css", "app.js", "provision.html")
 GZIP_LEVEL = 6
-WEB_ASSET_BUDGET = 32 * 1024
+WEB_ASSET_BUDGET = 64 * 1024
 PACKER_ERROR = re.compile(r"\berror\b|file system is full|no more free space", re.I)
 
 

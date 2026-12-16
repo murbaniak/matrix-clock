@@ -7,6 +7,7 @@
 namespace
 {
     constexpr size_t MaxResults = 10;
+    constexpr size_t MaxGeocodingBodyBytes = 16384;
 
     char* encode(const char* input, char* output)
     {
@@ -98,7 +99,7 @@ FetchResult LocationResolver::resolve(const LocationConfig& query, uint32_t time
     std::snprintf(end, sizeof(url) - (end - url), suffix, query.countryCode);
 
     JsonDocument response;
-    const auto result = fetchOpenMeteoJson(url, timeoutMs, response);
+    const auto result = fetchOpenMeteoJson(url, timeoutMs, MaxGeocodingBodyBytes, response);
     if (result.status != FetchStatus::Success)
         return result;
     return {select(response.as<JsonVariantConst>(), query, location)};

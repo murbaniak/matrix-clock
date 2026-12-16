@@ -14,7 +14,7 @@ pio run -e esp32dev_wokwi
 
 [configure_filesystem.py](../scripts/configure_filesystem.py) combines
 the common [web sources](../web) with the selected profile's configuration.
-Both profiles verify the same gzip assets against the 32 KiB compressed
+Both profiles verify the same gzip assets against the 64 KiB compressed
 cap. Normal builds check the input and image fingerprints; explicit
 `buildfs` verifies a fresh candidate. [Wokwi flash preparation](../scripts/prepare_wokwi.py)
 stages `boot_app0.bin` and verifies the simulator's flash artifacts.
@@ -2229,3 +2229,31 @@ Declare the renderer and append its stable ID, display name and function to
 `EffectRegistry.h`. Keep existing entries in order. The codec, REST metadata,
 web selector and physical menu consume that registry. Add focused frame,
 speed and edge-case tests in the rendering fixture.
+
+## Step 39.3 weather acceptance
+
+Use standard Wokwi Basic with live WeatherService. Use a disposable copy
+for migration and recovery tests. Keep profile credentials out of evidence.
+
+| ID | Check |
+| --- | --- |
+| WX-01 | Boot a customized schema 21 copy. Confirm schema 22, unchanged original rows and settings, then two Manual rows at zero duration. Reboot after save. |
+| WX-02 | Before acquisition verify placeholders. After synchronization compare Dashboard with GET `/api/v1/sensors`. Check humidity, pressure, unit and forecast trend. |
+| WX-03 | Step through both views manually. Confirm automatic cycling skips them. Give one a positive duration and set Auto, then restore Manual. |
+| WX-04 | Change Pressure Unit from the physical menu and web editor. Confirm immediate matrix and Dashboard conversion on the same sample and persistence after reboot. |
+| WX-05 | Check cyan droplet and yellow trend, centered static text, 27-column Bounce and Loop. Verify local and global foreground and animated background inheritance. |
+| WX-06 | Disable and restore weather. Confirm unavailable placeholders and recovery. Check invalid PATCH rejection and saved state. Record free heap and Weather task headroom after HTTPS. |
+
+### Step 39.3.2.5 functional acceptance
+
+The reported browser acceptance passed startup, authentication, configuration,
+restart, factory reset and conflict recovery. The focused weather location
+change followed by a time zone change also passed. For a retest, capture both
+PATCH admissions, their operation results and the authoritative configuration
+reads. Keep application and persistence evidence separate. See the
+[current acceptance scope](PROJECT_STATUS.md#step-39325-asynchronous-mutations-and-resource-serialization)
+for resource and filesystem limits and deferred validation.
+
+Operation heap tracing is opt-in via `MATRIX_OPERATION_HEAP_TRACE` and is
+off in the normal profiles. Its minimum is system-wide within the measured
+window. The weather response body cap is 4 KiB and geocoding retains 16 KiB.

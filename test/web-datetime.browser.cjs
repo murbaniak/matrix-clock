@@ -15,6 +15,7 @@ const headers = {
 async function check(browser, locale, hour) {
   const page = await browser.newPage({ locale, timezoneId: 'Europe/Berlin' });
   const errors = [];
+  config.display.pressureUnit = locale === 'en-US' ? 'inHg' : 'hPa';
   page.on('pageerror', error => errors.push(error.message));
   const ntp = {
     status: 'waiting', hasSynchronized: false, successfulSyncCount: 0,
@@ -22,7 +23,7 @@ async function check(browser, locale, hour) {
   };
   config.device.location = { ...config.device.location, name: 'Zurich', latitude: 47.37, longitude: 8.55 };
   const sensors = {
-    weather: { status: 'valid', celsius: 10, ageMs: 2000 },
+    weather: { status: 'valid', celsius: 10, humidityPercent: 0, pressureHpa: 1018, pressureTrend: 'stable', ageMs: 2000 },
     indoorTemperature: { status: 'valid', celsius: 24, ageMs: 1000 },
     ambientLight: { status: 'disabled', lux: null, ageMs: null },
     presence: { status: 'unavailable', moving: null, stationary: null, ageMs: null }
@@ -59,7 +60,8 @@ async function check(browser, locale, hour) {
       ['#display', '#sensors', '#services', '#clock-weather', '#system-network', '#system']);
     assert.deepEqual(await dashboard.locator('.panel').nth(3).locator('dt').allTextContents()
       .then(labels => labels.map(label => label.trim())),
-    ['Weather status', 'Outdoor temperature', 'Resolved location', 'Sample age']);
+    ['Weather status', 'Outdoor temperature', 'Outdoor humidity', 'Atmospheric pressure',
+      'Pressure trend (3 h)', 'Resolved location', 'Sample age']);
     const columns = () => cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
     await page.setViewportSize({ width: 1280, height: 900 });
     let positions = await columns();
@@ -78,6 +80,9 @@ async function check(browser, locale, hour) {
     assert.equal(await value('ntp-age').textContent(), '\u2014');
     await expect('weather-location', 'Zurich');
     await expect('weather', 'Valid');
+    await expect('humidity', '0%');
+    await expect('pressure', locale === 'en-US' ? '30.1 inHg' : '1018 hPa');
+    await expect('trend', 'Stable');
     await expect('outdoor-age', '2 s');
     await expect('light', 'Disabled');
     await expect('presence', 'Unavailable');
@@ -104,13 +109,15 @@ async function check(browser, locale, hour) {
     assert.equal(effective.hour12, locale === 'en-US');
     console.log(locale + ' effective hour cycle: ' + effective.hourCycle);
     assert.equal(await dashboard.locator('[data-status-icon="ntp"]').getAttribute('href'), '#icon-success');
-    Object.assign(sensors.weather, { status: 'stale', celsius: null, ageMs: 7200000 });
+    Object.assign(sensors.weather, { status: 'stale', celsius: null, humidityPercent: null,
+      pressureHpa: null, pressureTrend: 'unknown', ageMs: 7200000 });
 
     Object.assign(ntp, { status: 'overdue', syncAgeMs: 31000 });
     await page.clock.runFor(11000);
     await expect('ntp', 'Overdue');
     await expect('ntp-age', '31 s');
     await expect('weather', 'Stale');
+    for (const key of ['humidity', 'pressure', 'trend']) await expect(key, '\u2014');
     assert.equal(await value('outdoor').textContent(), '\u2014');
     assert.equal(await dashboard.locator('[data-status-icon="weather"]').getAttribute('href'), '#icon-warning');
     for (const state of ['invalid', 'unavailable', 'disabled']) {

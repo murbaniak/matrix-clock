@@ -1,5 +1,7 @@
 # Project status
 
+Step 39.3 is implemented and [open for manual acceptance](DEVELOPMENT.md#step-393-weather-acceptance). See the verification record at the end of this file.
+
 Steps 33–37 and 38.1–38.3 are complete within their accepted software and
 Wokwi scopes. Step 38.4 and parent Step 38 are complete. The
 [software candidate](RELEASE_CANDIDATE.md) is accepted for commissioning.
@@ -5342,3 +5344,69 @@ until its mode is changed. Current validation is consistent with the
 configuration contract. Step 32 commissioning remains open, including the RMT
 persistence corruption investigation and the separate historical pre-POST
 restart stall.
+
+### Step 39.3 outdoor humidity and atmospheric pressure
+
+Implemented on `main` against `81641c0c740f6ad9ba5ca6f121cb9f18e4fea84b`.
+**Open for manual acceptance.** Schema 22 adds two Manual views and live
+pressure units. Current readings and the three-hour pressure trend share
+the existing weather acquisition and retained event. The font, event size
+limit, partition layout and live Production and Wokwi providers are unchanged.
+
+With `PLATFORMIO_BUILD_SRC_FLAGS` cleared, the main workspace command
+`pio run -e esp32dev -e esp32dev_wokwi -j 6` passed. The filesystem
+hook verified and packaged both 131,072 B LittleFS images with schema 22
+defaults of 12,413 B and 12,414 B respectively. The four gzip web assets
+total 30,329 B (+223 B), leaving 2,439 B under the 32,768 B limit.
+
+| Basic profile | Static RAM (change from 39.2) | Application flash (change) | Slot remaining |
+| --- | ---: | ---: | ---: |
+| Production | 78,604 B (+1,096) | 1,425,646 B (+13,260) | 540,434 B |
+| Wokwi | 77,300 B (+1,096) | 1,408,066 B (+13,256) | 558,014 B |
+
+The first compile exposed a 68 B settings event. Reordering the fields
+restored the 64 B limit. Host checks used MSVC C++17 and disposable
+in-memory LittleFS and NVS substitutes in the main workspace.
+
+- `.pio\393host\compile.cmd` passed schema 21 migration from fixtures
+  reconstructed from both profile defaults, including a full 32-row
+  sequence, schema 22 round-trip, validation, manual selection, automatic
+  exclusion, REST PATCH, physical-menu setting transactions and persistence.
+  The fixtures were not legacy firmware exports.
+- `.pio\393host\weather.cmd` ran [weather-views-host.cpp](../test/weather-views-host.cpp)
+  against the provider parser, REST read model and real framebuffer code.
+  Independent validity, stale recovery, 0 and 100 percent, trend thresholds,
+  out-of-order times, interpolation, missing data, unit changes, rounding,
+  masks, widths, Bounce, Loop and foreground inheritance passed. Both
+  command wrappers are local build artifacts.
+- `node --test test/web-configuration.test.cjs` passed 14/14.
+  `node test/web-datetime.browser.cjs` passed in three Chrome locales.
+  `node test/web-shared-draft.browser.cjs` passed the combined view-mode
+  and pressure-unit PATCH. Both used mocked HTTP responses. OpenAPI YAML
+  parsing and field checks passed. `git diff --check` passed.
+
+No live Wokwi or physical run, Extended or Full diagnostics, or stress loop
+was performed. Confirm live HTTPS, runtime heap and stack, physical controls,
+animated appearance, reboot persistence and visual output with
+[WX-01 through WX-06](DEVELOPMENT.md#step-393-weather-acceptance).
+The existing sequence editor usability issue and Step 32 findings remain open.
+
+### Step 39.3.2.5 asynchronous mutations and resource serialization
+
+**Functionally complete within the reported acceptance scope.** Browser startup,
+authentication, configuration, restart, factory reset and conflict recovery
+passed. The focused weather location change followed by a time zone change
+passed after the editor baseline and queued-edit corrections. The commit is
+still pending.
+
+The current filesystem footprint was validated with 128 KiB LittleFS, a
+64 KiB compressed web asset cap and the unchanged 16 KiB configuration file
+limit. Current resource utilization was accepted for the exercised workload.
+This acceptance does not establish worst-case writable capacity, precise
+scheduler contention timing, or coverage of unexercised exceptional paths.
+
+Deferred work includes worst-case LittleFS capacity validation, possible
+expansion to 256 KiB and further heap optimization when justified, exhaustive
+concurrency, fault-injection and long-duration testing, and physical ESP32
+resource validation. Reopen the original mutation outcome warning investigation
+only if it recurs.

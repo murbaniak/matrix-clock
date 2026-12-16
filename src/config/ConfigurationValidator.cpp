@@ -84,6 +84,8 @@ bool ConfigurationValidator::validate(
                         "Temperature stale timeout must exceed the sample interval");
     validatePresence(config.sensors.presence, result);
 
+    if (config.display.pressureUnit != PressureUnit::HPa && config.display.pressureUnit != PressureUnit::InHg)
+        result.addError(ValidationErrorCode::InvalidEnumValue, "display.pressureUnit", "Expected hPa or inHg");
     if (config.display.temperatureUnit != TemperatureUnit::Celsius &&
         config.display.temperatureUnit != TemperatureUnit::Fahrenheit)
         result.addError(ValidationErrorCode::InvalidEnumValue, "display.temperatureUnit",
@@ -641,6 +643,8 @@ void ConfigurationValidator::validateViews(
     validateAppearance(config.time.appearance, "display.views.time.appearance", result);
     validateAppearance(config.date.appearance, "display.views.date.appearance", result);
     validateAppearance(config.indoor.appearance, "display.views.indoor.appearance", result);
+    validateAppearance(config.humidity.appearance, "display.views.humidity.appearance", result);
+    validateAppearance(config.pressure.appearance, "display.views.pressure.appearance", result);
     validateAppearance(config.outdoor.appearance, "display.views.outdoor.appearance", result);
     if (!config.indoor.foreground.valid())
         result.addError(ValidationErrorCode::InvalidValue, "display.views.indoor.temperatureGradient",
@@ -651,7 +655,8 @@ void ConfigurationValidator::validateViews(
     validateAppearance(config.text.appearance, "display.views.text.appearance", result);
 
     const ViewDurationConfig durations[] = {config.time.duration, config.date.duration,
-        config.indoor.duration, config.outdoor.duration, config.text.duration};
+        config.indoor.duration, config.outdoor.duration, config.text.duration,
+        config.humidity.duration, config.pressure.duration};
     for (size_t i = 0; i < NormalViewCount; ++i)
     {
         const auto& duration = durations[i];

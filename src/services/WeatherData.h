@@ -1,6 +1,9 @@
 #pragma once
 
 #include "../events/Event.h"
+#include <cmath>
+
+enum class PressureTrend : uint8_t { Unknown, Rising, Falling, Stable };
 
 enum class WeatherCondition : uint8_t
 {
@@ -17,9 +20,11 @@ struct WeatherData
 {
     int64_t observedUtc = 0;
     uint64_t receivedMs = 0;
-    float temperatureCelsius = 0;
+    float temperatureCelsius = NAN;
     float apparentCelsius = 0;
-    float humidityPercent = 0;
+    float humidityPercent = NAN;
+    float pressureHpa = NAN;
+    PressureTrend trend = PressureTrend::Unknown;
     float windKmh = 0;
     WeatherCondition condition = WeatherCondition::Unknown;
     WeatherStatus status = WeatherStatus::Unavailable;

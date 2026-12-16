@@ -116,12 +116,12 @@ feedback. Physical runtime acceptance remains in Step 32.
 
 **Step 35.6 follow-up is complete.** Wokwi fresh-storage cold boots
 reproduced transient contention between location persistence and Weather
-HTTPS. RES-01 and the OperationScheduler decision remain with Step 32.
+HTTPS. Step 39.3.2.5 later implemented OperationScheduler. Physical RES-01
+verification remains with Step 32.
 
 **Step 35.7 follow-up is complete.** All four Wokwi startup trace runs
 passed after sequencing resolved-location persistence with Weather HTTPS.
-RES-01 retains its Step 32 physical verification scope. The
-OperationScheduler decision remains deferred.
+RES-01 retains its Step 32 physical verification scope.
 
 **Step 35.8 follow-up is complete.** Manual browser acceptance confirmed the
 Dashboard layout, card links, status indicators and Refresh behavior.
@@ -299,9 +299,11 @@ transactions. Factory reset remains a confirmed operation. See the
 
 Runtime location selection and live service configuration are implemented
 (LOC-01 and RT-02 in the accepted Wokwi scope). The provider-specific Berlin
-postcode limitation remains historical evidence. The [current candidate](RELEASE_CANDIDATE.md)
-uses a 32 KiB compressed web budget and 128 KiB LittleFS. Native recovery
-remains in Step 32.
+postcode limitation remains historical evidence. Step 39.3.2.5 retains
+128 KiB LittleFS and raises the compressed web budget to 64 KiB. The asynchronous
+mutations and browser reconciliation are functionally complete within the
+[reported acceptance scope](PROJECT_STATUS.md#step-39325-asynchronous-mutations-and-resource-serialization).
+Native recovery remains in Step 32.
 
 ## Step 32 physical hardware validation milestone
 
@@ -342,8 +344,8 @@ reference. The full checklist remains open.
   persistence, and confirm the overlap. Assess the minimum watermark,
   largest-block stability, heap recovery and long-duration resource stability.
   Compare physical cold boots with initialized NVS and LittleFS, fresh-storage
-  initialization and software restarts. Measure concurrent location persistence
-  and Weather HTTPS before deciding whether to implement OperationScheduler.
+  initialization and software restarts. Verify the implemented scheduler under
+  physical REST, location persistence and Weather HTTPS workloads.
   Check for allocation failures, watchdogs and stack exhaustion. Re-measure
   HTTP task stack and heap once authentication and mutation endpoints exist.
   Measure detailed custom-authentication and password derivation timing,
@@ -395,11 +397,10 @@ are proposed for Version 1.0. Inclusion in Version 1.0 requires scope approval.
   Step 39.2 implements independent five-anchor schema 21 gradients and the
   fixed-colour fallback. Complete with all 12 manual scenarios accepted.
 
-- **BOW-03 · Outdoor Humidity View.** Show relative humidity as a percentage
-  using Weather service data. Reuse the sequence and appearance mechanisms,
-  exclude it from the automatic sequence by default, and allow manual navigation
-  when enabled. Respect unavailable, invalid and stale readings. Exact default
-  mode, icon, layout and provider contract remain open.
+- **BOW-03 and atmospheric pressure (Step 39.3).** Implemented, pending
+  [manual acceptance](DEVELOPMENT.md#step-393-weather-acceptance).
+  Both views default to Manual and use the existing Weather service.
+  Pressure includes a three-hour forecast trend and live hPa/inHg selection.
 - **BOW-04 · Indoor Humidity View.** Apply the same percentage, sequence,
   appearance, manual navigation and measurement rules to an indoor view.
   A humidity-capable sensor is required because MAX6675 provides temperature
@@ -481,7 +482,7 @@ sources. Maintain editable document sources alongside them.
 
 Keep [physical findings](HARDWARE.md#step-32-commissioning-order) separate from
 feature scope. RMT transmission correction, the historical pre-POST restart
-stall investigation, OperationScheduler, heap and stack optimization,
+stall investigation, further heap and stack optimization,
 acquisition task liveness and recovery, BH1750 power-down and native storage
 corrections remain conditional on physical findings. Shared measurement expiry
 is complete. Future REST operations must preserve the configuration ownership

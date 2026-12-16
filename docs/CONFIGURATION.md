@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 21 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 22 has four groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -17,12 +17,13 @@ Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config
 
 [ConfigurationManager](../src/config/ConfigurationManager.cpp) loads persistent configuration or uses validated compiled profile defaults. It attempts to persist defaults on first boot when storage reports a missing configuration. It exposes snapshots with revisions and accepts replacements with an expected revision. Treat this as a stale-update check. Coordinate callers if adding concurrent access. Startup applies the snapshot to the existing views and services. Accepted live edits are consumed by their display and service owners.
 
-The primary, backup and staging files are each limited to 16 KiB. Together they require
-at most 48 KiB of file data. The host LittleFS packer successfully stored all three at
-their size limits in the 128 KiB partition, using the same 4 KiB blocks and 256-byte
-pages as PlatformIO. This checks configuration capacity including filesystem overhead.
-The current 32 KiB budget applies separately to shared compressed web assets.
-See the [candidate limits and measurements](RELEASE_CANDIDATE.md) and
+The primary, backup and staging files are each limited to 16 KiB. Together they
+require up to 48 KiB of file data in the 128 KiB LittleFS partition. The shared
+compressed web asset cap is 64 KiB, leaving 16 KiB nominally at both limits.
+That remainder excludes filesystem overhead. The older host packing check for
+three maximum-size configurations did not establish writable capacity at the
+current asset cap. The current packaged footprint was validated separately.
+See the [current acceptance record](PROJECT_STATUS.md#step-39325-asynchronous-mutations-and-resource-serialization) and
 [flash layout](HARDWARE.md#flash-layout).
 
 ## Credentials
@@ -156,6 +157,34 @@ and display fields. Startup migration and factory reset use the active profile?s
 timeout default. Existing schema 13 and 14 files keep their saved timeout, including
 300000 ms in Wokwi. Sensor-side calibration is outside this JSON schema.
 
+## Outdoor humidity and atmospheric pressure
+
+The same [Open-Meteo forecast request](https://open-meteo.com/en/docs)
+supplies current temperature, relative humidity (0 through 100 percent) and
+mean sea-level pressure. Pressure is stored in hPa. The provider accepts
+finite readings from 800 through 1100 hPa as a plausibility check. Bad
+values or units invalidate only the corresponding reading. The observation
+timestamp, expiry, location epoch and enable flag apply to the whole sample.
+
+Five hourly pressure samples cover the current UTC hour through hour four.
+The target is observation time plus three hours. Match by Unix timestamp,
+interpolating between the two surrounding UTC hours for fractional hours.
+Missing or invalid required values give an unknown trend. A change greater
+than 1 hPa rises, below -1 hPa falls and both endpoints are stable. This
+calculation precedes rounding and unit conversion.
+
+The regional setting `display.pressureUnit` accepts `hPa` (default) and
+`inHg`. Changes immediately reformat the retained value. The matrix shows
+whole hPa or one decimal inHg (hPa times 0.029529983), without a suffix.
+Unavailable readings show `----` or `--.-` and a question mark. Humidity
+shows a whole percentage or `--%` beside a droplet.
+
+Both views use the standard local and global appearance layers. The defaults
+are cyan for `humidity` and yellow for `pressure` on black, centered with
+Bounce scrolling at 10 pixels/s and 1000 ms at each end. Icons are fixed
+5 by 7 bitmaps with a one-column gap. Only content wider than 27 columns
+scrolls. Neither view has a temperature gradient or icon toggle.
+
 ## View availability and display sequence
 
 Each normal view in `display.views` has a required `mode` property.
@@ -167,7 +196,7 @@ Each normal view in `display.views` has a required `mode` property.
 | `off` | No | No | No |
 
 All registered views continue receiving events. At least one registered normal view
-must be available. The sequence contains 1 to 32 entries with an `id` and an unsigned
+must be available. The sequence contains 1 to 34 entries with an `id` and an unsigned
 `durationMs`. It retains listed order and supports repeated view IDs. Every AUTO view
 requires a positive-duration slot. Zero-duration occurrences remain selectable
 manually. When a view absent from the sequence is changed to AUTO through settings,
@@ -178,7 +207,7 @@ in stable view ID order. Existing slots and durations stay intact for all modes.
 `display.manualViewTimeoutMs` is a required positive integer in milliseconds and
 defaults to 5000. Each manual selection restarts the timeout. Expiry resumes at the
 first automatic entry when one exists. A manual-only configuration keeps its current
-view until the next selection. Compiled defaults put all five views in AUTO with
+view until the next selection. Compiled defaults put the original five views in AUTO with
 their established ordering and durations. The deployable Wokwi profile keeps
 the Text view manual. Factory Reset uses the compiled profile defaults. The
 default slot durations in order are 10, 4, 4, 4, and 7 seconds for `time`,
@@ -509,8 +538,10 @@ re-enablement. The selected brightness mode is preserved.
 
 The System menu's Restart flushes pending confirmed settings and brightness before it
 reboots. A write failure leaves the changes pending for retry and shows SAVE FAILED.
-Web administration uses the authenticated REST restart operation, which also
-flushes pending settings and brightness before restart. AUX has no restart action.
+Web administration queues the authenticated REST restart operation, which also
+flushes pending settings and brightness before restart. PATCH application and
+deferred persistence are separate outcomes. See the [REST contract](REST_API.md#asynchronous-operation-status).
+AUX has no restart action.
 
 Factory Reset restores validated compiled defaults for the active profile. It
 discards pending saves, replaces the application configuration, removes the stale
@@ -527,14 +558,20 @@ provisioning on startup when the Wi-Fi credential record is absent.
 
 ## Schema migration
 
-Versions 1 through 20 migrate to schema 21 through the existing validated
+Schema 22 adds the regional pressure unit and two Manual views. Defaults
+and migrations append `humidity` and `pressure` with zero duration. The
+capacity grows from 32 to 34 so a full schema 21 sequence retains every
+existing row. To enable automatic cycling, give the view a positive duration
+in the sequence before or alongside the mode change.
+
+Versions 1 through 21 migrate to schema 22 through the existing validated
 save path. Schema 20 introduced nested foreground and background appearance.
 Migration copies its old colors and brightness, selects a solid background,
 and initializes both master overrides and both per-view inheritance flags
 to false. The existing sequence, text and presentation attributes carry forward. The reader maps legacy `display.views.scrolling` and sequence ID
 `scrolling` to `display.views.text` and `text` before validation. View mode,
 text content, appearance, scrolling attributes and sequence order and
-durations are preserved. Canonical schema 21 and REST writes use only the
+durations are preserved. Canonical schema 22 and REST writes use only the
 new identifiers. Schema 17 copies `device.location.postalCode` exactly to
 `device.location.searchTerm`, including leading zeroes, while preserving
 resolved name and coordinates. It reads legacy nested regional fields into
@@ -618,7 +655,7 @@ The existing clock preference
 remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 21 or its JSON projection. Factory reset erases and verifies absence
+schema 22 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -627,12 +664,12 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 21 codec. The owner
+of required fields before decoding with the schema 22 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
 NTP replacement through PATCH accepts one to three entries and replaces
-the entire array. Empty trailing slots keep the persisted schema 21
+the entire array. Empty trailing slots keep the persisted schema 22
 three-slot representation and do not retain servers from the old array.
 The primary server remains required.
 
@@ -649,7 +686,7 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The schema 21 paths and validation constraints apply.
+The schema 22 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
 DateTime, Weather, country and location search, ambient light enablement,
@@ -660,7 +697,7 @@ Startup-only Wi-Fi configuration retains restart-required classification.
 LittleFS persistence remains deferred.
 
 
-The Display Regional preferences group edits `display.temperatureUnit`,
+The Display Regional preferences group edits `display.temperatureUnit`, `display.pressureUnit`,
 `display.use24HourFormat` and `display.dateFormat` live. Time and Date view
 objects retain their appearance, duration and other view-specific options.
 Date format accepts `dayMonth` or `monthDay`. Browser status timestamps

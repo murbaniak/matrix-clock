@@ -3,8 +3,21 @@
 #include <ArduinoJson.h>
 #include <cstring>
 
+inline void useLegacyWeatherViews(JsonDocument& doc)
+{
+    auto display = doc["display"];
+    display.remove("pressureUnit");
+    display["views"].remove("humidity");
+    display["views"].remove("pressure");
+    auto rows = display["sequence"].as<JsonArray>();
+    for (size_t i = rows.size(); i > 0; --i)
+        if (rows[i - 1]["id"] == "humidity" || rows[i - 1]["id"] == "pressure")
+            rows.remove(i - 1);
+}
+
 inline void useLegacyAppearanceLayers(JsonDocument& doc)
 {
+    useLegacyWeatherViews(doc);
     auto display = doc["display"];
     display.remove("appearance");
     for (auto view : display["views"].as<JsonObject>())

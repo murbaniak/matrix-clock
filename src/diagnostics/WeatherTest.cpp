@@ -190,6 +190,10 @@ namespace
         check(!OpenMeteoProvider::parseCurrent(doc.as<JsonVariantConst>(), 1799998000, weather),
               "Reject implausible future observation", passed);
         doc["current"].remove("temperature_2m");
+        check(OpenMeteoProvider::parseCurrent(doc.as<JsonVariantConst>(), 1800000000, weather) &&
+              !std::isfinite(weather.temperatureCelsius) && weather.humidityPercent == 70,
+              "Keep humidity without temperature", passed);
+        doc["current"].remove("relative_humidity_2m");
         check(!OpenMeteoProvider::parseCurrent(doc.as<JsonVariantConst>(), 1800000000, weather),
               "Reject missing weather data", passed);
     }

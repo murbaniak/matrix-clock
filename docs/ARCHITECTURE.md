@@ -156,7 +156,7 @@ clients remain future work.
 
 ## Display
 
-[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. Time, date, indoor and outdoor temperature, and text have view implementations.
+[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. The seven normal views are time, date, indoor and outdoor temperature, text, outdoor humidity and atmospheric pressure.
 
 Views draw through [Graphics](../src/graphics/Graphics.cpp) into a [FrameBuffer](../src/graphics/FrameBuffer.cpp) using the 5 × 7 font. The display controller coordinates brightness and output. The brightness controller interpolates changes, and the power limiter estimates current before [LedMatrixDriver](../src/display/LedMatrixDriver.cpp) sends pixels through NeoPixelBus. POST uses the graphics path before handing ownership to the display task. The display task continues to report frame rate, stack headroom, brightness and power limiting from its own state. The Basic startup report reads system, storage and service status without reading driver state.
 
@@ -255,6 +255,14 @@ The task shares idle priority on core 0 so certificate verification can run with
 `IWeatherProvider` with a resolved location snapshot. OpenMeteoProvider translates the remote
 response into a bounded, provider-independent WeatherData payload. WeatherChanged uses
 ReplacePending and RetainLatest. The display task renders updates and performs no network work.
+
+The single request includes current humidity and mean sea-level pressure
+plus five hourly pressure values. The provider selects the three-hour target
+by timestamp and publishes only the trend with the current values. Nonfinite
+measurements are unavailable independently. The retained event still fits
+64 bytes. [WeatherView](../src/views/WeatherView.cpp) renders both new views
+on the display task. Inline 5 by 7 masks share a layout key so changing a
+trend does not restart horizontal movement. See [weather settings](CONFIGURATION.md#outdoor-humidity-and-atmospheric-pressure).
 
 Dedicated one-slot FreeRTOS queues carry the latest location request and result
 by value. The Arduino loop issues a location-specific generation and applies only
@@ -467,6 +475,17 @@ Confirmed mailbox and menu edits share the existing deferred settings save and
 retry. An intervening location or brightness save preserves pending settings
 and startup service changes.
 
+### OperationScheduler
+
+One scheduler permit serializes the memory-intensive sections of configuration
+GET, PATCH execution, settings and location persistence, restart, factory
+reset, weather retrieval and geocoding across tasks. Configuration GET,
+deferred saves and location persistence use normal priority. PATCH and system
+operations use high priority, and weather and geocoding use low priority.
+Priority and bounded bypass govern pending work. The active operation releases
+its lease after its allocation-intensive work is cleaned up. The scheduler
+does not cover every network, Wi-Fi or HTTP operation.
+
 ## Authenticated HTTP access
 
 Production Basic and Wokwi Basic use the same authenticated native HTTP
@@ -474,12 +493,16 @@ listener and shared web assets. A Wokwi linker flag retains the listener
 when regression-only startup skips application networking.
 The Wi-Fi service owns listener start and stop based on connectivity
 and application permission. It can stop the listener without blocking the
-Arduino configuration owner. Stop signals the handler to abandon or cancel
-its bounded mutation wait. The listener is withdrawn for restart or reset.
+Arduino configuration owner. Stop signals bounded synchronous exchanges to
+abandon or cancel their wait. REST restart and reset seal mutation admission
+before reboot or reset recovery while status remains available if the listener
+and authentication are available.
 The existing dual OTA partition layout is unchanged.
 
 Configuration GET copies a coherent snapshot under the publication lock and
-serializes it with the existing codec. Mutations use the owner mailbox. The
+serializes it with the existing codec. PATCH and REST system commands use
+one bounded asynchronous mutation slot. Password and navigation use the
+synchronous mailbox. The
 display task publishes a coherent copy of its runtime state and four retained
 measurement events after the freshness pass. The handler rechecks expiry at
 response time using the same freshness logic. The Arduino loop samples
@@ -499,14 +522,14 @@ through one dispatch gate. The request checks the NVS selector under a short loc
 record uses the default password. A selected version 2 record is copied under
 the lock and verified with salted SHA-256 after releasing it. The owner
 stages the inactive slot before writing the selector. The Arduino owner is the only NVS writer for this
-record and withdraws HTTP permission before factory reset. The handler checks
+record, including during factory reset. The handler checks
 permission again after verification. The server retains no authenticated
 session. The credential record stays outside configuration snapshots.
 
 ### Step 33.4.2 mutation handoff
 
-The HTTP task receives and parses the bounded request, then transfers its
-single payload through the configuration mailbox. The Arduino owner checks
+The HTTP task receives PATCH into the shared mutation slot and publishes it
+before sending the acknowledgment. The Arduino owner parses the payload, checks
 the patch revision and merges against the canonical JSON of its current
 configuration. It releases the parsed patch before candidate validation and
 the canonical JSON document before applying the typed candidate. Password
@@ -524,30 +547,28 @@ applies text content and appearance on the display task.
 GET /config copies the accepted configuration and metadata from the
 configuration manager under the same short critical section used for
 owner publication. The owner prepares candidates and performs LittleFS
-and NVS work outside that section. GET therefore continues to return the
-accepted revision while a deferred save is in progress. Save completion
+and NVS work outside that section. GET can report an accepted revision with
+pending persistence once its scheduler permit is available. Save completion
 publishes its new persistence state with the accepted revision. GET
 reuses a request-local snapshot, which is released before sending the
-encoded response. Mutations continue through the owner mailbox.
+encoded response. The HTTP task holds the permit through encoding, transmission
+and response-buffer cleanup.
 
 ### Step 33.4.3 runtime command ownership
 
-Navigation shares the existing single REST request slot with mutations.
+Navigation uses the synchronous REST request mailbox.
 Only the display task can claim navigation. It uses the same manual
 view selection as physical input, rejects modal, overlay or blanked
 states, and returns its own resulting display snapshot. It does not
 renew presence or mutate configuration.
 
-The Arduino owner reserves the settings system-operation gate before
-preparing a REST restart or reset and suspends other REST submissions.
-Restart preparation flushes pending settings and brightness. Reset
-preparation validates defaults and persists the existing recovery
-marker while leaving configuration and credentials intact.
-The mailbox retains ownership until the HTTP task reports whether the
-202 send succeeded. The Arduino owner restarts or completes the reset
-only after a successful send. A failed send leaves a persisted reset
-intent recoverable on a subsequent boot. The mailbox and physical
-settings gate share admission without a new task, queue or lock.
+HTTP stages restart and reset and publishes them only after a successful
+202 send. The Arduino owner reserves the settings system-operation gate
+and claims the command once its permit is available. It suspends mailbox
+admission and freezes brightness changes during execution. Restart flushes
+pending settings and brightness before reboot. Factory reset uses the existing
+durable marker and boot recovery. Physical system operations share the mutation
+slot's exclusion and retain their existing menu path.
 
 ## Step 34 embedded web interface design
 

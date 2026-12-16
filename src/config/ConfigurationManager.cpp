@@ -52,6 +52,8 @@ namespace
                a.indoor.showIcon == b.indoor.showIcon && a.indoor.foreground == b.indoor.foreground &&
                a.outdoor.appearance == b.outdoor.appearance && sameDuration(a.outdoor.duration, b.outdoor.duration) &&
                a.outdoor.showIcon == b.outdoor.showIcon && a.outdoor.foreground == b.outdoor.foreground &&
+               a.humidity.appearance == b.humidity.appearance && sameDuration(a.humidity.duration, b.humidity.duration) &&
+               a.pressure.appearance == b.pressure.appearance && sameDuration(a.pressure.duration, b.pressure.duration) &&
                a.text.appearance == b.text.appearance && sameDuration(a.text.duration, b.text.duration) &&
                std::strcmp(a.text.text, b.text.text) == 0;
     }
@@ -296,6 +298,7 @@ bool ConfigurationManager::begin(
     _startupWiFi = _config.services.wifi;
     _savedDisplay = _config.display;
     _savedLocation = _config.device.location;
+    _savedLocationKnown = _hasPersistedConfig;
     _locationTimeoutMs = _config.services.weather.requestTimeoutMs;
     _saveFailed = !_hasPersistedConfig;
     _revision = 1;
@@ -533,6 +536,8 @@ ConfigurationManager::replaceConfiguration(
             persisted.presenceDimBrightnessPercent = _savedSettings.presenceDimBrightnessPercent;
         if (persisted.ambientLightEnabled == active.ambientLightEnabled)
             persisted.ambientLightEnabled = _savedSettings.ambientLightEnabled;
+        if (persisted.pressureUnit == active.pressureUnit)
+            persisted.pressureUnit = _savedSettings.pressureUnit;
         if (persisted.temperatureUnit == active.temperatureUnit)
             persisted.temperatureUnit = _savedSettings.temperatureUnit;
         if (persisted.temperatureEnabled == active.temperatureEnabled)
@@ -632,6 +637,7 @@ ConfigurationManager::replaceConfiguration(
     _savedServices = saved.services;
     _savedDisplay = saved.display;
     _savedLocation = saved.device.location;
+    _savedLocationKnown = _configurationStorage != nullptr;
     _sequenceReplacementPending = deferSequence;
     _hasPersistedConfig = true;
     _pendingSequenceAppends = pendingAppends;
@@ -652,19 +658,38 @@ LocationResolutionRequest ConfigurationManager::locationResolutionRequest() cons
 }
 
 bool ConfigurationManager::copyWeatherConfig(WeatherConfig& config, LocationResolutionRequest& request,
-                                             uint32_t& epoch, uint32_t& revision) const
+                                             uint32_t& epoch, uint32_t& revision,
+                                             uint64_t* durableGeneration) const
 {
     portENTER_CRITICAL(&_snapshotLock);
-    const bool changed = _initialized && !_resetLocked && revision != _revision;
+    const bool changed = _initialized && (durableGeneration || (!_resetLocked && revision != _revision));
     if (changed)
     {
         config = _config.services.weather;
+        if (_resetLocked)
+            config.enabled = false;
         request = locationResolutionRequest();
         epoch = _weatherEpoch;
         revision = _revision;
     }
+    if (durableGeneration)
+        *durableGeneration = durableLocationGeneration();
     portEXIT_CRITICAL(&_snapshotLock);
     return changed;
+}
+
+uint64_t ConfigurationManager::durableLocationGeneration() const
+{
+    const auto& location = _config.device.location;
+    return _initialized && !_resetLocked && _savedLocationKnown &&
+           location.resolved && sameLocation(location, _savedLocation) ? _locationGeneration : 0;
+}
+
+bool ConfigurationManager::matchesResolution(const LocationConfig& location, uint64_t generation) const
+{
+    const auto& current = _config.device.location;
+    return generation == _locationGeneration && location.resolved &&
+           sameLocationInputs(current, location) && (!current.resolved || sameLocation(current, location));
 }
 
 ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
@@ -673,15 +698,11 @@ ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
     const auto status = checkUpdate(_revision);
     if (status != ConfigurationUpdateResult::Success)
         return status;
-    if (generation != _locationGeneration)
+    if (!matchesResolution(location, generation))
         return ConfigurationUpdateResult::RevisionConflict;
-
-    const auto& current = _config.device.location;
-    if (current.resolved || !location.resolved ||
-        std::strncmp(current.countryCode, location.countryCode, sizeof(current.countryCode)) ||
-        std::strncmp(current.searchTerm, location.searchTerm, sizeof(current.searchTerm)))
-        return ConfigurationUpdateResult::RevisionConflict;
-    if (!_configurationStorage || (_settingsSave.pending() && !sameLocationInputs(current, _savedLocation)))
+    if (durableLocationGeneration())
+        return ConfigurationUpdateResult::Success;
+    if (!_configurationStorage)
         return ConfigurationUpdateResult::PersistenceFailed;
 
     std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig(_config));
@@ -805,7 +826,7 @@ namespace
 
     constexpr const char* WritablePaths[] = {
         "display.brightness.mode", "display.brightness.manualPercent", "display.brightness.curve",
-        "display.manualViewTimeoutMs", "display.temperatureUnit", "display.sequence",
+        "display.manualViewTimeoutMs", "display.temperatureUnit", "display.pressureUnit", "display.sequence",
         LAYER_PATHS("display.appearance", "enabled"),
         VIEW_PATHS("display.views.time"), "display.use24HourFormat", "display.views.time.blinkColon",
         VIEW_PATHS("display.views.date"), "display.dateFormat",
@@ -813,6 +834,7 @@ namespace
         "display.views.indoor.foregroundMode", "display.views.indoor.temperatureGradient",
         VIEW_PATHS("display.views.outdoor"), "display.views.outdoor.showIcon",
         "display.views.outdoor.foregroundMode", "display.views.outdoor.temperatureGradient",
+        VIEW_PATHS("display.views.humidity"), VIEW_PATHS("display.views.pressure"),
         VIEW_PATHS("display.views.text"), "display.views.text.text",
         APPEARANCE_PATHS("display.overlays.brightness"), "display.overlays.brightness.durationMs",
         APPEARANCE_PATHS("display.overlays.settings"), "display.overlays.settings.inactivityTimeoutMs",
@@ -1102,8 +1124,11 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
 }
 
 ConfigurationUpdateResult ConfigurationManager::persistSettings(
-    uint64_t nowMs, const ViewRegistry& registry, const BrightnessChange& brightness)
+    uint64_t nowMs, const ViewRegistry& registry, const BrightnessChange& brightness,
+    const LocationConfig* resolved, uint64_t lookupGeneration)
 {
+    if (resolved && !matchesResolution(*resolved, lookupGeneration))
+        return ConfigurationUpdateResult::RevisionConflict;
     if (!_settingsSave.ready(nowMs))
         return ConfigurationUpdateResult::Success;
 
@@ -1127,6 +1152,10 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
         return ConfigurationUpdateResult::PersistenceFailed;
     }
 
+    const bool locationChanged = resolved && !sameLocation(*resolved, _config.device.location);
+    if (resolved)
+        candidate->device.location = *resolved;
+
     auto& next = candidate->display.brightness;
     const auto& current = _config.display.brightness;
     if (brightness.manualPercent)
@@ -1136,7 +1165,8 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     const bool brightnessChanged = next.manualPercent != current.manualPercent ||
                                    next.automaticCorrectionPercent != current.automaticCorrectionPercent;
 
-    if (!ConfigurationValidator::validate(*candidate, registry, *validation) ||
+    if ((resolved && !_configurationStorage) ||
+        !ConfigurationValidator::validate(*candidate, registry, *validation) ||
         (_configurationStorage && _configurationStorage->saveConfiguration(
             *candidate, registry, *validation) != ConfigurationStorageResult::Success))
     {
@@ -1149,12 +1179,15 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
 
     portENTER_CRITICAL(&_snapshotLock);
     _config = *candidate;
-    if (brightnessChanged)
+    if (locationChanged)
+        ++_locationGeneration;
+    if (brightnessChanged || locationChanged)
         ++_revision;
     _savedSettings = editableSettings();
     _savedServices = _config.services;
     _savedDisplay = _config.display;
     _savedLocation = _config.device.location;
+    _savedLocationKnown = _configurationStorage != nullptr;
     _sequenceReplacementPending = false;
     _hasPersistedConfig = true;
     _saveFailed = false;
@@ -1260,6 +1293,7 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
     _savedServices = _config.services;
     _savedDisplay = _config.display;
     _savedLocation = _config.device.location;
+    _savedLocationKnown = true;
     _sequenceReplacementPending = false;
     _hasPersistedConfig = true;
     _saveFailed = false;

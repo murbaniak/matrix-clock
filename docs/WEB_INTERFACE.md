@@ -64,7 +64,7 @@ values. The firmware remains the authoritative validator.
 
 | Page and section | Existing data and controls | Coverage limits or advanced fields |
 | --- | --- | --- |
-| Dashboard | System GET gives device name, firmware, profile, uptime, Wi-Fi connected and IPv4. Display GET gives normal view ID or null, sequence/manual/modal mode, brightness mode, effective output level, presence restriction and overlay flag. Sensors GET gives indoor and weather Celsius, lux, moving/stationary signals, status and sample age. Navigation POST requests next view. Config headers provide persistence and restart-required state. | No device clock, RSSI, runtime SSID, live configured brightness target, actual sequence entry index or LED preview. Show the effective level from Display GET and configured manual/automatic values from config. Handle navigation conflicts without changing configuration. |
+| Dashboard | System GET gives device name, firmware, profile, uptime, Wi-Fi connected and IPv4. Display GET gives normal view ID or null, sequence/manual/modal mode, brightness mode, effective output level, presence restriction and overlay flag. Sensors GET gives indoor and weather Celsius, humidity, mean sea-level pressure, three-hour pressure trend, lux, moving/stationary signals, status and sample age. Navigation POST requests next view. Config headers provide persistence and restart-required state. | No device clock, RSSI, runtime SSID, live configured brightness target, actual sequence entry index or LED preview. Show the effective level from Display GET and configured manual/automatic values from config. Handle navigation conflicts without changing configuration. |
 | Display → Brightness and sequence | **Live** brightness mode, manual percentage, manual view timeout, curve and sequence array. | Advanced brightness policy fields are read-only. |
 | Display → Views and overlays | **Live** view modes, appearance, duration policies, date format, icons, text content and overlay settings. | Place duration and content tuning in collapsed advanced sections. Regional presentation controls are in Display General. |
 | Sensors | **Live** ambient and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. **Read** live values, validity and age via Sensors GET. | Sensor sampling, retry, staleness and failure tuning are configuration reads only. Preserve unavailable and disabled values as distinct states. |
@@ -86,15 +86,14 @@ Replace an edited array as a whole only where its path is writable. Send
 one PATCH with the original strong ETag and the exact
 `application/merge-patch+json` content type. Keep drafts on failure.
 
-After success take the returned snapshot and ETag and clear the applied
-page's dirty state. Keep other drafts. Rebase their ETag only if their
-edited paths still match their original values in the returned snapshot.
-Otherwise flag those drafts as stale and require an explicit reload and
-user reconciliation. On 412 flag external changes, preserve the draft,
-and offer reload with an explicit decision about discarding it. Do not
-automatically merge conflicting values or replay a mutation. If the
-result is unknown or a mutation response is lost, read configuration or
-reconnect and reconcile before allowing an explicit retry.
+Keep the mutation busy through admission, polling and reconciliation.
+After `applied`, read configuration and clear applied drafts only if its
+ETag matches the operation's ETag. A stale baseline disables Apply with a
+refresh or reload reason. Revision conflicts, boot changes and ambiguous
+results preserve drafts for review. A location-only resolution can safely
+rebase a draft. If it invalidates an unsent queued mutation, the browser
+preserves the edits and asks the user to Apply again. The browser never
+automatically replays a mutation.
 
 Show independent indicators for unsaved browser edits, request in progress,
 pending/saved/failed persistence, restart required, external configuration
@@ -123,10 +122,10 @@ scrolling or matrix graphics. Appearance and scrolling content apply live. [RGBW
 
 ## Sequence and curve editors
 
-Keep sequence rows separate from the five registered view definitions
-(`time`, `date`, `indoor`, `outdoor`, `text`). Provide add, remove
+Keep sequence rows separate from the seven registered view definitions
+(`time`, `date`, `indoor`, `outdoor`, `text`, `humidity`, `pressure`). Provide add, remove
 and accessible up/down controls with per-row `id` and `durationMs`.
-Schema 16 accepts 1–32 ordered rows and repeated IDs. Duration is an
+Schema 22 accepts 1–34 ordered rows and repeated IDs. Duration is an
 unsigned 32-bit millisecond integer. There is no per-entry enable flag.
 Zero duration leaves an eligible row selectable manually and skips it in
 automatic sequencing. OFF suppresses selection. MANUAL skips automatic
@@ -169,7 +168,8 @@ Run one request at a time, give user actions the next slot, and coalesce
 or drop obsolete polls as the active page changes. Measure intervals after
 responses and suspend background polling when hidden. On return, refresh
 visible data without replaying missed polls. Use bounded backoff after
-failure and observe `Retry-After` on 429. Reconnection starts with System
+failure and observe `Retry-After` on 429 and configuration GET scheduler
+contention. Reconnection starts with System
 and needed configuration reads. Preserve drafts and detect a changed boot
 via the config ETag. Use no WebSockets or Server-Sent Events.
 
@@ -185,8 +185,9 @@ via the config ETag. Use no WebSockets or Server-Sent Events.
 Step 34.3 uses one timer and one in-flight GET, coalesces requested refreshes
 and discards a late page-specific reply once its endpoint is out of scope.
 The header has an explicit Refresh status action. A config snapshot shows
-when it was checked. Saved and failed states do not trigger continuing config
-polls. Sensor numbers retain their REST validity semantics. The displayed
+when it was checked. Pending and failed persistence keep configuration polling
+active. Saved configuration is still polled on Dashboard and editor pages.
+Sensor numbers retain their REST validity semantics. The displayed
 temperature uses the unit from the last config read. The Network page
 reuses System and Config samples. Next view, live SSID and RSSI are omitted.
 
@@ -206,15 +207,21 @@ credentials. Reset restores the default and can erase Wi-Fi credentials.
 After reset, the browser may still send the old password. Do not promise a
 portable logout or automatic prompt from a background fetch. If top-level
 navigation keeps using stale credentials, explain how to use a fresh
-private browser session. Validate target browsers in Step 34.5. After
-restart/reset 202, wait for reconnection and verify the new boot before
-calling the operation complete. A lost response needs manual
-reconciliation before retry. [HTTP authentication and cached credentials](https://www.rfc-editor.org/rfc/rfc9110.html#section-17.16.2)
+private browser session. PATCH, restart and reset poll through the same
+scheduler, using a 500 ms interval and a 45-second operation deadline.
+On reboot or loss of status, reconcile against an authoritative configuration
+GET. Use the admitted system operation's boot ID when available. Without
+confirmed admission, reboot attribution remains unknown. A new boot alone
+does not establish factory defaults. Unknown outcomes block mutations until
+recovery; Refresh offers explicit same-boot reconciliation and warns that the
+original operation could still execute. Confirmed `reset_pending` requires
+a changed boot and fresh configuration before mutations are enabled.
+[HTTP authentication and cached credentials](https://www.rfc-editor.org/rfc/rfc9110.html#section-17.16.2)
 
 ## Resource targets and delivery
 
 Step 35.5 packages the shared `web/` sources as verified gzip in both
-environments. Both profiles use the same 32 KiB compressed cap and
+environments. Both profiles use the same 64 KiB compressed cap and
 serve the administration application through the authenticated listener.
 Each image carries its environment's default configuration.
 
@@ -273,15 +280,15 @@ The filesystem figure includes allocation and other files. See the
 
 The three editor pages retain draft values and their baseline ETag across
 navigation. Apply sends a single minimal merge PATCH for all pending edits
-with If-Match, replacing arrays in full when edited. The accepted response
-establishes the new baseline across all editors. Discard restores the page
+with If-Match, replacing arrays in full when edited. After an applied result,
+the matching configuration read establishes the new baseline. Discard restores the page
 baseline without a request. Reload requests current device values and asks
 before discarding that page's edits. REST uses firmware units, and the
 browser displays time controls in seconds.
 
 | Page | Controls |
 | --- | --- |
-| Display | Temperature unit, manual view timeout, brightness mode and manual percentage, curve, sequence, five view modes and duration policies, time format and colon blink, date format, temperature icons, text content, and all appearance fields for views and overlays. Overlay-specific controls cover brightness duration, settings inactivity and editing foreground color. |
+| Display | Temperature and pressure units, manual view timeout, brightness mode and manual percentage, curve, sequence, seven view modes and duration policies, time format and colon blink, date format, temperature icons, text content, and all appearance fields for views and overlays. Overlay-specific controls cover brightness duration, settings inactivity and editing foreground color. |
 | Sensors | Ambient light and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. Live readings remain visible. |
 | Services | POSIX timezone, three NTP slots and sync interval, country and city/postal search, weather enable, provider and update/retry/request/stale intervals. Open-Meteo is the sole provider. The Dashboard shows the resolved location. |
 | Read-only and protected | Effective output is a live reading. Configured automatic correction is read-only. Remaining brightness and sensor acquisition tuning are omitted. Wi-Fi remains read-only. Schema metadata, derived fields, device name and credentials are outside PATCH. |
@@ -293,8 +300,8 @@ clamps outside the endpoints. RGB picking and the independent white channel
 write eight-digit RGBW values, and untouched color encodings stay out of PATCH.
 
 Background reads update persistence, restart state and resolved location.
-An external ETag change or HTTP 412 retains dirty values and blocks Apply
-until explicit reload. A lost or ambiguous mutation response triggers an
+An incompatible external ETag change or terminal revision rejection retains
+dirty values and blocks Apply until reconciliation. A lost or ambiguous mutation response triggers an
 authoritative refresh without replaying the PATCH. The original draft stays
 available for review until the user explicitly reloads. Validation failures
 retain the draft for correction. The editor uses the shared scheduler for
@@ -305,9 +312,9 @@ reads, PATCH, visibility and reconnect behavior.
 Display has wrapping navigation buttons for General, Brightness, Sequence, Views and Overlays.
 Views and Overlays each show the selected editor. Hidden controls retain
 their draft values and validation state. All five sections share one
-Display draft and original ETag. General groups temperature unit, time
+Display draft and original ETag. General groups temperature and pressure units, time
 format and date format under Regional preferences. Their PATCH paths
-remain `display.temperatureUnit`, `display.use24HourFormat`
+remain `display.temperatureUnit`, `display.pressureUnit`, `display.use24HourFormat`
 and `display.dateFormat`.
 
 The fixed action bar reserves space beneath the content and is available

@@ -7,7 +7,7 @@ x-wokwi-development:
   profile: "Wokwi Basic"
   security: [{"administrator":[]}]
   authenticationPrecedesRouteErrors: true
-  implementedOperations: ["getSystem", "getConfig", "getDisplay", "getSensors", "getDiagnostics", "patchConfig", "changeAdministratorPassword", "navigateDisplay", "restartSystem", "factoryResetSystem", "getStationNetwork", "scanStationNetworks", "changeStationNetwork"]
+  implementedOperations: ["getSystem", "getConfig", "getConfigOperation", "getDisplay", "getSensors", "getDiagnostics", "patchConfig", "changeAdministratorPassword", "navigateDisplay", "restartSystem", "factoryResetSystem", "getStationNetwork", "scanStationNetworks", "changeStationNetwork"]
   unsupportedMethodStatus: 405
   unsupportedMethodAllow: "GET, PATCH for /config; POST for runtime and station mutations; GET for other implemented reads"
   unknownPathStatus: 404
@@ -79,7 +79,7 @@ paths:
           "$ref": "#/components/responses/Error409"
   "/config":
     get:
-      summary: "Read coherent non-secret schema 21 configuration"
+      summary: "Read coherent non-secret schema 22 configuration"
       operationId: "getConfig"
       responses:
         "200":
@@ -113,9 +113,9 @@ paths:
         "503":
           "$ref": "#/components/responses/Error503"
     patch:
-      summary: "Apply an atomic merge patch on the configuration owner"
+      summary: "Queue an atomic merge patch for the configuration owner"
       operationId: "patchConfig"
-      description: "The configuration owner checks the revision, validates and applies the patch in one serialized operation. Confirmed changes use existing deferred persistence. Object-shaped RFC 7396 merge patch with a 4096-byte body limit. Only the documented writable leaves and groups may change."
+      description: "The owner checks the revision, validates and applies the queued patch. Revision and validation failures are terminal operation results. Persistence is deferred and reported by configuration GET. The body is an object-shaped RFC 7396 merge patch of up to 4096 bytes."
       requestBody:
         required: true
         content:
@@ -127,26 +127,12 @@ paths:
                 temperatureUnit: "fahrenheit"
       parameters: [{"name":"If-Match","in":"header","required":true,"description":"Exactly one strong, current, boot-scoped ETag.","schema":{"type":"string"}}]
       responses:
-        "200":
-          description: "Success"
-          headers:
-            ETag:
-              description: "Strong boot-scoped configuration revision token."
-              schema:
-                type: "string"
-            X-Config-Persistence:
-              description: "Durability of the coherent configuration snapshot."
-              schema:
-                type: "string"
-                enum: ["saved","pending","failed"]
-            X-Config-Restart-Required:
-              description: "Whether configured startup-only values differ from the active values."
-              schema:
-                type: "boolean"
+        "202":
+          description: "PATCH queued before sending the acknowledgment."
           content:
             "application/json":
               schema:
-                "$ref": "#/components/schemas/Configuration"
+                "$ref": "#/components/schemas/PatchQueued"
         "400":
           "$ref": "#/components/responses/Error400"
         "401":
@@ -155,16 +141,54 @@ paths:
           "$ref": "#/components/responses/Error403"
         "409":
           "$ref": "#/components/responses/Error409"
-        "412":
-          "$ref": "#/components/responses/Error412"
         "413":
           "$ref": "#/components/responses/Error413"
         "415":
           "$ref": "#/components/responses/Error415"
-        "422":
-          "$ref": "#/components/responses/Error422"
         "428":
           "$ref": "#/components/responses/Error428"
+        "429":
+          "$ref": "#/components/responses/Error429"
+        "500":
+          "$ref": "#/components/responses/Error500"
+        "503":
+          "$ref": "#/components/responses/Error503"
+  "/config/operations/{operationId}":
+    get:
+      summary: "Read an asynchronous configuration or system operation"
+      operationId: "getConfigOperation"
+      description: "Scheduler-independent lookup. The latest PATCH terminal result and latest system terminal result are retained separately for this boot."
+      parameters:
+        - name: "operationId"
+          in: "path"
+          required: true
+          schema: {"$ref": "#/components/schemas/MutationId"}
+      responses:
+        "200":
+          description: "Known operation, including terminal failures"
+          headers:
+            ETag:
+              description: "Present only for applied PATCH, matching the JSON etag value."
+              schema: {type: "string"}
+          content:
+            "application/json":
+              schema:
+                oneOf:
+                  - "$ref": "#/components/schemas/PatchProgress"
+                  - "$ref": "#/components/schemas/PatchApplied"
+                  - "$ref": "#/components/schemas/PatchRejected"
+                  - "$ref": "#/components/schemas/SystemProgress"
+                  - "$ref": "#/components/schemas/SystemFailed"
+                  - "$ref": "#/components/schemas/SystemResetPending"
+        "400":
+          "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "404":
+          description: "Operation ID is unknown, no longer retained or from a previous boot"
+          content:
+            "application/json":
+              schema: {"$ref": "#/components/schemas/Error"}
         "429":
           "$ref": "#/components/responses/Error429"
         "500":
@@ -324,7 +348,7 @@ paths:
           "$ref": "#/components/responses/Error503"
   "/system/restart":
     post:
-      summary: "Flush settings and accept a restart"
+      summary: "Queue a restart"
       operationId: "restartSystem"
       requestBody:
         required: true
@@ -342,11 +366,11 @@ paths:
               confirm: "restart"
       responses:
         "202":
-          description: "Accepted on the owner task. Completion is asynchronous."
+          description: "Staged restart publishes after a successful response send. Persistence and reboot run on the owner."
           content:
             "application/json":
               schema:
-                "$ref": "#/components/schemas/Accepted"
+                "$ref": "#/components/schemas/RestartQueued"
         "400":
           "$ref": "#/components/responses/Error400"
         "401":
@@ -369,7 +393,7 @@ paths:
           "$ref": "#/components/responses/Error503"
   "/system/factory-reset":
     post:
-      summary: "Journal and accept a factory reset"
+      summary: "Queue a factory reset"
       operationId: "factoryResetSystem"
       requestBody:
         required: true
@@ -387,11 +411,11 @@ paths:
               confirm: "factory-reset"
       responses:
         "202":
-          description: "Accepted on the owner task. Completion is asynchronous."
+          description: "Staged reset publishes after a successful response send. The recovery marker and reset run on the owner."
           content:
             "application/json":
               schema:
-                "$ref": "#/components/schemas/Accepted"
+                "$ref": "#/components/schemas/FactoryResetQueued"
         "400":
           "$ref": "#/components/responses/Error400"
         "401":
@@ -417,7 +441,7 @@ components:
     administrator:
       type: "http"
       scheme: "basic"
-      description: "Fixed username admin. Basic authentication over HTTP is for trusted intranets only. Both profiles use the publicly known admin password only when no custom record exists. Change it with the password endpoint or planned Step 34 web interface. Production remains disabled during REST development. Unencrypted HTTP permits interception and replay. HTTPS is optional future work."
+      description: "Fixed username admin. Basic authentication over HTTP is for trusted intranets only. Both profiles use the publicly known admin password only when no custom record exists. Change it with the password endpoint or web interface. Unencrypted HTTP permits interception and replay."
   schemas:
     System:
       type: "object"
@@ -449,7 +473,7 @@ components:
       required: ["schemaVersion","device","services","sensors","display"]
       properties:
         schemaVersion:
-          const: 21
+          const: 22
         device:
           type: "object"
         services:
@@ -459,11 +483,11 @@ components:
         display:
           type: "object"
       additionalProperties: false
-      description: "The existing configuration serializer is authoritative for nested schema 21 properties. See CONFIGURATION.md. No credentials are serialized."
+      description: "The existing configuration serializer is authoritative for nested schema 22 properties. See CONFIGURATION.md. No credentials are serialized."
     ConfigurationPatch:
       type: "object"
       additionalProperties: false
-      description: "Schema 18 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
+      description: "Schema 22 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
       properties:
         device:
           type: "object"
@@ -485,6 +509,8 @@ components:
           type: "object"
           additionalProperties: false
           properties:
+            pressureUnit:
+              enum: ["hPa", "inHg"]
             temperatureUnit:
               enum: ["celsius", "fahrenheit"]
             use24HourFormat: {type: "boolean"}
@@ -496,7 +522,7 @@ components:
             sequence:
               type: "array"
               minItems: 1
-              maxItems: 32
+              maxItems: 34
               description: "Ordered replacement applied live. Repeat IDs to reuse a registered view. Every AUTO view requires a positive-duration row."
               items:
                 type: "object"
@@ -504,7 +530,7 @@ components:
                 required: ["id", "durationMs"]
                 properties:
                   id:
-                    enum: ["time", "date", "indoor", "outdoor", "scrolling"]
+                    enum: ["time", "date", "indoor", "outdoor", "text", "humidity", "pressure"]
                   durationMs:
                     type: "integer"
                     minimum: 0
@@ -554,7 +580,13 @@ components:
                   $ref: "#/components/schemas/TemperatureViewPatch"
                 outdoor:
                   $ref: "#/components/schemas/TemperatureViewPatch"
-                scrolling:
+                humidity:
+                  $ref: "#/components/schemas/NormalViewPatch"
+                  unevaluatedProperties: false
+                pressure:
+                  $ref: "#/components/schemas/NormalViewPatch"
+                  unevaluatedProperties: false
+                text:
                   allOf:
                     - $ref: "#/components/schemas/NormalViewPatch"
                     - properties:
@@ -646,7 +678,44 @@ components:
         minimumDurationMs: {type: "integer", minimum: 0, maximum: 4294967295}
         maximumDurationMs: {type: "integer", minimum: 1, maximum: 4294967295}
         appearance:
-          $ref: "#/components/schemas/AppearancePatch"
+          type: "object"
+          additionalProperties: false
+          properties:
+            foreground:
+              type: "object"
+              additionalProperties: false
+              properties:
+                global: {type: "boolean"}
+                color: {$ref: "#/components/schemas/ConfigurationColor"}
+                brightness: {type: "integer", minimum: 0, maximum: 255}
+            background:
+              type: "object"
+              additionalProperties: false
+              properties:
+                global: {type: "boolean"}
+                type: {enum: ["solid", "animated"]}
+                solid:
+                  type: "object"
+                  additionalProperties: false
+                  properties:
+                    color: {$ref: "#/components/schemas/ConfigurationColor"}
+                    brightness: {type: "integer", minimum: 0, maximum: 255}
+                animation:
+                  type: "object"
+                  additionalProperties: false
+                  properties:
+                    effect: {type: "string"}
+                    primaryColor: {$ref: "#/components/schemas/ConfigurationColor"}
+                    secondaryColor: {$ref: "#/components/schemas/ConfigurationColor"}
+                    brightness: {type: "integer", minimum: 0, maximum: 255}
+                    speed: {type: "integer", minimum: 1, maximum: 100}
+            alignment: {enum: ["left", "center", "right"]}
+            overflow: {enum: ["clip", "scroll"]}
+            scrollMode: {enum: ["once", "loop", "bounce"]}
+            scrollSpeed: {type: "integer", minimum: 1, maximum: 65535}
+            scrollStartDelayMs: {type: "integer", minimum: 0, maximum: 4294967295}
+            scrollEndDelayMs: {type: "integer", minimum: 0, maximum: 4294967295}
+            scrollGapPixels: {type: "integer", minimum: 0, maximum: 65535}
     TemperatureViewPatch:
       allOf:
         - $ref: "#/components/schemas/NormalViewPatch"
@@ -728,8 +797,11 @@ components:
           additionalProperties: false
         weather:
           type: "object"
-          required: ["status","ageMs","celsius"]
+          required: ["status","ageMs","celsius","humidityPercent","pressureHpa","pressureTrend"]
           properties:
+            humidityPercent: {type: ["number","null"], minimum: 0, maximum: 100}
+            pressureHpa: {type: ["number","null"], minimum: 800, maximum: 1100}
+            pressureTrend: {enum: ["unknown","rising","falling","stable"]}
             status:
               type: "string"
               enum: ["valid","stale","unavailable","disabled"]
@@ -822,16 +894,82 @@ components:
               maximum: 4294967295
           additionalProperties: false
       additionalProperties: false
-    Accepted:
+    MutationId:
+      type: "string"
+      pattern: '^[0-9a-f]{32}-[1-9][0-9]*$'
+    PatchQueued:
       type: "object"
-      required: ["operationId","status"]
-      properties:
-        operationId:
-          type: "integer"
-          minimum: 0
-        status:
-          const: "accepted"
+      required: ["operationId", "status"]
       additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {const: "queued"}
+    RestartQueued:
+      type: "object"
+      required: ["operationId", "status", "kind"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {const: "queued"}
+        kind: {const: "restart"}
+    FactoryResetQueued:
+      type: "object"
+      required: ["operationId", "status", "kind"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {const: "queued"}
+        kind: {const: "factory-reset"}
+    PatchProgress:
+      type: "object"
+      required: ["operationId", "status"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {enum: ["queued", "executing"]}
+    PatchApplied:
+      type: "object"
+      required: ["operationId", "status", "etag"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {const: "applied"}
+        etag: {type: "string"}
+    PatchRejected:
+      type: "object"
+      required: ["operationId", "status", "httpStatus", "error"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {const: "rejected"}
+        httpStatus: {type: "integer"}
+        error: {type: "object", required: ["code", "message"], additionalProperties: false, properties: {code: {type: "string"}, message: {type: "string"}}}
+    SystemProgress:
+      type: "object"
+      required: ["operationId", "status", "kind"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {enum: ["queued", "executing", "rebooting"]}
+        kind: {enum: ["restart", "factory-reset"]}
+    SystemFailed:
+      type: "object"
+      required: ["operationId", "status", "kind", "error"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {const: "failed"}
+        kind: {enum: ["restart", "factory-reset"]}
+        error: {type: "object", required: ["httpStatus", "code", "message"], additionalProperties: false, properties: {httpStatus: {type: "integer"}, code: {type: "string"}, message: {type: "string"}}}
+    SystemResetPending:
+      type: "object"
+      required: ["operationId", "status", "kind", "error"]
+      additionalProperties: false
+      properties:
+        operationId: {"$ref": "#/components/schemas/MutationId"}
+        status: {const: "reset_pending"}
+        kind: {const: "factory-reset"}
+        error: {type: "object", required: ["httpStatus", "code", "message"], additionalProperties: false, properties: {httpStatus: {type: "integer"}, code: {type: "string"}, message: {type: "string"}}}
     Error:
       type: "object"
       required: ["error"]
@@ -939,7 +1077,11 @@ components:
           schema:
             "$ref": "#/components/schemas/Error"
     Error503:
-      description: "Service unavailable, busy, canceled, or outcome unknown"
+      description: "Service unavailable, busy, canceled, or outcome unknown. A contended configuration GET returns scheduler_busy with Retry-After."
+      headers:
+        Retry-After:
+          description: "Seconds to wait before retrying a scheduler_busy configuration GET."
+          schema: {type: "integer", minimum: 0}
       content:
         "application/json":
           schema:

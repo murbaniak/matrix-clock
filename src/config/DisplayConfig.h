@@ -13,10 +13,13 @@ struct DisplayOverlaysConfig
     SettingsMenuConfig settings;
 };
 
+enum class PressureUnit : uint8_t { HPa, InHg };
+
 struct DisplayConfig
 {
     uint32_t manualViewTimeoutMs = 5000;
 
+    PressureUnit pressureUnit = PressureUnit::HPa;
     TemperatureUnit temperatureUnit = TemperatureUnit::Celsius;
 
     bool use24HourFormat = true;

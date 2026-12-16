@@ -435,6 +435,16 @@ namespace
             config.outdoor
         );
 
+        const auto weather = [&](const char* id, const WeatherViewConfig& view)
+        {
+            auto target = object[id].to<JsonObject>();
+            serializeAppearance(target["appearance"].to<JsonObject>(), view.appearance);
+            target["mode"] = serializeViewMode(view.mode);
+            serializeViewDuration(target, view.duration);
+        };
+        weather("humidity", config.humidity);
+        weather("pressure", config.pressure);
+
         serializeTextView(
             object["text"].to<JsonObject>(),
             config.text
@@ -450,6 +460,7 @@ namespace
         const DisplayConfig& config)
     {
         object["manualViewTimeoutMs"] = config.manualViewTimeoutMs;
+        object["pressureUnit"] = config.pressureUnit == PressureUnit::InHg ? "inHg" : "hPa";
         object["temperatureUnit"] = serializeTemperatureUnit(config.temperatureUnit);
         object["use24HourFormat"] = config.use24HourFormat;
         object["dateFormat"] = serializeDateFormat(config.dateFormat);
@@ -1023,6 +1034,40 @@ namespace
             ValidationErrorCode::InvalidEnumValue,
             path,
             "Expected celsius or fahrenheit"
+        );
+
+        return false;
+    }
+
+    bool readPressureUnit(
+        JsonVariantConst value,
+        const char* path,
+        PressureUnit& output,
+        ValidationResult& result)
+    {
+        char text[16];
+
+        if (!readString(value, path, text, result))
+        {
+            return false;
+        }
+
+        if (strcmp(text, "hPa") == 0)
+        {
+            output = PressureUnit::HPa;
+            return true;
+        }
+
+        if (strcmp(text, "inHg") == 0)
+        {
+            output = PressureUnit::InHg;
+            return true;
+        }
+
+        result.addError(
+            ValidationErrorCode::InvalidEnumValue,
+            path,
+            "Expected hPa or inHg"
         );
 
         return false;
@@ -1871,7 +1916,7 @@ namespace
     // Display sequence deserialization
     // --------------------------------------------------
 
-    template<bool Legacy>
+    template<bool Legacy, size_t Capacity = ConfigurationLimits::LegacyDisplaySequenceEntries>
     bool deserializeSequence(
         JsonVariantConst value,
         const char* path,
@@ -1885,7 +1930,7 @@ namespace
                 path,
                 array,
                 1,
-                ConfigurationLimits::MaxDisplaySequenceEntries,
+                Capacity,
                 result))
         {
             return false;
@@ -2409,13 +2454,24 @@ namespace
             Version < 19 ? "scrolling" : "text"
         };
 
-        if (!validateProperties(
-                object, path, properties, result))
-        {
+        constexpr const char* weatherProperties[] = {"time", "date", "indoor", "outdoor", "text", "humidity", "pressure"};
+        if (!(Version >= 22 ? validateProperties(object, path, weatherProperties, result)
+                            : validateProperties(object, path, properties, result)))
             return false;
-        }
 
         bool valid = true;
+        if constexpr (Version >= 22)
+        {
+            const auto weather = [](JsonVariantConst input, const char* field, WeatherViewConfig& view,
+                                    ValidationResult& validation)
+            {
+                JsonObjectConst source;
+                return readObject(input, field, source, validation) &&
+                    deserializeViewAppearance<Version>(source, field, view.appearance, view.mode, view.duration, validation);
+            };
+            valid &= readProperty(object, path, "humidity", config.humidity, result, weather);
+            valid &= readProperty(object, path, "pressure", config.pressure, result, weather);
+        }
 
         valid &= readProperty(
             object, path, "time",
@@ -2562,6 +2618,10 @@ namespace
             "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays", "temperatureUnit",
             "use24HourFormat", "dateFormat", "appearance"
         };
+        constexpr const char* weatherProperties[] = {
+            "brightness", "sequence", "views", "manualViewTimeoutMs", "overlays", "temperatureUnit",
+            "use24HourFormat", "dateFormat", "appearance", "pressureUnit"
+        };
         const bool legacyTimeout = schemaVersion < 3;
         const bool legacyMenu = schemaVersion < 7;
         const bool legacyBrightness = schemaVersion < 6;
@@ -2573,7 +2633,8 @@ namespace
               : schemaVersion < 16 ? validateProperties(object, path, consolidatedProperties, result)
               : schemaVersion < 17 ? validateProperties(object, path, globalUnitProperties, result)
               : schemaVersion < 20 ? validateProperties(object, path, regionalProperties, result)
-              : validateProperties(object, path, appearanceProperties, result)))
+              : schemaVersion < 22 ? validateProperties(object, path, appearanceProperties, result)
+              : validateProperties(object, path, weatherProperties, result)))
         {
             return false;
         }
@@ -2619,7 +2680,9 @@ namespace
         valid &= readProperty(
             object, path, "sequence",
             config.sequence, result,
-            schemaVersion < 9 ? deserializeSequence<true> : deserializeSequence<false>
+            schemaVersion < 9 ? deserializeSequence<true> :
+            schemaVersion < 22 ? deserializeSequence<false> :
+            deserializeSequence<false, ConfigurationLimits::MaxDisplaySequenceEntries>
         );
 
         valid &= readProperty(
@@ -2635,7 +2698,8 @@ namespace
             schemaVersion < 17 ? deserializeViews<16> :
             schemaVersion < 19 ? deserializeViews<17> :
             schemaVersion < 20 ? deserializeViews<19> :
-            schemaVersion < 21 ? deserializeViews<20> : deserializeViews<21>
+            schemaVersion < 21 ? deserializeViews<20> :
+            schemaVersion < 22 ? deserializeViews<21> : deserializeViews<22>
         );
 
         if (schemaVersion >= 17)
@@ -2649,6 +2713,9 @@ namespace
         else if (valid)
             valid &= readTemperatureUnit(object["views"]["indoor"]["unit"], "display.views.indoor.unit",
                                          config.temperatureUnit, result);
+
+        if (schemaVersion >= 22)
+            valid &= readProperty(object, path, "pressureUnit", config.pressureUnit, result, readPressureUnit);
 
         if (valid && schemaVersion < 19)
         {
@@ -2675,6 +2742,27 @@ namespace
             config.views.setModes(modes);
         }
 
+        if (valid && schemaVersion < 22)
+        {
+            auto& sequence = config.sequence;
+            size_t insertionIndex = sequence.entryCount;
+            for (size_t i = 0; i < sequence.entryCount; ++i)
+            {
+                if (std::strcmp(sequence.entries[i].id, "outdoor") == 0)
+                {
+                    insertionIndex = i + 1;
+                    break;
+                }
+            }
+
+            // Shift the suffix into the two slots reserved for migration.
+            for (size_t i = sequence.entryCount; i > insertionIndex; --i)
+                sequence.entries[i + 1] = sequence.entries[i - 1];
+
+            sequence.entries[insertionIndex] = {"humidity", 0};
+            sequence.entries[insertionIndex + 1] = {"pressure", 0};
+            sequence.entryCount += 2;
+        }
         return valid;
     }
 

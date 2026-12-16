@@ -5,6 +5,7 @@
 #include <freertos/queue.h>
 
 #include "IWeatherProvider.h"
+#include "../core/OperationScheduler.h"
 #include "../config/WeatherConfig.h"
 #include "../config/LocationResolutionRequest.h"
 #include "../events/EventQueue.h"
@@ -22,13 +23,12 @@ public:
     };
 
     WeatherService(EventQueue& events, const DateTimeService& clock, IWeatherProvider& provider,
-                   const ConfigurationManager& configuration)
-        : _events(events), _clock(clock), _provider(provider), _configuration(configuration) {}
+                   const ConfigurationManager& configuration, OperationScheduler& scheduler)
+        : _events(events), _clock(clock), _provider(provider), _configuration(configuration),
+          _scheduler(scheduler) {}
 
     bool begin();
     bool takeResolution(Resolution& resolution);
-    bool tryBeginLocationPersistence();
-    void finishLocationPersistence(uint64_t generation);
     void reportHealth() const;
     uint32_t stackHeadroom() const { return _stackFree.load(); }
 
@@ -44,6 +44,7 @@ private:
     const DateTimeService& _clock;
     IWeatherProvider& _provider;
     const ConfigurationManager& _configuration;
+    OperationScheduler& _scheduler;
     WeatherConfig _config{};
     uint32_t _revision = 0;
     uint32_t _epoch = 0;
@@ -56,9 +57,6 @@ private:
     StaticQueue_t _resolutionStorage{};
     uint8_t _resolutionBuffer[sizeof(Resolution)]{};
     QueueHandle_t _resolutionQueue = nullptr;
-    portMUX_TYPE _locationLock = portMUX_INITIALIZER_UNLOCKED;
-    uint64_t _completedLocation = 0;
-    bool _locationOperationActive = false;
 
     std::atomic<State> _state{State::Disabled};
     std::atomic<WeatherStatus> _status{WeatherStatus::Unavailable};
@@ -70,6 +68,4 @@ private:
     void run();
     void setState(State state);
     void publishPending();
-    bool tryBeginHttps(uint64_t pendingLocation);
-    void finishHttps();
 };

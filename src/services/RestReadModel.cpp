@@ -133,7 +133,20 @@ namespace RestReadModel
             weather["ageMs"] = nullptr;
         else
             weather["ageMs"] = now - observation.receivedMs;
-        if (weatherEnabled && observation.status == WeatherStatus::Valid)
+        const bool valid = weatherEnabled && observation.status == WeatherStatus::Valid;
+        weather["humidityPercent"] = nullptr;
+        weather["pressureHpa"] = nullptr;
+        weather["pressureTrend"] = "unknown";
+        if (valid && std::isfinite(observation.humidityPercent))
+            weather["humidityPercent"] = observation.humidityPercent;
+        if (valid && std::isfinite(observation.pressureHpa))
+        {
+            weather["pressureHpa"] = observation.pressureHpa;
+            weather["pressureTrend"] = observation.trend == PressureTrend::Rising ? "rising" :
+                observation.trend == PressureTrend::Falling ? "falling" :
+                observation.trend == PressureTrend::Stable ? "stable" : "unknown";
+        }
+        if (valid && std::isfinite(observation.temperatureCelsius))
             weather["celsius"] = observation.temperatureCelsius;
         else
             weather["celsius"] = nullptr;

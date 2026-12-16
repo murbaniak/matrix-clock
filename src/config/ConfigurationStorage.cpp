@@ -353,6 +353,17 @@ namespace
             : ConfigurationStorageResult::VerificationFailed;
     }
 
+    ConfigurationStorageResult loadFromPath(
+        const ConfigurationStorage& storage, const char* path,
+        ApplicationConfig& configuration, const ViewRegistry& registry,
+        ValidationResult& validation, bool disposable,
+        bool* migrated = nullptr, uint16_t* sourceVersion = nullptr);
+
+    ConfigurationStorageResult saveToPath(
+        const ConfigurationStorage& storage, const char* path,
+        const ApplicationConfig& configuration, const ViewRegistry& registry,
+        ValidationResult& validation, bool staging);
+
     ConfigurationStorageResult prepareTemporaryConfiguration(
         ConfigurationStorage& storage,
         const char* path,
@@ -361,12 +372,7 @@ namespace
         ValidationResult& validation)
     {
         const ConfigurationStorageResult saveResult =
-            storage.save(
-                path,
-                configuration,
-                registry,
-                validation
-            );
+            saveToPath(storage, path, configuration, registry, validation, true);
 
         if (saveResult != ConfigurationStorageResult::Success)
         {
@@ -384,12 +390,7 @@ namespace
         }
 
         const ConfigurationStorageResult loadResult =
-            storage.load(
-                path,
-                *restored,
-                registry,
-                validation
-            );
+            loadFromPath(storage, path, *restored, registry, validation, true);
 
         if (loadResult ==
                 ConfigurationStorageResult::OutOfMemory ||
@@ -531,12 +532,7 @@ namespace
         // ----------------------------------------
 
         const ConfigurationStorageResult primaryResult =
-            storage.load(
-                primaryPath,
-                *inspected,
-                registry,
-                validation
-            );
+            loadFromPath(storage, primaryPath, *inspected, registry, validation, true);
 
         if (isProtectedConfiguration(
                 primaryResult,
@@ -565,12 +561,7 @@ namespace
         // ----------------------------------------
 
         const ConfigurationStorageResult backupResult =
-            storage.load(
-                backupPath,
-                *inspected,
-                registry,
-                validation
-            );
+            loadFromPath(storage, backupPath, *inspected, registry, validation, true);
 
         if (isProtectedConfiguration(
                 backupResult,
@@ -910,16 +901,17 @@ size_t ConfigurationStorage::getFreeBytes() const
         : 0;
 }
 
-ConfigurationStorageResult ConfigurationStorage::load(
-    const char* path,
-    ApplicationConfig& configuration,
-    const ViewRegistry& registry,
-    ValidationResult& validation,
+namespace
+{
+ConfigurationStorageResult loadFromPath(
+    const ConfigurationStorage& storage, const char* path,
+    ApplicationConfig& configuration, const ViewRegistry& registry,
+    ValidationResult& validation, bool disposable,
     bool* migrated, uint16_t* sourceVersion)
 {
     validation.clear();
 
-    if (!_available)
+    if (!storage.isAvailable())
     {
         return ConfigurationStorageResult::StorageUnavailable;
     }
@@ -972,12 +964,24 @@ ConfigurationStorageResult ConfigurationStorage::load(
         return ConfigurationStorageResult::FileTooLarge;
     }
 
-    std::unique_ptr<ApplicationConfig> candidate(new (std::nothrow) ApplicationConfig{});
-    if (!candidate)
+    std::unique_ptr<ApplicationConfig> ownedCandidate;
+    if (disposable)
     {
-        logConfigurationAllocationFailure("load candidate", sizeof(ApplicationConfig));
-        return ConfigurationStorageResult::OutOfMemory;
+        // Inspection reuses this storage across files. Start each decode with
+        // the same defaults as a freshly allocated candidate.
+        configuration.~ApplicationConfig();
+        new (&configuration) ApplicationConfig{};
     }
+    else
+    {
+        ownedCandidate.reset(new (std::nothrow) ApplicationConfig{});
+        if (!ownedCandidate)
+        {
+            logConfigurationAllocationFailure("load candidate", sizeof(ApplicationConfig));
+            return ConfigurationStorageResult::OutOfMemory;
+        }
+    }
+    ApplicationConfig& candidate = disposable ? configuration : *ownedCandidate;
 
     bool legacy = false;
     uint16_t version = 0;
@@ -986,7 +990,7 @@ ConfigurationStorageResult ConfigurationStorage::load(
     file.setBufferSize(BufferedConfigurationInput::BufferSize);
     BufferedConfigurationInput input(file, fileSize);
     const bool deserialized = ConfigurationSerializer::deserializeScratch(
-        input, *candidate, validation, &legacy, &version);
+        input, candidate, validation, &legacy, &version);
     const bool completeRead = input.finish() && file.position() == fileSize && file.size() == fileSize;
     file.close();
     if (!completeRead)
@@ -1010,11 +1014,7 @@ ConfigurationStorageResult ConfigurationStorage::load(
     // Perform semantic validation.
     // ----------------------------------------
 
-    ConfigurationValidator::validate(
-        *candidate,
-        registry,
-        validation
-    );
+    ConfigurationValidator::validate(candidate, registry, validation);
 
     if (!validation.isValid())
     {
@@ -1025,7 +1025,8 @@ ConfigurationStorageResult ConfigurationStorage::load(
     // Commit only after successful validation.
     // ----------------------------------------
 
-    configuration = *candidate;
+    if (ownedCandidate)
+        configuration = candidate;
     if (migrated)
         *migrated = legacy;
     if (sourceVersion)
@@ -1034,167 +1035,188 @@ ConfigurationStorageResult ConfigurationStorage::load(
     return ConfigurationStorageResult::Success;
 }
 
-ConfigurationStorageResult ConfigurationStorage::save(
-    const char* path,
-    const ApplicationConfig& configuration,
-    const ViewRegistry& registry,
-    ValidationResult& validation)
+class BufferedConfigurationOutput final : public Print
 {
-    validation.clear();
+public:
+    BufferedConfigurationOutput(File& file, size_t limit)
+        : _file(file), _limit(limit) {}
 
-    // --------------------------------------------
-    // Storage availability
-    // --------------------------------------------
+    size_t write(uint8_t byte) override { return write(&byte, 1); }
 
-    if (!_available)
+    size_t write(const uint8_t* bytes, size_t size) override
     {
-        return ConfigurationStorageResult::
-            StorageUnavailable;
+        if (getWriteError() || size > _limit - _accepted)
+        {
+            setWriteError();
+            return 0;
+        }
+
+        size_t copied = 0;
+        while (copied < size)
+        {
+            const size_t count = std::min(size - copied, sizeof(_buffer) - _used);
+            memcpy(_buffer + _used, bytes + copied, count);
+            _used += count;
+            copied += count;
+            _accepted += count;
+            if (_used == sizeof(_buffer) && !drain())
+                return 0;
+        }
+        return copied;
     }
 
-    // --------------------------------------------
-    // Path validation
-    // --------------------------------------------
-
-    if (!isValidPath(path))
+    bool finish()
     {
-        return ConfigurationStorageResult::
-            InvalidPath;
+        return !getWriteError() && _accepted == _limit && drain();
     }
 
-    // --------------------------------------------
-    // Semantic and referential validation
-    // --------------------------------------------
+    bool fileFailed() const { return _fileFailed; }
 
-    ConfigurationValidator::validate(
-        configuration,
-        registry,
-        validation
-    );
-
-    if (!validation.isValid())
+private:
+    bool drain()
     {
-        return ConfigurationStorageResult::
-            ValidationFailed;
+        if (_used && _file.write(_buffer, _used) != _used)
+        {
+            _fileFailed = true;
+            setWriteError();
+            return false;
+        }
+        _used = 0;
+        return true;
     }
 
-    BoundedPrintBuffer buffer;
-    const auto serialized = serializeConfiguration(configuration, true, buffer);
-    if (serialized != ConfigurationStorageResult::Success)
-        return serialized;
+    File& _file;
+    size_t _limit;
+    size_t _accepted = 0;
+    size_t _used = 0;
+    bool _fileFailed = false;
+    uint8_t _buffer[256];
+};
 
-    // --------------------------------------------
-    // Reject directory destinations
-    // --------------------------------------------
-
+ConfigurationStorageResult openForSave(const char* path, File& file)
+{
     if (LittleFS.exists(path))
     {
-        File existing = LittleFS.open(
-            path,
-            FILE_READ
-        );
-
+        File existing = LittleFS.open(path, FILE_READ);
         if (!existing)
-        {
-            return ConfigurationStorageResult::
-                FileOpenFailed;
-        }
+            return ConfigurationStorageResult::FileOpenFailed;
 
-        const bool isDirectory =
-            existing.isDirectory();
-
+        const bool isDirectory = existing.isDirectory();
         existing.close();
-
         if (isDirectory)
-        {
-            return ConfigurationStorageResult::
-                InvalidPath;
-        }
+            return ConfigurationStorageResult::InvalidPath;
     }
 
-    // --------------------------------------------
-    // Open destination file
-    // --------------------------------------------
-    //
-    // WARNING:
-    //
-    // FILE_WRITE may truncate an existing file.
-    // All validation and serialization must have
-    // completed successfully before this point.
-    //
-    // Transactional file replacement is introduced
-    // in Step 23.7.
-    // --------------------------------------------
-
-    File file = LittleFS.open(
-        path,
-        FILE_WRITE
-    );
-
-    if (!file)
-    {
-        return ConfigurationStorageResult::
-            FileOpenFailed;
-    }
-
-    // --------------------------------------------
-    // Write serialized configuration
-    // --------------------------------------------
-
-    const size_t expectedSize = buffer.size();
-
-    const size_t written = file.write(
-        buffer.data(),
-        expectedSize
-    );
-
-    file.flush();
-
-    const bool writeError =
-        file.getWriteError() != 0;
-
-    file.close();
-    buffer.release();
-
-    if (
-        written != expectedSize ||
-        writeError
-    )
-    {
-        return ConfigurationStorageResult::
-            FileWriteFailed;
-    }
-
-    // --------------------------------------------
-    // Verify persisted file size
-    // --------------------------------------------
-
-    File verification = LittleFS.open(
-        path,
-        FILE_READ
-    );
-
-    if (!verification)
-    {
-        return ConfigurationStorageResult::
-            FileOpenFailed;
-    }
-
-    const bool validFile =
-        !verification.isDirectory() &&
-        verification.size() == expectedSize;
-
-    verification.close();
-
-    if (!validFile)
-    {
-        return ConfigurationStorageResult::
-            FileWriteFailed;
-    }
-
-    return ConfigurationStorageResult::Success;
+    file = LittleFS.open(path, FILE_WRITE);
+    return file ? ConfigurationStorageResult::Success
+                : ConfigurationStorageResult::FileOpenFailed;
 }
 
+ConfigurationStorageResult writeStagedConfiguration(
+    const char* path, const ApplicationConfig& configuration,
+    File& file, size_t& expectedSize)
+{
+    ConfigurationHeapAllocator allocator("save JSON");
+    JsonDocument document(&allocator);
+    if (!ConfigurationSerializer::buildDocument(configuration, document))
+        return ConfigurationStorageResult::SerializationFailed;
+
+    expectedSize = measureJsonPretty(document);
+    if (expectedSize > ConfigurationLimits::MaxConfigurationFileSize)
+        return ConfigurationStorageResult::FileTooLarge;
+    if (!expectedSize)
+        return ConfigurationStorageResult::SerializationFailed;
+
+    const auto opened = openForSave(path, file);
+    if (opened != ConfigurationStorageResult::Success)
+        return opened;
+
+    BufferedConfigurationOutput output(file, expectedSize);
+    const size_t written = serializeJsonPretty(document, output);
+    const bool complete = written == expectedSize && output.finish();
+    if (output.fileFailed())
+        return ConfigurationStorageResult::FileWriteFailed;
+    return complete ? ConfigurationStorageResult::Success
+                    : ConfigurationStorageResult::SerializationFailed;
+}
+
+ConfigurationStorageResult saveToPath(
+    const ConfigurationStorage& storage, const char* path,
+    const ApplicationConfig& configuration, const ViewRegistry& registry,
+    ValidationResult& validation, bool staging)
+{
+    validation.clear();
+    if (!storage.isAvailable())
+        return ConfigurationStorageResult::StorageUnavailable;
+    if (!isValidPath(path))
+        return ConfigurationStorageResult::InvalidPath;
+
+    ConfigurationValidator::validate(configuration, registry, validation);
+    if (!validation.isValid())
+        return ConfigurationStorageResult::ValidationFailed;
+
+    File file;
+    size_t expectedSize = 0;
+    auto result = ConfigurationStorageResult::Success;
+    if (staging)
+    {
+        result = writeStagedConfiguration(path, configuration, file, expectedSize);
+        if (!file)
+            return result;
+    }
+    else
+    {
+        // FILE_WRITE may truncate an existing file. Complete serialization first.
+        BoundedPrintBuffer buffer;
+        result = serializeConfiguration(configuration, true, buffer);
+        if (result != ConfigurationStorageResult::Success)
+            return result;
+
+        result = openForSave(path, file);
+        if (result != ConfigurationStorageResult::Success)
+            return result;
+
+        expectedSize = buffer.size();
+        const size_t written = file.write(buffer.data(), expectedSize);
+        buffer.release();
+        if (written != expectedSize)
+            result = ConfigurationStorageResult::FileWriteFailed;
+    }
+
+    file.flush();
+    const bool writeError = file.getWriteError() != 0;
+    file.close();
+    if (writeError)
+        return ConfigurationStorageResult::FileWriteFailed;
+    if (result != ConfigurationStorageResult::Success)
+        return result;
+
+    File verification = LittleFS.open(path, FILE_READ);
+    if (!verification)
+        return ConfigurationStorageResult::FileOpenFailed;
+
+    const bool validFile = !verification.isDirectory() &&
+                           verification.size() == expectedSize;
+    verification.close();
+    return validFile ? ConfigurationStorageResult::Success
+                     : ConfigurationStorageResult::FileWriteFailed;
+}
+}
+
+ConfigurationStorageResult ConfigurationStorage::load(
+    const char* path, ApplicationConfig& configuration, const ViewRegistry& registry,
+    ValidationResult& validation, bool* migrated, uint16_t* sourceVersion)
+{
+    return loadFromPath(*this, path, configuration, registry, validation, false,
+                        migrated, sourceVersion);
+}
+
+ConfigurationStorageResult ConfigurationStorage::save(
+    const char* path, const ApplicationConfig& configuration,
+    const ViewRegistry& registry, ValidationResult& validation)
+{
+    return saveToPath(*this, path, configuration, registry, validation, false);
+}
 
 ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
     ApplicationConfig& configuration,
@@ -1285,7 +1307,7 @@ ConfigurationStorageResult ConfigurationStorage::restoreFactoryConfiguration(
     if (!LittleFS.rename(temporary, primary))
         return ConfigurationStorageResult::FileRenameFailed;
 
-    const auto readBack = load(primary, *verified, registry, validation);
+    const auto readBack = loadFromPath(*this, primary, *verified, registry, validation, true);
     return readBack == ConfigurationStorageResult::Success
         ? compareConfigurations(configuration, *verified)
         : readBack;

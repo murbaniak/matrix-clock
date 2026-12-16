@@ -9,6 +9,10 @@
 #include <ctime>
 #include <memory>
 #include <new>
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+#include <esp_heap_caps.h>
+#include <cstdio>
+#endif
 
 namespace
 {
@@ -88,7 +92,19 @@ To9TUwat3wUA6cwXh1EfpS/3fJ0aGah5hdpRyoCLDlsSn8tkrjMfFFX0viC+GxHc
 sI1ANRYvqSFC2X1VRZfDg+wD6E21BccmifG4yWc=
 -----END CERTIFICATE-----
 )PEM";
-    constexpr size_t MaxBodyBytes = 16384;
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    void logHttpsHeap(const char* phase, int length = -1, int allocated = -1, int received = -1)
+    {
+        constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+        char record[224];
+        const int size = std::snprintf(record, sizeof(record),
+            "[HTTPS-HEAP] phase=%s free=%zu min=%zu largest=%zu contentLength=%d allocated=%d received=%d\r\n",
+            phase, heap_caps_get_free_size(caps), heap_caps_get_minimum_free_size(caps),
+            heap_caps_get_largest_free_block(caps), length, allocated, received);
+        if (size > 0 && static_cast<size_t>(size) < sizeof(record))
+            Serial.write(reinterpret_cast<const uint8_t*>(record), static_cast<size_t>(size));
+    }
+#endif
 
     int64_t utcSeconds(const struct tm& date)
     {
@@ -130,7 +146,7 @@ sI1ANRYvqSFC2X1VRZfDg+wD6E21BccmifG4yWc=
 }
 
 FetchResult fetchOpenMeteoJson(
-    const char* url, uint32_t timeoutMs, JsonDocument& document)
+    const char* url, uint32_t timeoutMs, std::size_t maxBodyBytes, JsonDocument& document)
 {
 #ifdef MATRIX_STARTUP_HEAP_TRACE
     // Declared before the clients so cleanup is sampled after their destruction.
@@ -144,6 +160,9 @@ FetchResult fetchOpenMeteoJson(
     traceStarted = true;
     if (trace.enabled)
         StartupHeap::point("https.first.transport.before");
+#endif
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    logHttpsHeap("before_clients");
 #endif
     NetworkClientSecure tls;
     tls.setCACert(Root);
@@ -179,16 +198,37 @@ FetchResult fetchOpenMeteoJson(
     }
 
     const int length = http.getSize();
-    if (length == 0 || length > static_cast<int>(MaxBodyBytes) ||
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    logHttpsHeap("headers", length);
+#endif
+    if (length == 0 || (length > 0 && static_cast<size_t>(length) > maxBodyBytes) ||
         http.header("Transfer-Encoding").length())
     {
         return {FetchStatus::InvalidResponse};
     }
 
-    const size_t target = length < 0 ? MaxBodyBytes + 1 : length;
+    const size_t target = length < 0 ? maxBodyBytes + 1 : static_cast<size_t>(length);
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    // Construct before body so the checkpoint runs after its destruction.
+    struct BodyCleanupTrace
+    {
+        int length;
+        int allocated = -1;
+        int received = 0;
+        ~BodyCleanupTrace()
+        {
+            if (allocated >= 0)
+                logHttpsHeap("body_destroyed", length, allocated, received);
+        }
+    } bodyTrace{length};
+#endif
     std::unique_ptr<char[]> body(new (std::nothrow) char[target]);
     if (!body)
         return {FetchStatus::Retry};
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    bodyTrace.allocated = static_cast<int>(target);
+    logHttpsHeap("body_allocated", length, bodyTrace.allocated, 0);
+#endif
 
     auto& stream = http.getStream();
     const uint32_t started = millis();
@@ -214,15 +254,27 @@ FetchResult fetchOpenMeteoJson(
         }
     }
 
-    if (used > MaxBodyBytes)
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    bodyTrace.received = static_cast<int>(used);
+#endif
+    if (used > maxBodyBytes)
         return {FetchStatus::InvalidResponse};
     if (length >= 0 ? used != target : stream.connected())
         return {FetchStatus::Retry};
 
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    logHttpsHeap("body_read", length, bodyTrace.allocated, bodyTrace.received);
+#endif
     http.end();
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    logHttpsHeap("http_ended", length, bodyTrace.allocated, bodyTrace.received);
+#endif
     const auto error = deserializeJson(
         document, static_cast<const char*>(body.get()), used,
         DeserializationOption::NestingLimit(8));
+#if defined(MATRIX_OPERATION_HEAP_TRACE) && MATRIX_OPERATION_HEAP_TRACE
+    logHttpsHeap("json_parsed", length, bodyTrace.allocated, bodyTrace.received);
+#endif
     if (error == DeserializationError::NoMemory)
         return {FetchStatus::Retry};
     return {error ? FetchStatus::InvalidResponse : FetchStatus::Success};

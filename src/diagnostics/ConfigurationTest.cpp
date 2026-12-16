@@ -1752,7 +1752,7 @@ void testConfigurationManager(
         manager.getSnapshot(snapshot, revision) &&
         snapshot.device.name[0] != '\0' &&
         snapshot.display.brightness.manualPercent == 25 &&
-        snapshot.display.sequence.entryCount == 5 &&
+        snapshot.display.sequence.entryCount == NormalViewCount &&
         revision == 1
     );
 

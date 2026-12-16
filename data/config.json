@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 21,
+  "schemaVersion": 22,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -61,6 +61,7 @@
     }
   },
   "display": {
+    "pressureUnit": "hPa",
     "temperatureUnit": "celsius",
     "use24HourFormat": true,
     "dateFormat": "dayMonth",
@@ -175,6 +176,14 @@
       {
         "id": "outdoor",
         "durationMs": 4000
+      },
+      {
+        "id": "humidity",
+        "durationMs": 0
+      },
+      {
+        "id": "pressure",
+        "durationMs": 0
       },
       {
         "id": "text",
@@ -334,6 +343,76 @@
           },
           "alignment": "center",
           "overflow": "clip",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
+      },
+      "humidity": {
+        "mode": "manual",
+        "durationPolicy": "timed",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
+        "appearance": {
+          "foreground": {
+            "global": false,
+            "color": "cyan",
+            "brightness": 255
+          },
+          "background": {
+            "global": false,
+            "type": "solid",
+            "solid": {
+              "color": "black",
+              "brightness": 0
+            },
+            "animation": {
+              "effect": "checkerboard",
+              "primaryColor": "blue",
+              "secondaryColor": "black",
+              "brightness": 30,
+              "speed": 40
+            }
+          },
+          "alignment": "center",
+          "overflow": "scroll",
+          "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
+      },
+      "pressure": {
+        "mode": "manual",
+        "durationPolicy": "timed",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
+        "appearance": {
+          "foreground": {
+            "global": false,
+            "color": "yellow",
+            "brightness": 255
+          },
+          "background": {
+            "global": false,
+            "type": "solid",
+            "solid": {
+              "color": "black",
+              "brightness": 0
+            },
+            "animation": {
+              "effect": "checkerboard",
+              "primaryColor": "blue",
+              "secondaryColor": "black",
+              "brightness": 30,
+              "speed": 40
+            }
+          },
+          "alignment": "center",
+          "overflow": "scroll",
           "scrollMode": "bounce",
           "scrollSpeed": 10,
           "scrollStartDelayMs": 1000,

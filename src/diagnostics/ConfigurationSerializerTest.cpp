@@ -1137,6 +1137,7 @@ namespace
 
         check(statistics, fixture.restored.display.overlays.settings.editingForegroundColor == MatrixColors::Yellow,
               "Schema 14 round-trips the editing color");
+        useLegacyWeatherViews(legacy);
         JsonDocument schema20 = legacy;
         schema20["schemaVersion"] = 20;
         for (const char* id : {"indoor", "outdoor"})
@@ -1386,8 +1387,9 @@ namespace
         fixture.originalJson.clear();
         check(statistics, serializeJson(legacy, fixture.originalJson) != 0 && decode() && migrated &&
               fixture.restored.display.views.modes() == ViewModes{
-                    ViewMode::Manual, ViewMode::Manual, ViewMode::Off, ViewMode::Off, ViewMode::Manual} &&
-              fixture.restored.display.sequence.entryCount == 4 &&
+                    ViewMode::Manual, ViewMode::Manual, ViewMode::Off, ViewMode::Off, ViewMode::Manual,
+                    ViewMode::Manual, ViewMode::Manual} &&
+              fixture.restored.display.sequence.entryCount == 6 &&
               std::strcmp(fixture.restored.display.sequence.entries[3].id, "outdoor") == 0,
               "Schema 8 preserves positions and resolves zero-duration, disabled and absent views");
 

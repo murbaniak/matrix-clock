@@ -104,6 +104,12 @@ async function check(browser) {
     assert.doesNotMatch(await page.locator('#display .edit-actions').textContent(), /externally|Unsaved/);
 
     await tab('Views');
+    for (const id of ['humidity', 'pressure']) {
+      await page.getByLabel('View editor', { exact: true }).selectOption(id);
+      const mode = page.getByLabel('View mode', { exact: true }).filter({ visible: true });
+      assert.equal(await mode.inputValue(), 'manual');
+      await mode.selectOption('off');
+    }
     await page.getByLabel('View editor', { exact: true }).selectOption({ label: 'Text' });
     await page.getByText('Appearance and scrolling', { exact: true }).filter({ visible: true }).click();
     const layer = name => page.locator('#display details[open] section').filter({
@@ -235,6 +241,7 @@ async function check(browser) {
     await editDuration(21);
     await tab('General');
     await page.getByLabel('Manual view timeout (s)', { exact: true }).fill('9');
+    await page.getByLabel('Pressure unit', { exact: true }).selectOption('inHg');
     await page.getByLabel('Time format', { exact: true }).selectOption('false');
     await page.getByLabel('Date format', { exact: true }).selectOption('monthDay');
     await section('Services');
@@ -258,7 +265,10 @@ async function check(browser) {
     assert.deepEqual(patches[1].patch.display.appearance.foreground, { brightness: 92 });
     assert.ok(!('scrolling' in config.display.views));
     assert.equal(patches[1].patch.device.location.searchTerm, 'Z\u00fcrich Stadt');
-    assert.equal(config.schemaVersion, 21);
+    assert.equal(config.schemaVersion, 22);
+    assert.equal(patches[1].patch.display.pressureUnit, 'inHg');
+    for (const id of ['humidity', 'pressure'])
+      assert.deepEqual(patches[1].patch.display.views[id], { mode: 'off' });
     assert.deepEqual(config.device, { ...unrelated, location: { ...unrelated.location, searchTerm: 'Z\u00fcrich Stadt' } });
 
     await section('Display');

@@ -1,7 +1,7 @@
 # Step 33.1 lightweight REST API contract
 
 **Approved Step 33.1 design.** Baseline `f5874114e84dc7271d89469cf6bb438345059f44`.
-The API version is v1 and its persistent configuration is schema 21.
+The API version is v1 and its persistent configuration is schema 22.
 
 ### Station Wi-Fi operations
 
@@ -101,16 +101,12 @@ The Wi-Fi reconnect lifecycle is deferred to Step 32.
 | Restart, factory reset and CredentialStorage | Reuse the existing restart flush and reset journal. Extend reset to clear administrator credentials within the same recoverable operation. Keep secrets in NVS and separate from configuration JSON. |
 | WiFiService and diagnostics | Reuse the atomic IPv4 snapshot and existing health metrics. Acquire additional network or task metrics from their owner or documented safe APIs. LittleFS usage comes from the storage owner. |
 
-Only one REST owner request is outstanding. The owner-response wait is
-2 seconds for PATCH and runtime commands and 5 seconds for password changes.
-An occupied slot returns `503 busy`. Suspended write admission returns
-`409 operation_conflict` while the listener is still serving. If timed out before the owner
-claims it, cancel atomically and return `503 request_canceled`. After claim,
-return `503 outcome_unknown` with the operation ID. Let the operation finish
-and reclaim the slot only when both sides release it. Clients re-read the
-resource or reconnect after a system command. Never blindly retry navigation
-or system operations. No additional application worker, command bus or
-operation-status endpoint is required.
+PATCH, restart and factory reset share one asynchronous mutation slot. Navigation
+and password changes keep the synchronous mailbox with two- and five-second
+owner waits respectively. For those requests a pre-claim timeout returns
+`503 request_canceled`. A post-claim timeout returns `503 outcome_unknown`
+with the exchange ID. See [asynchronous operation status](#asynchronous-operation-status)
+for the separate boot-scoped IDs and terminal results.
 
 The query string does not select an operation. Dispatch uses the exact path
 before the query delimiter for both GET and mutations.
@@ -129,22 +125,39 @@ All API responses use `Cache-Control: no-store`. [OpenAPI 3.1 contract](openapi.
 | Method and path | Success and response |
 | --- | --- |
 | GET `/api/v1/system` | 200. Device name, firmware build identifier, hardware profile, uptime in ms, Wi-Fi connected flag and IPv4 address or null. |
-| GET `/api/v1/config` | 200. Complete non-secret schema 21 JSON, strong ETag and configuration status headers. |
-| PATCH `/api/v1/config` | 200. Full resulting non-secret configuration and headers, including for a no-op. |
+| GET `/api/v1/config` | 200. Complete non-secret schema 22 JSON, strong ETag and configuration status headers. |
+| PATCH `/api/v1/config` | 202. Queued operation ID. |
+| GET `/api/v1/config/operations/{operationId}` | 200. Asynchronous mutation status. |
 | POST `/api/v1/system/password` | 204 after the new administrator verifier is persisted and selected. |
 | GET `/api/v1/display` | 200. Active normal view ID (`time`, `date`, `indoor`, `outdoor` or `text`) or null, mode, brightness mode, effective output brightness (0?255), presence restriction and brightness overlay flag. |
-| GET `/api/v1/sensors` | 200. Indoor Celsius, weather Celsius, lux and presence flags with effective status and monotonic sample age. |
+| GET `/api/v1/sensors` | 200. Indoor Celsius, weather Celsius, humidity, pressure, trend, lux and presence flags with effective status and monotonic sample age. |
 | GET `/api/v1/diagnostics` | 200. Free/minimum internal heap, largest free block, LittleFS usage, available task stack headroom and NTP status. Unavailable metrics are null. No raw logs or credentials. |
 | POST `/api/v1/display/navigation` | 200. Body `{"action":"next"}`, followed by the resulting display snapshot. 409 while settings or brightness feedback blocks navigation, when the display is blanked by presence policy, or when no different eligible view exists. No synthetic button or presence renewal. |
-| POST `/api/v1/system/restart` | 202. Body `{"confirm":"restart"}`. The owner flushes confirmed settings and brightness before accepting. A failed flush keeps the device running. |
-| POST `/api/v1/system/factory-reset` | 202. Body `{"confirm":"factory-reset"}`. Start the existing journaled reset on the owner and clear Wi-Fi and administrator credentials. Preserve unrelated storage. |
+| POST `/api/v1/system/restart` | 202. Body `{"confirm":"restart"}`. Queue a restart that flushes pending settings and brightness before reboot. |
+| POST `/api/v1/system/factory-reset` | 202. Body `{"confirm":"factory-reset"}`. Queue the journaled reset, including Wi-Fi and administrator credential clearing. |
 
-System commands return `{"operationId":17,"status":"accepted"}`. A 202
-acknowledges a command, not the completed reboot. For reset, acknowledge only
-after the owner durably records intent. Give the response a bounded opportunity
-to send before reboot, then complete or recover via the reset journal. Further
-writes during a pending reset return 409. A lost response does not prove the
-command failed.
+### Asynchronous operation status
+
+PATCH admission returns `{"operationId":"<boot>-<sequence>","status":"queued"}`.
+Restart and factory reset add `kind` of `restart` or `factory-reset`. The ID
+uses 32 lowercase hexadecimal boot digits and a positive decimal sequence.
+PATCH publishes before the response send. System commands publish after a
+successful send and cancel staging on a failed send. Admission and authenticated
+status polling do not acquire a scheduler permit.
+
+Known status requests return HTTP 200 with `operationId` and `status`. PATCH
+supports `queued`, `executing`, `applied` and `rejected`. Applied includes a
+strong `etag` matching the response's `ETag` header. Rejected includes top-level
+`httpStatus` and `error.code` and `error.message`. System status also includes
+`kind` and supports `queued`, `executing`, `rebooting` and `failed`. Factory reset
+can additionally report `reset_pending`. System failures include
+`error.httpStatus`, `error.code` and `error.message`.
+
+Only the latest PATCH and latest system terminal result are retained per boot.
+Unknown, expired or previous-boot IDs return `404 not_found`. Verify a new boot
+from a fresh configuration ETag. Loss of an acknowledgment or status response
+requires reconciliation before any new submission. Never replay the mutation
+automatically. Occupied or sealed mutation admission returns `503 mutation_pending`.
 
 Runtime POSTs accept one JSON member as shown above, with
 `Content-Type: application/json`, a `Content-Length` of at most 256 bytes
@@ -155,24 +168,24 @@ complete JSON object. A conflicting or blocked runtime command returns
 
 Navigation runs the normal next-view selection on the display task and
 returns the view snapshot produced there. It leaves configuration and ETag
-untouched. System commands reserve the existing settings operation gate
-against the physical menu and suspend configuration mailbox admission.
-Restart flushes pending settings and brightness before 202. Factory reset
-writes the existing recovery marker before 202, then restores defaults
-and clears credentials after the HTTP send succeeds. A failed send prevents
-immediate reboot or erasure. If reset intent was already persisted, the
-existing recovery path can complete it on a later boot. A failed preparation
-returns an error and cannot trigger an immediate reboot.
+untouched. During execution, system commands reserve the settings operation
+gate and suspend configuration mailbox admission. Restart must flush successfully
+before reboot. The reset owner persists the recovery marker before destructive
+work. A committed reset failure reports `reset_pending`, keeps mutations blocked
+and leaves recovery to boot.
 
 Each sensor reports `status` and `ageMs`; age is null when no measurement
 timestamp exists. Status is `valid`, `invalid`, `stale`, `unavailable`
 or `disabled`; weather has no separate invalid status. Invalid or expired
-values are null. Age for weather is elapsed monotonic time since receipt,
+values are null. A valid weather sample can have independent null
+`celsius`, `humidityPercent` or `pressureHpa` readings. The forecast field
+`pressureTrend` is `rising`, `falling`, `stable` or `unknown`. A missing
+forecast does not suppress current pressure. Age for weather is elapsed monotonic time since receipt,
 and the status respects the provider's remaining lifetime. Snapshot timestamps
 refer to one boot. Example excerpt:
 
 ```json
-{"indoorTemperature":{"status":"valid","ageMs":120,"celsius":0},"weather":{"status":"stale","ageMs":3600100,"celsius":null}}
+{"indoorTemperature":{"status":"valid","ageMs":120,"celsius":0},"weather":{"status":"stale","ageMs":3600100,"celsius":null,"humidityPercent":null,"pressureHpa":null,"pressureTrend":"unknown"}}
 ```
 
 ## Configuration updates
@@ -185,7 +198,8 @@ unavailable. Never wrap or reuse a revision within a boot. Every effective
 configuration mutation visible in GET, including menu changes and location
 updates, advances the revision. Persistence progress alone does not. Use
 deterministic JSON for a given token. Missing If-Match yields 428, a malformed
-or unsupported precondition yields 400, and a nonmatching token yields 412.
+or unsupported precondition yields 400, and a nonmatching token yields a
+terminal `rejected` result with `httpStatus: 412` and `revision_mismatch`.
 Check the token, validate the candidate, and apply the transaction in one
 serialized operation on the authoritative configuration owner.
 
@@ -196,12 +210,12 @@ are read-only. Validate the resulting full candidate, including ranges and
 cross-field constraints, before changing anything. Reject the entire patch
 on failure. Apply a changed candidate as one authoritative revision and send
 the accepted settings to existing task owners at their scheduling boundaries.
-A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather, location and supported sensor edits apply live. The restart-required header continues to represent startup-only Wi-Fi settings. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 21 reference](CONFIGURATION.md)
+A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather, location and supported sensor edits apply live. The restart-required header continues to represent startup-only Wi-Fi settings. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) ? [Schema 22 reference](CONFIGURATION.md)
 
 ### Configuration PATCH properties
 
-Each row names the writable schema 21 leaves. Names in braces are alternatives.
-All other paths are read-only. See [schema 21 constraints](CONFIGURATION.md)
+Each row names the writable schema 22 leaves. Names in braces are alternatives.
+All other paths are read-only. See [schema 22 constraints](CONFIGURATION.md)
 for the full accepted values and relationships.
 
 | JSON path | Access and apply timing | Constraints and update semantics |
@@ -209,13 +223,14 @@ for the full accepted values and relationships.
 | `display.brightness.{mode,manualPercent}` | Writable, live | `manual` or `automatic`. Manual brightness is an integer 5–100%. |
 | `display.brightness.curve` | Writable, live | Replace all 2–16 points. Each contains `lux` (finite, nonnegative, strictly increasing) and `brightnessPercent` (integer 0–100, non-decreasing). The display owner receives the new policy and retains the existing interpolation. |
 | `display.{manualViewTimeoutMs,temperatureUnit}` | Writable, live | Positive uint32 milliseconds. Unit is `celsius` or `fahrenheit`. |
-| `display.sequence` | Writable, live | Replace all 1–32 rows. Each contains a registered normal-view `id` and uint32 `durationMs`. Repeated IDs share the same view. Zero-duration rows skip automatic sequencing. Every AUTO view needs a positive-duration row. Supply all required rows when replacing the array. |
-| `display.views.{time,date,indoor,outdoor,text}.mode` | Writable, live | `off`, `manual`, or `auto`. At least one view must remain available. A mode-only change to AUTO can append a default row for an absent view. |
+| `display.pressureUnit` | Writable, live | `hPa` or `inHg`. Sensor values stay in hPa. |
+| `display.sequence` | Writable, live | Replace all 1–34 rows. Each contains a registered normal-view `id` and uint32 `durationMs`. Repeated IDs share the same view. Zero-duration rows skip automatic sequencing. Every AUTO view needs a positive-duration row. Supply all required rows when replacing the array. |
+| `display.views.{time,date,indoor,outdoor,text,humidity,pressure}.mode` | Writable, live | `off`, `manual`, or `auto`. At least one view must remain available. A mode-only change to AUTO can append a default row for an absent view. |
 | `display.use24HourFormat`, `display.views.time.blinkColon` | Writable, live | Boolean. |
-| `display.views.{time,date,indoor,outdoor,text}.{durationPolicy,minimumDurationMs,maximumDurationMs}` | Writable, live | `timed`, `content`, or `extended`. Unsigned 32-bit bounds. Maximum is positive and at least the minimum. |
+| `display.views.{time,date,indoor,outdoor,text,humidity,pressure}.{durationPolicy,minimumDurationMs,maximumDurationMs}` | Writable, live | `timed`, `content`, or `extended`. Unsigned 32-bit bounds. Maximum is positive and at least the minimum. |
 | `display.dateFormat`, `display.views.{indoor,outdoor}.showIcon`, `display.views.text.text` | Writable, live | `dayMonth` or `monthDay`, boolean, and bounded supported display text respectively. An explicit empty Text string clears the content. Omitting the leaf retains the current content. |
 | `display.views.{indoor,outdoor}.{foregroundMode,temperatureGradient}` | Writable, live | `fixed` or `temperature`. Replace the entire array of five `{thresholdCelsius,color}` anchors in increasing Celsius order. Use −100 to 150 °C in 0.1 °C increments and existing RGBW colour syntax. |
-| `display.appearance`, `display.views.{time,date,indoor,outdoor,text}.appearance` | Writable leaves, live | The global layers use `enabled`, and individual layers use `global`. Foreground has `color` and `brightness`. Background has `type` (`solid` or `animated`), `solid.{color,brightness}` and `animation.{effect,primaryColor,secondaryColor,brightness,speed}`. Speed is 1?100. Supported effects are available as read-only `backgroundEffects` entries with `id` and `name` in `GET /api/v1/system`. Colors accept palette names or `#RRGGBBWW`. Brightness is 0?255. |
+| `display.appearance`, `display.views.{time,date,indoor,outdoor,text,humidity,pressure}.appearance` | Writable leaves, live | The global layers use `enabled`, and individual layers use `global`. Foreground has `color` and `brightness`. Background has `type` (`solid` or `animated`), `solid.{color,brightness}` and `animation.{effect,primaryColor,secondaryColor,brightness,speed}`. Speed is 1?100. Supported effects are available as read-only `backgroundEffects` entries with `id` and `name` in `GET /api/v1/system`. Colors accept palette names or `#RRGGBBWW`. Brightness is 0?255. |
 | Normal view presentation and `display.overlays.{brightness,settings}.appearance` | Writable leaves, live | Presentation uses the [schema enums and bounds](CONFIGURATION.md#content-presentation). Overlays retain flat `foregroundColor`, `backgroundColor`, `foregroundBrightness` and `backgroundBrightness` leaves. |
 | `display.overlays.brightness.durationMs`, `display.overlays.settings.{inactivityTimeoutMs,editingForegroundColor}` | Writable, live | Positive uint32 milliseconds and palette or RGBW color. |
 | `sensors.{ambientLight,temperature,presence}.enabled`, `sensors.presence.{inactivityTimeoutMs,inactiveMode,dimBrightnessPercent}` | Writable, live | Boolean enable flags, 30,000–1,800,000 ms timeout, `dimmed` or `off`, and 5–100% dim brightness. |
@@ -226,19 +241,20 @@ for the full accepted values and relationships.
 | Other brightness policy and sensor acquisition settings | Read-only | Includes automatic correction, brightness limits, fallback, filter, hysteresis and transition, and sensor sampling, retry, staleness and failure tuning. |
 
 Send complete sequence and curve arrays when those paths change. Under compact
-JSON, a request containing 32 rows with the longest registered view ID and
+JSON, a previous test request containing 32 rows and
 maximum duration plus 16 points with nine significant lux digits in scientific
 notation was accepted by the host owner in a 2,164-byte PATCH body. Larger combined edits or verbose JSON can
 exceed the limit. The body size limit is unchanged.
 
-Use the existing five-second deferred save and retry. GET and PATCH return
+Use the existing five-second deferred save and retry. Configuration GET returns
 `ETag`, `X-Config-Persistence: saved | pending | failed`, and
 `X-Config-Restart-Required: true | false` as of the snapshot. A later write
 failure keeps the accepted revision active, reports failed while retrying,
 and never claims durable success until the owner saves it. Reuse the current
 brightness and settings isolation rules for intervening writes. Restart must
 flush confirmed changes. A client with pending restart-only settings can poll
-GET for saved or use controlled restart to flush.
+GET for saved or use controlled restart to flush. GET can return
+`503 scheduler_busy` with `Retry-After: 1` while the scheduler is occupied.
 
 ```http
 PATCH /api/v1/config
@@ -248,8 +264,8 @@ Content-Type: application/merge-patch+json
 {"display":{"temperatureUnit":"fahrenheit"}}
 ```
 
-Success returns the full updated schema 21 JSON with a new ETag and pending
-persistence. If the unit was already Fahrenheit, the ETag is unchanged.
+After the operation reports `applied`, read configuration and compare the
+returned ETag. If the unit was already Fahrenheit, the ETag is unchanged.
 
 ## Error and authentication policy
 
@@ -259,12 +275,14 @@ The current Wokwi implementation does not emit them. A claimed timeout
 can add `error.operationId`. Use 400 for malformed
 requests, 401 with a Basic challenge for invalid or missing credentials,
 403 for cross-origin mutation, 404/405 for unknown routes or methods,
-409 for state conflicts, 412 for revision mismatch, 413 for an oversized
-body, 415 for an unsupported media type, 422 for an invalid patch or command
+409 for synchronous state conflicts, 413 for an oversized
+body, 415 for an unsupported media type, 422 for an invalid command
 (including missing confirmation within a parsed command body), 428 for a
 missing If-Match, 429 with Retry-After for throttling, 500 for internal or
-restart flush failure, and 503 for unready, busy or timeout conditions. The
-native server may reject malformed wire traffic before the API handler runs.
+other internal failures, and 503 for unready, busy or timeout conditions. PATCH
+validation and revision conflicts and restart flush failures are reported in
+the operation record. The native server may reject malformed wire traffic
+before the API handler runs.
 
 Use HTTP Basic with one fixed username, `admin`, on every REST endpoint.
 Store a salted password verifier in NVS, separate from application configuration.
@@ -353,6 +371,11 @@ internet. [Wokwi authentication and measurement procedure](DEVELOPMENT.md#manual
 
 ## Step 33.4.2 configuration and password mutations
 
+This section records the original synchronous PATCH implementation. Step
+39.3.2.5 supersedes its PATCH response and wait behavior with the
+[asynchronous contract](#asynchronous-operation-status). Password handling
+retains the synchronous contract.
+
 The authenticated development image adds PATCH `/api/v1/config` and POST
 `/api/v1/system/password`. GET routes keep their previous response contract.
 Mutation requests require Content-Length and, for browser clients supplying
@@ -365,10 +388,10 @@ PATCH accepts an object of up to 4,096 bytes with Content-Type
 Missing If-Match is 428, malformed preconditions are 400 and a nonmatching
 revision is 412. The Arduino owner checks the revision, recursively merges
 writable objects and replaces arrays wholesale, and decodes the resulting
-canonical document through the schema 21 codec. See the
+canonical document through the schema 22 codec. See the
 [writable-property mapping](#configuration-patch-properties). A replacement NTP array accepts one to three
 entries. Missing optional server slots are represented as empty strings
-in the canonical three-slot schema 21 response. Null deletion, unsupported or protected fields,
+in the canonical three-slot schema 22 response. Null deletion, unsupported or protected fields,
 and schema or application validation failures produce 422. No-op patches
 preserve revision and save timing. Effective edits increment once and
 reuse runtime handoff and five-second trailing deferred persistence.
@@ -380,7 +403,7 @@ printable ASCII string (space through tilde), under a 256-byte request
 limit with Content-Type `application/json`. Spaces and punctuation are
 preserved. The owner persists a freshly salted SHA-256 verifier
 using the existing staged NVS selector. Success is 204 with an empty body
-and does not mutate schema 21, its revision or LittleFS. Password
+and does not mutate schema 22, its revision or LittleFS. Password
 persistence failure returns 500. Factory reset restores the publicly known
 default.
 

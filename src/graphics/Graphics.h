@@ -14,6 +14,7 @@ struct ContentRun
     MatrixColor color;
     uint32_t symbol = 0;
     bool visible = true;
+    const uint8_t* icon5x7 = nullptr;
 };
 
 class Graphics
@@ -137,7 +138,8 @@ private:
     const Font* _font = nullptr;
 
     int16_t drawClippedChar(int32_t x, int16_t y, uint32_t codepoint, const MatrixColor& color,
-                            const MatrixColor* background, int16_t left, int16_t right) const;
+                            const MatrixColor* background, int16_t left, int16_t right,
+                            const uint8_t* icon5x7 = nullptr) const;
     int32_t layoutContent(const ContentRun* runs, size_t count, uint64_t* key,
                           int32_t x = 0, int16_t y = 0,
                           int16_t left = 0, int16_t right = 0) const;

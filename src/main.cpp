@@ -1,10 +1,12 @@
 #include "diagnostics/StartupHeapTrace.h"
+#include "diagnostics/OperationHeapTrace.h"
 
 #include <Arduino.h>
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
 #include "config/BrightnessChanges.h"
 #include "config/ConfigurationMailbox.h"
+#include "core/OperationScheduler.h"
 #include <bootloader_random.h>
 #include <esp_random.h>
 #include <memory>
@@ -33,6 +35,7 @@
 #include "events/EventListener.h"
 
 #include "config/ConfigurationManager.h"
+#include "config/ConfigurationPatchParser.h"
 #include "services/AmbientLightService.h"
 #include "services/PresenceSensorService.h"
 #include "services/IndoorTemperatureService.h"
@@ -56,6 +59,7 @@
 #include "views/IndoorTemperatureView.h"
 #include "views/OutdoorTemperatureView.h"
 #include "views/TextView.h"
+#include "views/WeatherView.h"
 #include "views/SettingsView.h"
 #include "views/ProvisioningView.h"
 
@@ -83,7 +87,9 @@ DateTimeService dateTimeService(eventQueue, configurationManager);
 
 WiFiService wifiService;
 OpenMeteoProvider weatherProvider;
-WeatherService weatherService(eventQueue, dateTimeService, weatherProvider, configurationManager);
+OperationScheduler operationScheduler;
+WeatherService weatherService(eventQueue, dateTimeService, weatherProvider, configurationManager,
+                              operationScheduler);
 ButtonService buttonService(eventQueue);
 
 // --------------------------------------------------
@@ -142,6 +148,8 @@ DateView dateView;
 IndoorTemperatureView indoorTemperatureView;
 OutdoorTemperatureView outdoorTemperatureView;
 
+WeatherView humidityView(WeatherView::Kind::Humidity);
+WeatherView pressureView(WeatherView::Kind::Pressure);
 TextView textView;
 GlobalAppearanceConfig globalAppearance;
 BackgroundTimeline globalBackgroundTimeline;
@@ -154,6 +162,8 @@ void applyAppearance(const DisplayConfig& config)
     dateView.useGlobalAppearance(globalAppearance, config.views.date.appearance, &globalBackgroundTimeline, now);
     indoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.indoor.appearance, &globalBackgroundTimeline, now);
     outdoorTemperatureView.useGlobalAppearance(globalAppearance, config.views.outdoor.appearance, &globalBackgroundTimeline, now);
+    humidityView.useGlobalAppearance(globalAppearance, config.views.humidity.appearance, &globalBackgroundTimeline, now);
+    pressureView.useGlobalAppearance(globalAppearance, config.views.pressure.appearance, &globalBackgroundTimeline, now);
     textView.useGlobalAppearance(globalAppearance, config.views.text.appearance, &globalBackgroundTimeline, now);
 }
 SettingsView settingsView;
@@ -182,6 +192,8 @@ void applyDisplaySettings()
     dateView.configure(views.date, displayConfig.dateFormat, nowMs);
     indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, nowMs);
     outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, nowMs);
+    humidityView.configure(displayConfig, nowMs);
+    pressureView.configure(displayConfig, nowMs);
     textView.configure(views.text, nowMs);
     applyAppearance(displayConfig);
     displayEngine.configureManualViewTimeout(displayConfig.manualViewTimeoutMs);
@@ -264,6 +276,8 @@ bool initializeEventInfrastructure()
     }
 
     if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView) ||
+        !eventDispatcher.subscribe(AppEvents::WeatherChanged, humidityView) ||
+        !eventDispatcher.subscribe(AppEvents::WeatherChanged, pressureView) ||
         !eventDispatcher.subscribe(AppEvents::IndoorTemperatureChanged, indoorTemperatureView) ||
         !eventDispatcher.subscribe(AppEvents::IndoorTemperatureChanged, settingsView) ||
         !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine) ||
@@ -357,6 +371,8 @@ bool registerViews()
         viewRegistry.registerView("date", dateView) &&
         viewRegistry.registerView("indoor", indoorTemperatureView) &&
         viewRegistry.registerView("outdoor", outdoorTemperatureView) &&
+        viewRegistry.registerView("humidity", humidityView) &&
+        viewRegistry.registerView("pressure", pressureView) &&
         viewRegistry.registerView("text", textView);
 }
  
@@ -475,6 +491,8 @@ bool initializeApplicationConfiguration()
     dateView.configure(views.date, config->display.dateFormat);
     indoorTemperatureView.configure(views.indoor, config->display.temperatureUnit);
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
+    humidityView.configure(config->display);
+    pressureView.configure(config->display);
     textView.configure(views.text);
     applyAppearance(config->display);
     settingsView.applyAppearanceSettings(config->display);
@@ -505,7 +523,7 @@ bool initializeApplicationConfiguration()
 
 #if MATRIX_CLOCK_HTTP
     restDevelopmentServer.initialize(*config, credentialStorage, configurationManager, dateTimeService,
-                                     wifiService, settingsMailbox);
+                                     wifiService, settingsMailbox, operationScheduler);
 #endif
     if (!initializeServices(config->services))
     {
@@ -579,6 +597,7 @@ void setup()
     esp_fill_random(bootId.data(), bootId.size());
     bootloader_random_disable();
     configurationManager.setBootId(bootId);
+    configurationMailbox.asyncMutation.setBootId(bootId);
 #endif
     Serial.begin(BoardConfig::SERIAL_BAUD);
 
@@ -696,10 +715,42 @@ void setup()
 void loop()
 {
 #if MATRIX_RUN_APPLICATION
-    const auto runFactoryReset = [](bool prepareOnly = false)
+    using Scheduler = OperationScheduler;
+    using Operation = Scheduler::Operation;
+    static Scheduler::IntentToken ownerIntent;
+    static Operation ownerOperation = Operation::ConfigurationSave;
+    const auto cancelOwnerIntent = [&]
+    {
+        if (ownerIntent.generation)
+        {
+            operationScheduler.cancel(ownerIntent);
+            ownerIntent = {};
+        }
+    };
+    const auto tryOwner = [&](Operation operation, Scheduler::Priority priority)
+    {
+        if (ownerIntent.generation && ownerOperation != operation)
+        {
+            if (priority != Scheduler::Priority::High)
+                return Scheduler::PermitToken{};
+            cancelOwnerIntent();
+        }
+        if (!ownerIntent.generation)
+        {
+            ownerOperation = operation;
+            ownerIntent = operationScheduler.request(Scheduler::Producer::ConfigurationOwner,
+                                                     operation, priority, Scheduler::nowMs());
+        }
+        const auto permit = operationScheduler.tryAcquire(ownerIntent, Scheduler::nowMs());
+        if (permit.generation)
+            ownerIntent = {};
+        return permit;
+    };
+
+    const auto runFactoryReset = []()
     {
         auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});
-        return validation ? configurationManager.factoryReset(viewRegistry, *validation, prepareOnly)
+        return validation ? configurationManager.factoryReset(viewRegistry, *validation)
                           : ConfigurationUpdateResult::PersistenceFailed;
     };
     const auto reboot = []()
@@ -709,42 +760,68 @@ void loop()
         ESP.restart();
     };
 #if MATRIX_CLOCK_HTTP
-    static auto restSystemOperation = SystemOperation::None;
-    const auto releaseRestSystem = []()
+    auto& mutations = configurationMailbox.asyncMutation;
+    MutationKind kind = MutationKind::Patch;
+    const auto systemMutation = mutations.queuedSystem(kind);
+    static bool restSystemReserved = false;
+    if (systemMutation)
     {
-        if (!configurationManager.resetLocked())
+        using Result = ConfigurationUpdateResult;
+        const bool factoryReset = kind == MutationKind::FactoryReset;
+        const auto operation = factoryReset ? Operation::FactoryResetPersistence : Operation::RestartPersistence;
+        const auto rejectSystemMutation = [&](Result result)
         {
-            brightnessChanges.resume();
-            configurationMailbox.resume();
-            restDevelopmentServer.permit(true);
-        }
-        settingsMailbox.releaseSystemOperation();
-    };
-    if (restSystemOperation != SystemOperation::None)
-    {
-        const auto response = configurationMailbox.takeResponse();
-        if (response == ConfigurationMailbox::Response::Pending)
-        {
-            vTaskDelay(pdMS_TO_TICKS(10));
-            return;
-        }
-        const auto operation = restSystemOperation;
-        restSystemOperation = SystemOperation::None;
-        if (response == ConfigurationMailbox::Response::Sent)
-        {
-            restDevelopmentServer.permit(false);
-            const auto status = operation == SystemOperation::Restart ? ConfigurationUpdateResult::Success :
-                runFactoryReset();
-            if (status == ConfigurationUpdateResult::Success)
+            if (ownerOperation == operation)
+                cancelOwnerIntent();
+            if (restSystemReserved)
             {
-                reboot();
-                return;
+                settingsMailbox.releaseSystemOperation();
+                restSystemReserved = false;
             }
-            Serial.printf("[SYSTEM] Accepted reset failed (%u)\r\n", static_cast<unsigned>(status));
+            mutations.complete(systemMutation, result);
+        };
+        if (configurationManager.resetLocked())
+            rejectSystemMutation(Result::ResetPending);
+        else if (!restSystemReserved && !(restSystemReserved = settingsMailbox.reserveSystemOperation()))
+            rejectSystemMutation(Result::OperationConflict);
+        else
+        {
+            Scheduler::Lease permit(operationScheduler, tryOwner(operation, Scheduler::Priority::High));
+            if (permit)
+            {
+                const auto execution = mutations.claim(systemMutation, kind);
+                if (!execution.id)
+                {
+                    permit.reset();
+                    rejectSystemMutation(Result::OperationConflict);
+                }
+                else
+                {
+                    configurationMailbox.suspend();
+                    const auto pendingBrightness = brightnessChanges.freeze();
+                    const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+                    const auto status = factoryReset ? runFactoryReset() :
+                        configurationManager.flushForRestart(now, viewRegistry, pendingBrightness);
+                    const bool resetPending = factoryReset && configurationManager.resetLocked();
+                    if (factoryReset && (resetPending || status == Result::Success))
+                        brightnessChanges.discard();
+
+                    if (status == Result::Success || resetPending)
+                    {
+                        // Keep settings, mailbox and slot admission closed until reboot or boot recovery.
+                        mutations.complete(systemMutation, resetPending ? Result::ResetPending : status);
+                        permit.reset();
+                        if (!resetPending)
+                            reboot();
+                        return;
+                    }
+                    brightnessChanges.resume();
+                    configurationMailbox.resume();
+                    permit.reset();
+                    rejectSystemMutation(status);
+                }
+            }
         }
-        else if (configurationManager.resetLocked())
-            restDevelopmentServer.permit(false);
-        releaseRestSystem();
     }
 #endif
     const auto reconcileSensors = []
@@ -784,49 +861,39 @@ void loop()
         }
     };
     reconcileBrightnessPolicy();
-    static WeatherService::Resolution pendingLocation{};
-    static uint64_t nextLocationSaveMs = 0;
-    {
-        if (weatherService.takeResolution(pendingLocation))
-            nextLocationSaveMs = 0;
-        const uint64_t locationNow = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
-        if (pendingLocation.generation && locationNow >= nextLocationSaveMs &&
-            weatherService.tryBeginLocationPersistence())
-        {
-            const auto result = configurationManager.commitResolvedLocation(
-                pendingLocation.location, pendingLocation.generation, viewRegistry);
-            STARTUP_HEAP_POINT("location.persistence.completed");
-            weatherService.finishLocationPersistence(pendingLocation.generation);
-            if (result == ConfigurationUpdateResult::PersistenceFailed)
-            {
-                nextLocationSaveMs = locationNow + ConfigurationSaveDelayMs;
-                Serial.println("[LOCATION] Save failed, retry scheduled");
-            }
-            else
-            {
-                pendingLocation = {};
-                if (result == ConfigurationUpdateResult::Success)
-                {
-                    Serial.println("[LOCATION] Resolved location persisted");
-#if MATRIX_CLOCK_HTTP
-                    constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-                    Serial.printf("[LOCATION] Persistence heap: free=%u min=%u largest=%u\r\n",
-                                  static_cast<unsigned>(heap_caps_get_free_size(caps)),
-                                  static_cast<unsigned>(heap_caps_get_minimum_free_size(caps)),
-                                  static_cast<unsigned>(heap_caps_get_largest_free_block(caps)));
-                    restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
-#endif
-                }
-            }
-        }
-    }
-
     static SettingsResult pendingResult;
     static bool systemResult = false;
     static bool settingsResultPending = false;
-    SettingsRequest request;
-    if (!settingsResultPending && settingsMailbox.take(request))
+    const auto reconcileConfiguration = [&](uint32_t beforeRevision, uint8_t beforeManual, uint8_t appendedViews)
     {
+        const auto manual = configurationManager.brightnessConfig().manualPercent;
+        if (manual != beforeManual)
+            brightnessChanges.discardManual();
+        if (configurationManager.getRevision() != beforeRevision)
+        {
+            reconcileSensors();
+            reconcileBrightnessPolicy();
+            pendingResult = {0, ConfigurationUpdateResult::Success,
+                             configurationManager.editableSettings(), NormalViewCount, appendedViews,
+                             manual == beforeManual ? uint8_t{0} : manual};
+            settingsResultPending = true;
+            systemResult = false;
+        }
+    };
+    static SettingsRequest request;
+    static bool requestPending = false;
+    static AsyncMutationSlot::SystemExclusion physicalSystemExclusion;
+    if (!settingsResultPending && !requestPending)
+        requestPending = settingsMailbox.take(request);
+    const bool systemPending = requestPending && request.operation != SystemOperation::None;
+    Scheduler::Lease systemPermit(operationScheduler,
+        systemPending && physicalSystemExclusion.tryReserve(configurationMailbox.asyncMutation) ?
+        tryOwner(request.operation == SystemOperation::Restart ? Operation::RestartPersistence :
+                                                                 Operation::FactoryResetPersistence,
+                 Scheduler::Priority::High) : Scheduler::PermitToken{});
+    if (requestPending && (!systemPending || systemPermit))
+    {
+        requestPending = false;
         const auto requestTime = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
         auto status = ConfigurationUpdateResult::Success;
         systemResult = request.operation != SystemOperation::None;
@@ -855,6 +922,7 @@ void loop()
                     brightnessChanges.discard();
             }
 
+            systemPermit.reset();
             if (status == ConfigurationUpdateResult::Success)
             {
                 reboot();
@@ -868,6 +936,7 @@ void loop()
                 restDevelopmentServer.permit(true);
 #endif
             }
+            physicalSystemExclusion.reset();
         }
 
         pendingResult = {request.id, status, configurationManager.editableSettings(), appendedView};
@@ -888,34 +957,6 @@ void loop()
             if (const auto* edit = std::get_if<ConfigurationEdit>(&exchange->data))
                 status = configurationManager.applyEdit(*edit, exchange->expected, now, viewRegistry, appendedViews);
 #if MATRIX_CLOCK_HTTP
-            else if (const auto* operation = std::get_if<SystemOperation>(&exchange->data))
-            {
-                if (!settingsMailbox.reserveSystemOperation())
-                {
-                    exchange->result = ConfigurationUpdateResult::OperationConflict;
-                    configurationMailbox.complete();
-                    return;
-                }
-                configurationMailbox.suspend();
-                const auto pendingBrightness = brightnessChanges.freeze();
-                status = *operation == SystemOperation::Restart
-                    ? configurationManager.flushForRestart(now, viewRegistry, pendingBrightness)
-                    : runFactoryReset(true);
-                if (configurationManager.resetLocked())
-                    brightnessChanges.discard();
-                const auto prepared = *operation;
-                exchange->result = status;
-                const bool waiting = configurationMailbox.complete();
-                if (waiting && status == ConfigurationUpdateResult::Success)
-                    restSystemOperation = prepared;
-                else
-                {
-                    if (configurationManager.resetLocked())
-                        restDevelopmentServer.permit(false);
-                    releaseRestSystem();
-                }
-                return;
-            }
             else if (auto* patch = std::get_if<JsonDocument>(&exchange->data))
                 status = configurationManager.applyMergePatch(*patch, exchange->expected, now, viewRegistry, appendedViews);
             else if (auto* password = std::get_if<AdministratorPasswordChange>(&exchange->data))
@@ -941,18 +982,7 @@ void loop()
 #endif
             if (!passwordOperation && status == ConfigurationUpdateResult::Success)
             {
-                const auto manual = configurationManager.brightnessConfig().manualPercent;
-                if (manual != beforeManual)
-                    brightnessChanges.discardManual();
-                if (configurationManager.getRevision() != beforeRevision)
-                {
-                    reconcileSensors();
-                    reconcileBrightnessPolicy();
-                    pendingResult = {0, status, configurationManager.editableSettings(), NormalViewCount, appendedViews,
-                                     manual == beforeManual ? uint8_t{0} : manual};
-                    settingsResultPending = true;
-                    systemResult = false;
-                }
+                reconcileConfiguration(beforeRevision, beforeManual, appendedViews);
                 if (!configurationManager.copySnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
                     status = ConfigurationUpdateResult::NotInitialized;
             }
@@ -960,6 +990,59 @@ void loop()
             configurationMailbox.complete();
         }
     }
+#if MATRIX_CLOCK_HTTP
+    if (!physicalSystemExclusion && !settingsResultPending)
+    {
+        const auto id = configurationMailbox.asyncMutation.queued(MutationKind::Patch);
+        if (id)
+        {
+            Scheduler::Lease permit(operationScheduler,
+                tryOwner(Operation::ConfigurationPatch, Scheduler::Priority::High));
+            if (permit)
+            {
+                const auto patch = configurationMailbox.asyncMutation.claim(id, MutationKind::Patch);
+                if (patch.payload)
+                {
+                    OperationHeapTrace heapTrace("config.patch");
+                    const auto beforeRevision = configurationManager.getRevision();
+                    const auto beforeManual = configurationManager.brightnessConfig().manualPercent;
+                    uint8_t appendedViews = 0;
+                    ConfigurationUpdateResult status;
+                    {
+                        JsonDocument document;
+                        const auto parsed = ConfigurationPatchParser::parse(patch.payload, patch.length, document);
+                        using ParseError = ConfigurationPatchParser::Error;
+                        if (parsed.error == ParseError::Success)
+                        {
+                            const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+                            status = configurationManager.applyMergePatch(
+                                document, patch.expected, now, viewRegistry, appendedViews);
+                        }
+                        else
+                        {
+                            status = parsed.error == ParseError::NoMemory
+                                ? ConfigurationUpdateResult::ResourceUnavailable
+                                : ConfigurationUpdateResult::ValidationFailed;
+                        }
+                    }
+                    uint32_t appliedRevision = 0;
+                    if (status == ConfigurationUpdateResult::Success)
+                    {
+                        reconcileConfiguration(beforeRevision, beforeManual, appendedViews);
+                        appliedRevision = configurationManager.getRevision();
+                    }
+                    configurationMailbox.asyncMutation.complete(patch.id, status, appliedRevision);
+                    using Result = ConfigurationUpdateResult;
+                    heapTrace.setResult(status == Result::Success ? "success" :
+                        status == Result::ResourceUnavailable ? "resource_unavailable" :
+                        status == Result::ValidationFailed ? "validation_failed" :
+                        status == Result::RevisionConflict ? "revision_conflict" :
+                        status == Result::ResetPending ? "reset_pending" : "failed");
+                }
+            }
+        }
+    }
+#endif
     if (settingsResultPending &&
         eventQueue.publish(AppEvents::createSettingsUpdated(pendingResult)) == PublishResult::Enqueued)
     {
@@ -973,22 +1056,84 @@ void loop()
     if (!configurationManager.resetLocked())
         wifiService.commitVerifiedCandidate(configurationManager);
 
+    static WeatherService::Resolution pendingLocation{};
+    static uint64_t nextLocationSaveMs = 0;
+    if (weatherService.takeResolution(pendingLocation))
+        nextLocationSaveMs = 0;
+    if (pendingLocation.generation != configurationManager.locationResolutionRequest().generation)
+        pendingLocation = {};
+
     const auto nowMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
     const auto pending = brightnessChanges.ready(nowMs);
     const bool saveSettings = configurationManager.settingsSaveReady(nowMs);
-    if (!configurationManager.resetLocked() &&
-        (saveSettings || pending.manualPercent || pending.automaticCorrectionPercent))
+    // Join a pending settings write at its existing deadline.
+    const bool locationReady = pendingLocation.generation && nowMs >= nextLocationSaveMs &&
+        (!configurationManager.settingsSavePending() || saveSettings);
+    const bool saveReady = !systemPending && !configurationManager.resetLocked() &&
+        (locationReady || saveSettings || pending.manualPercent || pending.automaticCorrectionPercent);
+    if (ownerIntent.generation &&
+        ((ownerOperation == Operation::LocationSave && (!locationReady || !saveReady)) ||
+         (ownerOperation == Operation::ConfigurationSave && (!saveReady || locationReady))))
+        cancelOwnerIntent();
+
+    Scheduler::Lease savePermit(operationScheduler, saveReady ?
+        tryOwner(locationReady ? Operation::LocationSave : Operation::ConfigurationSave,
+                 Scheduler::Priority::Normal) : Scheduler::PermitToken{});
+    if (savePermit)
     {
         const auto previousRevision = configurationManager.getRevision();
         const auto result = saveSettings
-            ? configurationManager.persistSettings(nowMs, viewRegistry, pending)
-            : configurationManager.commitBrightness(pending, viewRegistry);
+            ? [&]
+            {
+                OperationHeapTrace heapTrace("config.save");
+                const auto status = configurationManager.persistSettings(nowMs, viewRegistry, pending,
+                    locationReady ? &pendingLocation.location : nullptr, pendingLocation.generation);
+                using Result = ConfigurationUpdateResult;
+                heapTrace.setResult(status == Result::Success ? "success" :
+                    status == Result::PersistenceFailed ? "persistence_failed" :
+                    status == Result::RevisionConflict ? "revision_conflict" :
+                    status == Result::ResetPending ? "reset_pending" : "failed");
+                return status;
+            }()
+            : locationReady
+                ? configurationManager.commitResolvedLocation(
+                    pendingLocation.location, pendingLocation.generation, viewRegistry)
+                : configurationManager.commitBrightness(pending, viewRegistry);
+        if (locationReady)
+        {
+            STARTUP_HEAP_POINT("location.persistence.completed");
+        }
+        savePermit.reset();
         const bool saved = result == ConfigurationUpdateResult::Success;
+
+        if (locationReady)
+        {
+            if (result == ConfigurationUpdateResult::PersistenceFailed)
+            {
+                nextLocationSaveMs = nowMs + ConfigurationSaveDelayMs;
+                Serial.println("[LOCATION] Save failed, retry scheduled");
+            }
+            else
+            {
+                pendingLocation = {};
+                if (saved)
+                {
+                    Serial.println("[LOCATION] Resolved location persisted");
+#if MATRIX_CLOCK_HTTP
+                    constexpr auto caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+                    Serial.printf("[LOCATION] Persistence heap: free=%u min=%u largest=%u\r\n",
+                                  static_cast<unsigned>(heap_caps_get_free_size(caps)),
+                                  static_cast<unsigned>(heap_caps_get_minimum_free_size(caps)),
+                                  static_cast<unsigned>(heap_caps_get_largest_free_block(caps)));
+#endif
+                }
+            }
+        }
 #if MATRIX_CLOCK_HTTP
         if (saved)
             restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
 #endif
-        if (pending.manualPercent || pending.automaticCorrectionPercent)
+        if ((saveSettings || !locationReady) && (pending.manualPercent || pending.automaticCorrectionPercent))
             brightnessChanges.finish(pending.generation, saved,
                                      static_cast<uint64_t>(esp_timer_get_time()) / 1000);
         if (saveSettings)
@@ -998,9 +1143,9 @@ void loop()
             else
                 Serial.println("[SETTINGS] Save failed, retry scheduled");
         }
-        else if (!saved)
+        else if (!locationReady && !saved)
             Serial.printf("[BRIGHTNESS] Save failed, retry scheduled (%u)\r\n", static_cast<unsigned>(result));
-        else if (configurationManager.getRevision() != previousRevision)
+        else if (!locationReady && configurationManager.getRevision() != previousRevision)
             Serial.println("[BRIGHTNESS] Configuration saved");
     }
 #if MATRIX_CLOCK_HTTP

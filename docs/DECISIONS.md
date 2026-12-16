@@ -473,3 +473,28 @@ global Enabled flag overrides all local choices without changing their
 stored settings. Empty TextView provides background-only display. Step
 37.3 renders solid backgrounds and reserves animation configuration.
 Step 37.4 owns animation algorithms, speed semantics and lifecycle.
+
+## Step 39.3 weather forecast and migration
+
+Use the observation timestamp plus three hours. Interpolate only when
+two adjacent forecast hours bracket the target. This keeps the horizon
+constant for quarter-hour readings. Discard the forecast array after parsing.
+Current pressure remains usable when the forecast is absent or malformed.
+
+Schema 22 expands sequence capacity from 32 to 34. A full schema 21
+sequence can therefore retain all repeated IDs and durations and still
+receive both zero-duration Manual rows. Earlier schemas retain the 32-row
+input limit. The settings event still fits its original 64-byte payload.
+
+### Step 39.3.2.5 asynchronous mutations and asset capacity
+
+Serialize the measured allocation-heavy paths with one scheduler permit and
+keep system persistence outside the HTTP admission deadline. Retain one
+asynchronous mutation slot and separate PATCH and system terminal records.
+Reboot requires successful persistence or reset, and recovery after a committed
+reset failure remains with the boot journal.
+
+Raise the compressed asset cap to 64 KiB within the existing 128 KiB LittleFS
+partition, retaining the 16 KiB configuration limit. The current footprint
+was accepted. Revisit a 256 KiB partition or further heap optimization when
+measured needs justify either change.

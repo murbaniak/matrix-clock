@@ -489,7 +489,7 @@ namespace
         check(statistics, manager && manager->begin(ConfigurationProfile::Production, registry, fixture.validation) &&
                           manager->getSnapshot(fixture.snapshot, revision) &&
                           std::strcmp(fixture.snapshot.device.name, "Schema One Clock") != 0 &&
-                          fixture.snapshot.display.views.modes() == ViewModes{} &&
+                          fixture.snapshot.display.views.modes() == ViewsConfig{}.modes() &&
                           credentials.resetMarker() == ResetMarker::Clear &&
                           credentials.loadWiFiCredentials(restored) == CredentialResult::CredentialsNotFound &&
                           !LittleFS.exists(ConfigurationStorage::TestBackupPath) &&
@@ -527,6 +527,7 @@ namespace
             check(statistics, false, "Build schema 17 Wi-Fi migration fixture");
             return;
         }
+        useLegacyTextView(schema17);
         schema17["schemaVersion"] = 17;
         schema17["services"]["wifi"]["ssid"] = "Different-Legacy-Network";
         schema17["services"]["wifi"]["channel"] = 11;

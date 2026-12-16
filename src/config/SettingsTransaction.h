@@ -8,13 +8,15 @@
 enum class SettingProperty : uint8_t
 {
     BrightnessMode, ManualViewTimeout, BlinkColon, TimeFormat,
-    ClockMode, DateMode, IndoorMode, OutdoorMode, TextMode,
+    ClockMode, DateMode, IndoorMode, OutdoorMode, TextMode, HumidityMode, PressureMode,
     PresenceEnabled, PresenceInactivityTimeout, PresenceInactiveMode, PresenceDimBrightness, AmbientLightEnabled,
-    TemperatureUnit, TemperatureEnabled,
+    TemperatureUnit, PressureUnit, TemperatureEnabled,
     GlobalForegroundEnabled, GlobalForegroundColor, GlobalForegroundBrightness,
     GlobalBackgroundEnabled, GlobalBackgroundType, GlobalBackgroundColor, GlobalBackgroundBrightness,
     ClockForegroundGlobal, DateForegroundGlobal, IndoorForegroundGlobal, OutdoorForegroundGlobal, TextForegroundGlobal,
+    HumidityForegroundGlobal, PressureForegroundGlobal,
     ClockBackgroundGlobal, DateBackgroundGlobal, IndoorBackgroundGlobal, OutdoorBackgroundGlobal, TextBackgroundGlobal,
+    HumidityBackgroundGlobal, PressureBackgroundGlobal,
     BackgroundMenuFirst
 };
 
@@ -52,11 +54,13 @@ struct EditableSettings
 
     TemperatureUnit temperatureUnit = TemperatureUnit::Celsius;
     bool temperatureEnabled = true;
+    PressureUnit pressureUnit = PressureUnit::HPa;
     uint32_t temperatureStaleTimeoutMs = TemperatureSensorConfig{}.staleTimeoutMs;
 
     AppearancePaint foreground;
     AppearancePaint background{MatrixColors::Black, 0};
-    // The five local flags and the master flag fit in one byte per layer.
+    // The seven local flags and the master flag fit in one byte per layer.
+    static_assert(NormalViewCount < 8);
     static constexpr uint8_t MasterAppearanceBit = 1U << NormalViewCount;
     uint8_t foregroundFlags = 0;
     uint8_t backgroundFlags = 0;

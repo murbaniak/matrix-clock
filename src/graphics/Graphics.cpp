@@ -314,19 +314,23 @@ int32_t Graphics::layoutContent(const ContentRun* runs, size_t count, uint64_t* 
     {
         const auto& run = runs[i];
         const char* text = run.text;
-        uint32_t symbol = run.symbol;
+        // Inline icons share a non-Unicode layout key. Changing their pixels
+        // never alters the width or resets the scroller.
+        constexpr uint32_t InlineIcon = 0x110000;
+        uint32_t symbol = run.icon5x7 ? InlineIcon : run.symbol;
         while (symbol || (text && *text))
         {
             const uint32_t codepoint = symbol ? symbol : decodeUtf8(text);
             symbol = 0;
-            const Glyph glyph = _font->getGlyph(codepoint);
+            const auto* icon = codepoint == InlineIcon ? run.icon5x7 : nullptr;
+            const Glyph glyph = icon ? Glyph{5, icon} : _font->getGlyph(codepoint);
             if (!first)
                 width += _font->spacing();
             first = false;
             if (key)
                 *key = (*key ^ codepoint) * 1099511628211ULL;
             if (left < right && run.visible && x + width < right && x + width + glyph.width > left)
-                drawClippedChar(x + width, y, codepoint, run.color, nullptr, left, right);
+                drawClippedChar(x + width, y, codepoint, run.color, nullptr, left, right, icon);
             width += glyph.width;
         }
     }
@@ -376,18 +380,17 @@ int16_t Graphics::drawChar(
 
 int16_t Graphics::drawClippedChar(
     int32_t x, int16_t y, uint32_t codepoint, const MatrixColor& color,
-    const MatrixColor* background, int16_t left, int16_t right) const
+    const MatrixColor* background, int16_t left, int16_t right, const uint8_t* icon5x7) const
 {
     if (!_font)
     {
         return 0;
     }
 
-    const Glyph glyph =
-        _font->getGlyph(codepoint);
+    const Glyph glyph = icon5x7 ? Glyph{5, icon5x7} : _font->getGlyph(codepoint);
 
     for (uint8_t row = 0;
-         row < _font->height();
+         row < (icon5x7 ? 7 : _font->height());
          row++)
     {
         const int32_t py =

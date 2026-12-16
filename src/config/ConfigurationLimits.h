@@ -6,7 +6,7 @@
 namespace ConfigurationLimits
 {
     // Configuration schema
-    constexpr uint16_t SchemaVersion = 21;
+    constexpr uint16_t SchemaVersion = 22;
     constexpr uint32_t MaxBrightnessFilterTimeMs = 60000;
     constexpr size_t MaxLocationSearchTermLength = 63;
     constexpr size_t MaxLocationNameLength = 63;
@@ -32,7 +32,8 @@ namespace ConfigurationLimits
     // Display views and sequence
     constexpr size_t MaxRegisteredViews = 16;
     constexpr size_t MaxViewIdLength = 31;
-    constexpr size_t MaxDisplaySequenceEntries = 32;    
+    constexpr size_t LegacyDisplaySequenceEntries = 32;
+    constexpr size_t MaxDisplaySequenceEntries = LegacyDisplaySequenceEntries + 2;
 
     // Configuration validation
     constexpr size_t MaxValidationErrors = 16;

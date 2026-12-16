@@ -14,7 +14,8 @@ const intervals = { 'system/network': 2500, display: 2000, sensors: 5000, diagno
 const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['system', 'diagnostics'] };
 const viewNames = new Map([
   ['time', 'Time'], ['date', 'Date'], ['indoor', 'Indoor temperature'],
-  ['outdoor', 'Outdoor temperature'], ['text', 'Text']
+  ['outdoor', 'Outdoor temperature'], ['text', 'Text'],
+  ['humidity', 'Outdoor humidity'], ['pressure', 'Atmospheric pressure']
 ]);
 const statusText = {
   connecting: 'Connecting',
@@ -34,10 +35,12 @@ let mode = 'connecting';
 let activeRequest = null;
 let timer = null;
 let retryAt = 0;
+let configRetryAt = 0;
 let failures = 0;
 let confirmingBoot = false;
 let mutation = null;
 let administration = null;
+let adminRecovery = null;
 let wifiJob = null;
 let systemTab = 'general';
 
@@ -51,9 +54,19 @@ class RestFailure extends Error {
   }
 }
 
-async function readRest(route, edit, post) {
+function schedulerBusy(error) {
+  return error.status === 503 && error.detail?.code === 'scheduler_busy';
+}
+
+const operationIdPattern = /^[0-9a-f]{32}-[1-9][0-9]*$/;
+const configTagPattern = /^"([0-9a-f]{32})-(\d+)"$/;
+const mutationKinds = ['patch', 'restart', 'factory-reset'];
+
+async function readRest(route, edit, post, mutationKind, until = Infinity) {
+  const timeout = Math.min(10000, until - performance.now());
+  if (timeout <= 0) throw new RestFailure('network', 'Request timed out');
   const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), 10000);
+  const deadline = setTimeout(() => controller.abort(), Math.ceil(timeout));
   let response;
   try {
     response = await fetch('/api/v1/' + route, {
@@ -66,7 +79,7 @@ async function readRest(route, edit, post) {
         body: edit.body
       })
     });
-    if (post && response.status === 204 && post.action === 'password') return;
+    if (!mutationKind && post && response.status === 204 && post.action === 'password') return;
     let body;
     if (/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
       try {
@@ -75,12 +88,30 @@ async function readRest(route, edit, post) {
         if (controller.signal.aborted) throw new RestFailure('network', 'Request timed out');
       }
     }
-    if (!response.ok)
-      throw new RestFailure('http', 'HTTP ' + response.status, response, body);
-    if (post && (post.action === 'password' || response.status !== 202 || body?.status !== 'accepted'))
+    if (performance.now() >= until) throw new RestFailure('network', 'Request timed out');
+    if (!response.ok) {
+      const failure = new RestFailure('http', 'HTTP ' + response.status, response, body);
+      if (route === 'config' && schedulerBusy(failure)) {
+        const after = response.headers.get('Retry-After')?.trim();
+        const delay = /^\d+$/.test(after || '') ? Number(after) * 1000 : Date.parse(after) - Date.now();
+        configRetryAt = Date.now() + (Number.isFinite(delay) ? Math.max(0, delay) : 1000);
+        urgent.add('config');
+      }
+      throw failure;
+    }
+    if (mutationKind) {
+      if (!mutationKinds.includes(mutationKind) || response.status !== 202 || body?.status !== 'queued' ||
+          typeof body.operationId !== 'string' || !operationIdPattern.test(body.operationId) ||
+          body.kind !== (mutationKind === 'patch' ? undefined : mutationKind))
+        throw new RestFailure('response', 'Unexpected operation response', response);
+      if (mutationKind === 'patch' &&
+          body.operationId.slice(0, 32) !== configTagPattern.exec(edit?.tag)?.[1])
+        throw new RestFailure('response', 'PATCH admission boot mismatch', response);
+    } else if (post && (post.action === 'password' || response.status !== 202 || body?.status !== 'accepted'))
       throw new RestFailure('response', 'Unexpected operation response');
     if (!body || typeof body !== 'object' || Array.isArray(body))
       throw new RestFailure('response', 'Invalid JSON response', response);
+    if (route === 'config' && !edit && !post) configRetryAt = 0;
     return { body, headers: response.headers };
   } catch (error) {
     if (error instanceof RestFailure) throw error;
@@ -88,6 +119,35 @@ async function readRest(route, edit, post) {
   } finally {
     clearTimeout(deadline);
   }
+}
+
+async function readOperation(operationId, kind, until) {
+  if (typeof operationId !== 'string' || !operationIdPattern.test(operationId))
+    throw new RestFailure('response', 'Invalid operation ID');
+  if (!mutationKinds.includes(kind))
+    throw new RestFailure('response', 'Invalid operation kind');
+  const { body, headers } = await readRest('config/operations/' + operationId, null, null, null, until);
+  const patch = kind === 'patch';
+  if (body.operationId === operationId && body.kind === (patch ? undefined : kind)) {
+    if (body.status === 'queued' || body.status === 'executing' || (!patch && body.status === 'rebooting'))
+      return body;
+    if (patch && body.status === 'applied' && typeof body.etag === 'string' &&
+        configTagPattern.exec(body.etag)?.[1] === operationId.slice(0, 32) &&
+        body.etag === headers.get('ETag'))
+      return body;
+    if (patch ? body.status === 'rejected' :
+        body.status === 'failed' || (kind === 'factory-reset' && body.status === 'reset_pending')) {
+      const status = patch ? body.httpStatus : body.error?.httpStatus;
+      const { code, message } = body.error ?? {};
+      if (Number.isInteger(status) && status >= 400 && status < 600 &&
+          typeof code === 'string' && typeof message === 'string') {
+        const failure = new RestFailure('http', 'HTTP ' + status, { status, headers }, body);
+        failure.operationId = operationId;
+        throw failure;
+      }
+    }
+  }
+  throw new RestFailure('response', 'Invalid operation status');
 }
 
 const isNumber = value => typeof value === 'number' && Number.isFinite(value);
@@ -110,11 +170,11 @@ function decode(route, response) {
           (typeof body.wifi.ipv4 === 'string' || body.wifi.ipv4 === null)) return body;
       break;
     case 'config': {
-      const tag = /^"([0-9a-f]{32})-(\d+)"$/.exec(headers.get('ETag') || '');
+      const tag = configTagPattern.exec(headers.get('ETag') || '');
       const persistence = headers.get('X-Config-Persistence');
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
-      if (body.schemaVersion === 21 && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
+      if (body.schemaVersion === 22 && ['hPa', 'inHg'].includes(body.display?.pressureUnit) && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
           Array.isArray(body.display.brightness?.curve) &&
           Array.isArray(body.display.sequence) && body.display.views && body.display.overlays && body.display.appearance &&
@@ -130,7 +190,10 @@ function decode(route, response) {
           isCount(body.outputBrightness) && body.outputBrightness <= 255) return body;
       break;
     case 'sensors':
-      if (numericSample(body.indoorTemperature, 'celsius') && numericSample(body.weather, 'celsius') &&
+      if (numericSample(body.indoorTemperature, 'celsius') && validSample(body.weather, (sample, valid) =>
+          ['celsius', 'humidityPercent', 'pressureHpa'].every(key =>
+            sample[key] === null || (valid && isNumber(sample[key]))) &&
+          ['unknown', 'rising', 'falling', 'stable'].includes(sample.pressureTrend)) &&
           numericSample(body.ambientLight, 'lux') && validSample(body.presence, (reading, valid) =>
             ['moving', 'stationary'].every(key => valid ? typeof reading[key] === 'boolean' : reading[key] === null)))
         return body;
@@ -209,6 +272,8 @@ function render() {
     ...sensorStates, ntp: ntp?.status, weather: weather?.status,
     wifi: wifiState, persistence: config?.persistence, connection: mode
   };
+  const pressureUnit = config?.body.display.pressureUnit;
+  const pressure = weather?.pressureHpa;
   const fahrenheit = config?.unit === 'fahrenheit';
   const temperature = ({ celsius }) =>
     number.format(fahrenheit ? celsius * 9 / 5 + 32 : celsius) + (fahrenheit ? ' °F' : ' °C');
@@ -229,7 +294,11 @@ function render() {
     'brightness-mode': display ? label(display.brightnessMode) : '—',
     brightness: display ? Math.round(display.outputBrightness * 100 / 255) + '%' : '—',
     indoor: reading(sensors?.indoorTemperature, temperature),
-    outdoor: weather?.status === 'valid' ? temperature(weather) : '—',
+    humidity: weather?.humidityPercent == null ? '\u2014' : Math.round(weather.humidityPercent) + '%',
+    pressure: pressure == null || !pressureUnit ? '\u2014' :
+      (pressureUnit === 'inHg' ? (pressure * 0.029529983).toFixed(1) : Math.round(pressure)) + ' ' + pressureUnit,
+    trend: pressure == null ? '\u2014' : label(weather.pressureTrend),
+    outdoor: weather?.celsius != null ? temperature(weather) : '—',
     'weather-location': location?.latitude != null && location.longitude != null ? location.name || '—' : '—',
     weather: weather ? label(weather.status) : 'Unavailable',
     'outdoor-age': elapsed(weather?.ageMs),
@@ -286,13 +355,16 @@ function render() {
   const refreshing = manualRefresh.size > 0;
   refreshLabel.textContent = refreshing ? 'Refreshing…' : 'Refresh';
   refreshButton.setAttribute('aria-busy', refreshing);
-  refreshButton.setAttribute('aria-disabled', refreshing || Boolean(administration || wifiJob));
+  refreshButton.setAttribute('aria-disabled', refreshing || Boolean(
+    (administration && mode !== 'auth') || wifiJob));
   const details = [...new Set(['system', 'config', ...scopedRoutes()])].filter(route => errors[route])
     .map(route => label(route) + ': ' + errors[route]).join(' · ');
   requestError.hidden = !details;
   if (requestError.textContent !== details) requestError.textContent = details;
   renderEditors(config);
   renderWifi(network);
+  for (const button of adminButtons)
+    button.disabled = Boolean(wifiJob || mutation || administration || adminRecovery);
 }
 
 function scopedRoutes() {
@@ -301,24 +373,52 @@ function scopedRoutes() {
 }
 
 function pollRoutes() {
-  return pageId === 'dashboard' || editors[pageId] || ['pending', 'failed'].includes(snapshots.config?.data.persistence)
+  return adminRecovery || configRetryAt || pageId === 'dashboard' || editors[pageId] ||
+    ['pending', 'failed'].includes(snapshots.config?.data.persistence)
     ? ['config', ...scopedRoutes()] : scopedRoutes();
 }
 
-function nextUrgent() {
-  return ['system', 'config', ...scopedRoutes()].find(route => urgent.has(route));
+function nextUrgent(now) {
+  return ['system', 'config', ...scopedRoutes()].find(route =>
+    urgent.has(route) && (route !== 'config' || now >= configRetryAt));
+}
+
+function pollDue(route) {
+  if (route !== 'config' || !configRetryAt) return due[route] ?? 0;
+  return urgent.has(route) ? configRetryAt : Math.max(due[route] ?? 0, configRetryAt);
+}
+
+function mutationDue() {
+  return Math.max(mutation?.pollAt || 0, mutation?.reconcile ? configRetryAt : 0);
 }
 
 function schedule() {
   clearTimeout(timer);
-  if (document.hidden || activeRequest) return;
-  if (administration) { timer = setTimeout(runNext, administration.until ? 1500 : 0); return; }
-  if (mode === 'auth') return;
+  if (activeRequest) return;
+  const deadline = administration?.until || (mutation && !mutation.reconcile && mutation.until) || Infinity;
+  const remaining = Math.max(0, deadline - performance.now());
+  if (document.hidden || mode === 'auth') {
+    if (Number.isFinite(remaining))
+      timer = setTimeout(runNext, Math.ceil(remaining));
+    return;
+  }
+  if (administration) {
+    const now = Date.now();
+    const delay = administration.until
+      ? Math.min(remaining, Math.max(
+        administration.operationId ? 500 : 1500, configRetryAt - now,
+        administration.action !== 'password' ? retryAt - now : 0))
+      : administration.action === 'password' ? 0 : Math.max(0, configRetryAt - now);
+    timer = setTimeout(runNext, Math.ceil(delay));
+    return;
+  }
   if (wifiJob) { timer = setTimeout(runNext, wifiJob.wait ? 1500 : 0); return; }
-  const priority = mutation || nextUrgent();
-  const next = priority ? Date.now() : Math.min(...pollRoutes().map(route => due[route] ?? 0));
-  if (Number.isFinite(next))
-    timer = setTimeout(runNext, Math.min(2147483647, Math.max(0, Math.max(next, retryAt) - Date.now())));
+  const now = Date.now();
+  const next = mutation ? mutationDue() :
+    nextUrgent(now) ? now : Math.min(...pollRoutes().map(pollDue));
+  const delay = Math.min(remaining, Math.max(next, retryAt) - Date.now());
+  if (Number.isFinite(delay))
+    timer = setTimeout(runNext, Math.min(2147483647, Math.ceil(Math.max(0, delay))));
 }
 
 function handleFailure(route, error, wasUrgent) {
@@ -333,7 +433,8 @@ function handleFailure(route, error, wasUrgent) {
     retryAt = Date.now() + (Number.isFinite(delay) ? Math.max(1000, delay) : 2000);
     if (wasUrgent) urgent.add(route);
     mode = 'throttled';
-  } else if (error.kind === 'network' || [502, 503, 504].includes(error.status)) {
+  } else if (error.kind === 'network' || [502, 503, 504].includes(error.status) ||
+      ((mutation || (administration && administration.action !== 'password')) && error.status >= 500)) {
     mode = error.kind === 'network' ? 'offline' : 'retrying';
     confirmingBoot = true;
     retryAt = Date.now() + Math.min(15000, 1000 * 2 ** Math.min(failures++, 4));
@@ -345,22 +446,48 @@ function handleFailure(route, error, wasUrgent) {
 }
 
 async function runNext() {
-  if (document.hidden || activeRequest) return;
+  if (activeRequest) return;
   if (administration) { await runAdministration(); return; }
-  if (mode === 'auth') return;
-  if (wifiJob) { await runWifiJob(); return; }
-  if (Date.now() < retryAt) { schedule(); return; }
   const edit = mutation;
-  const route = (edit && 'config') || nextUrgent() ||
-    pollRoutes().filter(name => (due[name] ?? 0) <= Date.now())
-      .sort((a, b) => (due[a] ?? 0) - (due[b] ?? 0))[0];
+  const now = Date.now();
+  if (edit && !edit.reconcile && edit.until && performance.now() >= edit.until) {
+    mutationFailed(edit, new RestFailure('response', 'Operation status timed out'));
+    edit.reconcile = true;
+    edit.pollAt = 0;
+    render();
+  }
+  if (document.hidden || mode === 'auth') { schedule(); return; }
+  if (wifiJob) { await runWifiJob(); return; }
+  if (now < Math.max(retryAt, mutationDue())) { schedule(); return; }
+  const route = (edit && 'config') || nextUrgent(now) ||
+    pollRoutes().filter(name => pollDue(name) <= now)
+      .sort((a, b) => pollDue(a) - pollDue(b))[0];
   if (!route) { schedule(); return; }
-  const wasUrgent = urgent.delete(route);
+  const wasUrgent = (!edit || edit.reconcile) && urgent.delete(route);
   const reloads = !edit && route === 'config' ? Object.values(editors).filter(editor => editor.reload) : [];
+  const sameBootRecovery = adminRecovery?.allowSameBoot;
   activeRequest = route;
+  let contention = false;
   const relevant = () => route === 'system' || route === 'config' || scopedRoutes().includes(route);
   try {
-    const response = await readRest(route, edit);
+    if (edit && !edit.reconcile) {
+      if (!edit.until) {
+        edit.until = performance.now() + 45000;
+        const { body } = await readRest('config', edit, null, 'patch');
+        edit.operationId = body.operationId;
+      } else {
+        const status = await readOperation(edit.operationId, 'patch', edit.until);
+        if (status.status === 'applied') {
+          edit.appliedTag = status.etag;
+          edit.reconcile = true;
+        }
+      }
+      edit.pollAt = edit.reconcile ? 0 : Date.now() + 500;
+      retryAt = failures = 0;
+      mode = 'connected';
+      return;
+    }
+    const response = await readRest(route);
     if (!relevant()) return;
     const data = decode(route, response);
     if (route === 'config' && snapshots.config && snapshots.config.data.boot !== data.boot) {
@@ -373,23 +500,51 @@ async function runNext() {
       }
     }
     snapshots[route] = { data, at: Date.now() };
-    if (route === 'config') observeConfig(data, edit, reloads, manualRefresh.has(route));
+    if (route === 'config') {
+      const applied = edit?.appliedTag && edit.appliedTag === data.tag;
+      if (edit?.appliedTag && !applied) {
+        for (const participant of edit.editors ?? [edit.editor]) {
+          participant.block = 'Configuration changed after Apply. Reload to apply.';
+          participant.reconcileRevision = false;
+        }
+      }
+      if (edit) mutation = null;
+      observeConfig(data, applied ? edit : null, reloads, manualRefresh.has(route), sameBootRecovery);
+    }
     if (route === 'config') confirmingBoot = false;
     delete errors[route];
     mode = 'connected';
     if (!urgent.has('system') && !urgent.has('config')) failures = 0;
   } catch (error) {
-    if (edit) mutationFailed(edit, error);
-    if ((!edit && relevant()) || error.status === 401 || error.status === 429 ||
-        (edit && (error.kind === 'network' || error.status >= 500)))
-      handleFailure(route, error, !edit && wasUrgent);
+    contention = route === 'config' && schedulerBusy(error);
+    if (!edit) {
+      if (!contention && (relevant() || error.status === 401 || error.status === 429))
+        handleFailure(route, error, wasUrgent);
+    } else if (error.operationId) {
+      mutationFailed(edit, error);
+      edit.reconcile = true;
+      edit.pollAt = 0;
+    } else {
+      const transient = error.kind === 'network' || error.status >= 500 ||
+        error.status === 401 || error.status === 429;
+      if (!edit.reconcile && (!edit.operationId || !transient)) {
+        mutationFailed(edit, edit.operationId
+          ? new RestFailure('response', 'Operation status unavailable') : error);
+        edit.reconcile = true;
+        edit.pollAt = 0;
+      } else {
+        edit.pollAt = Date.now() + 500;
+      }
+      if (transient && !contention) handleFailure(route, error, wasUrgent);
+    }
   } finally {
     if (intervals[route]) due[route] = Date.now() + intervals[route];
     activeRequest = null;
-    if (edit) mutation = null;
-    if (mode !== 'connected') manualRefresh.clear();
-    else if (!edit) manualRefresh.delete(route);
-    else if (manualRefresh.has(route)) urgent.add(route);
+    if (!contention) {
+      if (mode !== 'connected') manualRefresh.clear();
+      else if (!mutation) manualRefresh.delete(route);
+      else if (manualRefresh.has(route)) urgent.add(route);
+    }
     render();
     schedule();
   }
@@ -405,7 +560,15 @@ function invalidateRuntime() {
 }
 
 function refresh(manual = false) {
-  if (manual && (manualRefresh.size || administration || wifiJob)) return;
+  if (manual && ((administration && mode !== 'auth') || wifiJob ||
+      (manualRefresh.size && !adminRecovery))) return;
+  if (manual && !administration && adminRecovery && !adminRecovery.allowSameBoot &&
+      !adminRecovery.resetPending && !adminRecovery.failed &&
+      window.confirm('Allow editing after a fresh configuration read, even if the clock has not rebooted? ' +
+        'The original operation may still execute.')) {
+    adminRecovery.allowSameBoot = true;
+    urgent.add('config');
+  }
   if (mode === 'auth') {
     mode = 'connecting';
     for (const route of Object.keys(errors)) delete errors[route];
@@ -860,7 +1023,7 @@ function arrayEditor(editor, parent, curve) {
     head.append(header);
     table.append(head, body);
   }
-  const limit = curve ? 16 : 32;
+  const limit = curve ? 16 : 34;
   const minimum = curve ? 2 : 1;
   const add = button(curve ? 'Add point' : 'Add entry', () => {
     const last = rows.at(-1);
@@ -871,7 +1034,7 @@ function arrayEditor(editor, parent, curve) {
     renderEditors(snapshots.config?.data);
   });
   box.append(element('p', curve ? '2–16 points. Lux must increase; brightness must not decrease.'
-    : '1–32 rows. Automatic views need positive duration. Zero allows manual selection.'), table, add, info);
+    : '1–34 rows. Automatic views need positive duration. Zero allows manual selection.'), table, add, info);
   if (canvas) box.append(canvas);
   groupError(editor, curve ? 'curve' : 'sequence', box);
   editor.readers.set(path, () => rows);
@@ -965,9 +1128,10 @@ function displayFields(editor, parent) {
   const general = panels.get('general');
   const regional = group(general, 'Regional preferences');
   fields(editor, regional, 'display', [
-    ['temperatureUnit', 'Temperature unit', [['celsius', 'Celsius (°C)'], ['fahrenheit', 'Fahrenheit (°F)']]],
     ['use24HourFormat', 'Time format', [['true', '24-hour'], ['false', '12-hour']]],
-    ['dateFormat', 'Date format', [['dayMonth', 'Day / Month'], ['monthDay', 'Month / Day']]]
+    ['dateFormat', 'Date format', [['dayMonth', 'Day / Month'], ['monthDay', 'Month / Day']]],
+    ['temperatureUnit', 'Temperature unit', [['celsius', 'Celsius (°C)'], ['fahrenheit', 'Fahrenheit (°F)']]],
+    ['pressureUnit', 'Pressure unit', [['hPa', 'hPa'], ['inHg', 'inHg']]]
   ]);
   fields(editor, group(general, 'Display behavior'), 'display', [
     ['manualViewTimeoutMs', 'Manual view timeout (s)', seconds(1)]
@@ -987,7 +1151,7 @@ function displayFields(editor, parent) {
     editor.view, id => { editor.view = id; });
   const specifics = {
     time: [['blinkColon', 'Blink colon', toggle]],
-    date: [],
+    date: [], humidity: [], pressure: [],
     indoor: [['showIcon', 'Show icon', toggle]],
     outdoor: [['showIcon', 'Show icon', toggle]],
     text: [['text', 'Text', line(255)]]
@@ -1210,15 +1374,36 @@ function dirty(editor) {
   return Boolean(editor.base && Object.keys(pagePatch(editor)).length);
 }
 
-function observeConfig(config, edit, reloads = [], manual = false) {
+function onlyResolvedLocationChanged(base, config) {
+  if (base.boot !== config.boot || base.tag === config.tag) return false;
+  const splitLocation = ({ device: { location: { name, latitude, longitude, ...inputs }, ...device }, ...body }) =>
+    ({ body: { ...body, device: { ...device, location: inputs } }, resolved: [name, latitude, longitude] });
+  const previous = splitLocation(base.body);
+  const current = splitLocation(config.body);
+  return same(previous.body, current.body) && !same(previous.resolved, current.resolved);
+}
+
+function observeConfig(config, edit, reloads = [], manual = false, sameBootRecovery = false) {
+  if (adminRecovery) {
+    const sameBoot = config.boot === adminRecovery.boot;
+    if (sameBoot && (adminRecovery.resetPending || (!adminRecovery.failed && !sameBootRecovery))) return;
+    if (!administration && !adminRecovery.failed)
+      adminStatus.textContent = sameBoot
+        ? 'Configuration refreshed. The original operation may still execute.'
+        : verifiedBootMessage(adminRecovery);
+    adminRecovery = null;
+    reloads = Object.values(editors).filter(editor => !dirty(editor));
+  }
   for (const editor of Object.values(editors)) {
     const reload = reloads.includes(editor);
     const applied = edit && (edit.editor === editor || edit.editors?.includes(editor));
     const clean = !edit && !reload && !editor.block && !dirty(editor);
     if (manual && clean && editor.content?.contains(document.activeElement)) continue;
+    if (edit && editor.block && !applied) continue;
     if (edit || reload || clean) {
       if (reload) editor.reload = false;
       editor.block = '';
+      editor.reconcileRevision = false;
       if (applied) editor.notice = 'Configuration accepted.';
       if (reload || applied || !editor.base ||
           [...editor.readers.keys(), 'display.brightness.automaticCorrectionPercent']
@@ -1229,24 +1414,43 @@ function observeConfig(config, edit, reloads = [], manual = false) {
       }
       continue;
     }
-    if (editor.base.tag !== config.tag && !editor.block) {
-      editor.block = 'Configuration changed externally.';
-      mutation = null;
+    if (editor.base.tag !== config.tag && (!editor.block || editor.reconcileRevision)) {
+      editor.reconcileRevision = false;
+      if (onlyResolvedLocationChanged(editor.base, config)) {
+        editor.base = config;
+        editor.block = '';
+        if (mutation && mutation.tag !== config.tag) {
+          mutation.editor.notice = 'Location resolved. Apply again to submit your edits.';
+          mutation = null;
+        }
+      } else {
+        editor.block = 'Configuration changed externally.';
+        mutation = null;
+      }
     }
   }
 }
 
+const unknownMutation = 'Mutation outcome unknown. Reload to apply.';
+
 function mutationFailed(edit, error) {
   const editor = edit.editor;
   if (error.status === 412) {
-    for (const participant of edit.editors ?? [editor]) participant.block = 'Configuration changed externally.';
+    for (const participant of edit.editors ?? [editor]) {
+      participant.block = 'Configuration changed externally.';
+      participant.reconcileRevision = true;
+    }
     urgent.add('config');
   } else if (error.kind !== 'http' || error.detail?.code === 'outcome_unknown' ||
-      (error.status >= 500 && !['busy', 'request_canceled'].includes(error.detail?.code))) {
-    for (const participant of edit.editors ?? [editor]) participant.block = 'Mutation outcome unknown. Reload to apply.';
+      (error.status >= 500 && !error.operationId && !schedulerBusy(error) &&
+        !['busy', 'request_canceled', 'mutation_pending'].includes(error.detail?.code))) {
+    for (const participant of edit.editors ?? [editor]) {
+      participant.block = unknownMutation;
+      participant.reconcileRevision = false;
+    }
     urgent.add('config');
   } else {
-    editor.notice = (error.status === 422 ? 'Validation failed. ' : '') +
+    editor.notice = schedulerBusy(error) ? '' : (error.status === 422 ? 'Validation failed. ' : '') +
       (error.detail?.message || error.message);
   }
 }
@@ -1271,24 +1475,31 @@ function renderEditors(config) {
   const drafts = configurationDrafts();
   const pending = drafts.filter(draft => draft.changed);
   const block = pending.find(({ editor }) => editor.block)?.editor.block;
+  const stale = config && pending.some(({ editor }) => editor.base.tag !== config.tag);
   const invalid = pending.some(draft => draft.invalid);
-  const busy = Boolean(mutation || administration || wifiJob?.id || drafts.some(({ editor }) => editor.reload));
+  const busy = Boolean(mutation || administration || adminRecovery || wifiJob ||
+    drafts.some(({ editor }) => editor.reload));
   for (const { editor, changed } of drafts) {
     const words = [
       mutation ? 'Applying configuration' : editor.reload ? 'Reloading configuration' :
         pending.length ? 'Unsaved browser edits' : '',
       config && { saved: 'Saved on device', pending: 'Accepted, awaiting persistence',
         failed: 'Device persistence failed' }[config.persistence],
-      config?.restart && 'Restart required', block || editor.block, editor.notice,
+      configRetryAt && 'Configuration scheduler busy',
+      config?.restart && 'Restart required',
+      block || editor.block || (stale && 'Configuration changed. Refresh or reload before applying.'),
+      editor.notice,
       invalid && 'Check invalid settings',
-      pending.length && mode !== 'connected' && 'Apply unavailable offline'
+      pending.length && mode === 'offline' && 'Apply unavailable offline',
+      pending.length && mode !== 'offline' && mode !== 'connected' && 'Apply unavailable while disconnected from configuration'
     ].filter(Boolean).join(' · ');
     if (editor.status.textContent !== words) editor.status.textContent = words;
-    editor.content.disabled = Boolean(mutation || administration || wifiJob?.id || editor.reload);
-    editor.apply.disabled = !pending.length || invalid || busy || Boolean(block ||
+    editor.content.disabled = Boolean(mutation || administration || adminRecovery || wifiJob || editor.reload);
+    editor.apply.disabled = !pending.length || invalid || busy || Boolean(block || stale ||
       confirmingBoot || mode !== 'connected' || !config);
-    editor.discard.disabled = !changed || Boolean(mutation || editor.reload);
-    editor.load.disabled = Boolean(mutation || administration || wifiJob?.id || editor.reload || mode === 'auth');
+    editor.discard.disabled = !changed || Boolean(mutation || adminRecovery || editor.reload);
+    editor.load.disabled = Boolean(mutation || administration || adminRecovery ||
+      wifiJob || editor.reload || mode === 'auth');
   }
   sizeActionBar();
   if (mutation || pending.length) window.addEventListener('beforeunload', warnBeforeLeaving);
@@ -1343,7 +1554,7 @@ function addEditor(id, build) {
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (editor.apply.disabled) return;
+    if (wifiJob || mutation || administration || adminRecovery || editor.apply.disabled) return;
     const drafts = configurationDrafts(true).filter(draft => draft.changed);
     const tag = snapshots.config?.data.tag;
     if (!drafts.length || drafts.some(({ editor, invalid }) => invalid || editor.block || editor.base.tag !== tag)) {
@@ -1377,12 +1588,13 @@ const reset = 'factory-reset';
 let action;
 
 for (const button of adminButtons) button.onclick = () => {
+  if (wifiJob || administration || adminRecovery) return;
   action = button.dataset.admin;
   adminStatus.textContent = mutation ? 'Wait for Apply to finish.' :
     Object.values(editors).some(dirty)
       ? (action === reset ? 'Discard' : 'Apply or discard') + ' unsaved edits on all pages first.'
       : mode === 'auth' ? 'Reload and sign in first.' : '';
-  if (adminStatus.textContent || administration || wifiJob?.id) return;
+  if (adminStatus.textContent) return;
   passwordFields.hidden = action !== 'password';
   dialog.classList.toggle('danger', action === reset);
   const heading = button.parentElement.querySelector('h3');
@@ -1399,7 +1611,7 @@ dialog.onclose = () => { form.reset(); visibility.onchange(); };
 for (const cancel of form.querySelectorAll('[type=button]')) cancel.onclick = () => dialog.close();
 form.onsubmit = event => {
   event.preventDefault();
-  if (!dialog.open || administration) return;
+  if (!dialog.open || wifiJob || mutation || administration || adminRecovery) return;
   if (action === 'password') {
     const invalid = !/^[ -~]{1,64}$/.test(password.value);
     if (invalid || password.value !== confirmation.value) {
@@ -1415,24 +1627,63 @@ form.onsubmit = event => {
     ? { newPassword: password.value } : { confirm: action }) };
   form.reset();
   dialog.close();
-  for (const button of adminButtons) button.disabled = true;
   adminStatus.textContent = 'Sending request...';
   render();
   schedule();
 };
 
+function verifiedBootMessage(op) {
+  const defaults = op.action === reset ? ' Verify factory defaults.' : '';
+  if (!op.admitted) return 'New boot verified. Reboot attribution unknown.' + defaults;
+  return defaults ? 'New boot verified.' + defaults : 'Restart complete.';
+}
+
 async function runAdministration() {
   const op = administration;
   const changingPassword = op.action === 'password';
   const resetting = op.action === reset;
+  const name = resetting ? 'Factory reset' : 'Restart';
   const reconnect = 'Find the current address of the clock and reopen System' +
     (resetting ? ' with default administrator credentials.' : '.');
+  const recovery = 'Factory reset incomplete. Power-cycle the clock for recovery. ' + reconnect;
   activeRequest = 'administration';
   try {
     if (op.until) {
-      if (Date.now() >= op.until) return;
-      const data = decode('config', await readRest('config'));
-      if (data.boot === op.boot) return;
+      if (performance.now() >= op.until || document.hidden || mode === 'auth') return;
+      if (op.operationId) {
+        try {
+          const { status } = await readOperation(op.operationId, op.action, op.until);
+          retryAt = failures = 0;
+          if (status !== 'rebooting') {
+            adminStatus.textContent = name + (status === 'queued' ? ' queued.' : ' in progress.');
+            return;
+          }
+          adminStatus.textContent = name + ' rebooting. Waiting for a new boot.';
+        } catch (error) {
+          if (error.operationId) {
+            op.resetPending = resetting && error.detail.code === 'reset_pending';
+            if (op.resetPending) adminStatus.textContent = recovery;
+            else {
+              adminStatus.textContent = name + ' failed. ' + error.detail.message;
+              if (!resetting) {
+                adminRecovery = null;
+                op.until = 0;
+                return;
+              }
+              op.failed = true;
+            }
+          } else {
+            if (error.status === 401 || error.status === 429 || error.status >= 500) throw error;
+            adminStatus.textContent = name + ' outcome unknown. Waiting for a new boot.';
+            if (resetting) adminStatus.textContent += ' ' + reconnect;
+            if (error.kind === 'network') handleFailure('config', error, false);
+          }
+        }
+        delete op.operationId;
+        return;
+      }
+      const data = decode('config', await readRest('config', null, null, null, op.until));
+      if (!op.failed && data.boot === op.boot) return;
       invalidateRuntime();
       snapshots.config = { data, at: Date.now() };
       observeConfig(data);
@@ -1440,7 +1691,7 @@ async function runAdministration() {
       mode = 'connected';
       retryAt = failures = 0;
       delete errors.config;
-      adminStatus.textContent = resetting ? 'Clock restarted. Verify factory defaults.' : 'Restart complete.';
+      if (!op.failed) adminStatus.textContent = verifiedBootMessage(op);
       op.until = 0;
       refresh();
       return;
@@ -1448,16 +1699,26 @@ async function runAdministration() {
     if (!changingPassword) op.boot = decode('config', await readRest('config')).boot;
     let accepted = false;
     try {
-      const request = readRest('system/' + op.action, null, op);
+      const request = readRest('system/' + op.action, null, op, changingPassword ? undefined : op.action);
       delete op.body;
-      await request;
+      const response = await request;
+      if (!changingPassword) {
+        op.operationId = response.body.operationId;
+        const boot = op.operationId.slice(0, 32);
+        if (boot !== op.boot) {
+          delete snapshots.config;
+          invalidateRuntime();
+        }
+        op.boot = boot;
+        op.admitted = true;
+      }
       accepted = true;
     } catch (error) {
       const code = error.detail?.code;
       if (error.status === 401 || (code && code !== 'outcome_unknown')) throw error;
     }
     adminStatus.textContent = !accepted ? 'Request outcome unknown. ' : changingPassword
-      ? 'Password changed. ' : resetting ? 'Factory reset accepted. ' : 'Restarting... ';
+      ? 'Password changed. ' : name + ' queued. ';
     if (changingPassword) {
       adminStatus.textContent += accepted ? 'Sign in with the new password. Try a private window if needed.'
         : 'Reload and try the new password, then the previous one if needed.';
@@ -1466,20 +1727,30 @@ async function runAdministration() {
         location.reload();
       }
     } else {
-      op.until = Date.now() + 45000;
-      adminStatus.textContent += resetting ? reconnect : 'Waiting for a new boot.';
+      adminRecovery = op;
+      if (resetting) {
+        delete snapshots.config;
+        invalidateRuntime();
+      }
+      op.until = performance.now() + 45000;
+      if (!op.operationId)
+        adminStatus.textContent += resetting ? reconnect : 'Waiting for a new boot.';
     }
   } catch (error) {
     if (error.status === 401) {
       mode = 'auth';
-      adminStatus.textContent = 'Authentication required. ' + reconnect;
-      op.until = 0;
+      adminStatus.textContent = op.resetPending ? recovery : 'Authentication required. ' + reconnect +
+        (adminRecovery && !op.failed ? ' Use Refresh to check recovery.' : '');
+      manualRefresh.clear();
     } else if (!op.until) adminStatus.textContent = error.detail?.message || error.message;
+    else if (!changingPassword && !schedulerBusy(error)) handleFailure('config', error, false);
   } finally {
-    if (!op.until || Date.now() >= op.until) {
-      if (op.until) adminStatus.textContent = 'New boot not verified. ' + reconnect;
+    if (!op.until || performance.now() >= op.until) {
+      if (op.until && !op.resetPending && !op.failed)
+        adminStatus.textContent = name + ' outcome unknown. New boot not verified. ' + reconnect +
+          ' Use Refresh to check recovery.';
       administration = null;
-      for (const button of adminButtons) button.disabled = false;
+      if (adminRecovery) manualRefresh.clear();
     }
     activeRequest = null;
     render();
@@ -1512,9 +1783,17 @@ const stationResult = {
 };
 let listedNetworks = '';
 
+function wifiBlocked() {
+  return Boolean(wifiJob || administration || mutation || adminRecovery ||
+    Object.values(editors).some(editor => editor.block === unknownMutation));
+}
+
 function renderWifi(data) {
-  configureWifi.disabled = Boolean(wifiJob?.id || administration || mutation || mode !== 'connected' ||
-    !snapshots.system?.data.wifi.connected);
+  const blocked = wifiBlocked();
+  configureWifi.disabled = blocked || mode !== 'connected' ||
+    !snapshots.system?.data.wifi.connected;
+  wifi('rescan').disabled = blocked;
+  for (const submit of wifiForm.querySelectorAll('[type=submit]')) submit.disabled = blocked;
   if (!data) return;
   if (!wifiDialog.open) return;
   const key = JSON.stringify([data.ssid, data.networks]);
@@ -1539,13 +1818,15 @@ function renderWifi(data) {
 }
 
 function scanWifi() {
-  if (wifiJob || administration || mutation) return;
+  if (wifiBlocked()) return;
   wifiDialogMessage('Scanning…');
   wifiJob = { action: 'scan' };
+  render();
   schedule();
 }
 
 configureWifi.onclick = () => {
+  if (configureWifi.disabled || wifiBlocked()) return;
   if (Object.values(editors).some(dirty)) {
     wifiMessage('Apply or discard unsaved edits first.', 'problem');
     return;
@@ -1573,7 +1854,7 @@ wifiDialog.onclose = () => {
 };
 wifiForm.onsubmit = event => {
   event.preventDefault();
-  if (wifiJob || administration || mutation || Object.values(editors).some(dirty)) return;
+  if (wifiBlocked() || Object.values(editors).some(dirty)) return;
   const encoder = new TextEncoder();
   const name = encoder.encode(wifi('manual').checked ? wifi('ssid').value : wifi('networks').value);
   const secret = encoder.encode(wifi('password').value);

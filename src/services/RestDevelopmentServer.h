@@ -19,7 +19,7 @@ class RestDevelopmentServer
 public:
     void initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
                     const ConfigurationManager& configuration, const DateTimeService& dateTime,
-                    WiFiService& wifi, SettingsMailbox& settings);
+                    WiFiService& wifi, SettingsMailbox& settings, OperationScheduler& scheduler);
     void permit(bool permitted) { _permitted.store(permitted); }
     void updateNetwork(uint32_t address, uint64_t now);
     bool needsRuntime() const { return _serving.load(); }
@@ -33,11 +33,17 @@ private:
     esp_err_t dispatch(httpd_req_t* request, bool registeredRoute);
     esp_err_t respond(httpd_req_t* request, RestReadModel::Route route);
     esp_err_t respondConfig(httpd_req_t* request);
+    esp_err_t respondMutationStatus(httpd_req_t* request);
     esp_err_t mutate(httpd_req_t* request);
     esp_err_t network(httpd_req_t* request);
     esp_err_t respondSnapshot(httpd_req_t* request, ConfigurationMailbox::Request snapshot);
-    esp_err_t exchange(httpd_req_t* request, ConfigurationMailbox::Request command, bool password = false);
+    esp_err_t exchange(httpd_req_t* request, ConfigurationMailbox::Request command,
+                       bool password);
 
+    OperationScheduler::PermitToken tryAcquire(OperationScheduler::Operation operation,
+                                               OperationScheduler::Priority priority);
+
+    OperationScheduler* _scheduler = nullptr;
     const DateTimeService* _dateTime = nullptr;
     const ConfigurationManager* _configuration = nullptr;
     const CredentialStorage* _credentials = nullptr; // Published before listener startup.

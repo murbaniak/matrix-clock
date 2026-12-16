@@ -8,7 +8,7 @@
 #include <array>
 #include <cstring>
 
-inline constexpr const char* NormalViewIds[] = {"time", "date", "indoor", "outdoor", "text"};
+inline constexpr const char* NormalViewIds[] = {"time", "date", "indoor", "outdoor", "text", "humidity", "pressure"};
 inline constexpr size_t NormalViewCount = sizeof(NormalViewIds) / sizeof(NormalViewIds[0]);
 using ViewModes = std::array<ViewMode, NormalViewCount>;
 
@@ -19,6 +19,18 @@ inline size_t normalViewIndex(const char* id)
             return i;
     return NormalViewCount;
 }
+
+struct WeatherViewConfig
+{
+    explicit WeatherViewConfig(MatrixColor color) : appearance(color)
+    {
+        appearance.presentation.overflow = ContentOverflow::Scroll;
+    }
+
+    NormalViewAppearanceConfig appearance;
+    ViewMode mode = ViewMode::Manual;
+    ViewDurationConfig duration{};
+};
 
 struct ViewsConfig
 {
@@ -39,20 +51,23 @@ struct ViewsConfig
     };
 
     TextViewConfig text;
+    WeatherViewConfig humidity{MatrixColors::Cyan};
+    WeatherViewConfig pressure{MatrixColors::Yellow};
+
     auto appearances()
     {
         return std::array{&time.appearance, &date.appearance, &indoor.appearance,
-                          &outdoor.appearance, &text.appearance};
+                          &outdoor.appearance, &text.appearance, &humidity.appearance, &pressure.appearance};
     }
     auto appearances() const
     {
         return std::array{&time.appearance, &date.appearance, &indoor.appearance,
-                          &outdoor.appearance, &text.appearance};
+                          &outdoor.appearance, &text.appearance, &humidity.appearance, &pressure.appearance};
     }
 
     ViewModes modes() const
     {
-        return {time.mode, date.mode, indoor.mode, outdoor.mode, text.mode};
+        return {time.mode, date.mode, indoor.mode, outdoor.mode, text.mode, humidity.mode, pressure.mode};
     }
 
     void setModes(const ViewModes& modes)
@@ -62,5 +77,7 @@ struct ViewsConfig
         indoor.mode = modes[2];
         outdoor.mode = modes[3];
         text.mode = modes[4];
+        humidity.mode = modes[5];
+        pressure.mode = modes[6];
     }
 };

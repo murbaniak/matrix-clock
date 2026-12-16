@@ -18,10 +18,10 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <cctype>
 #include <strings.h>
 #include <sys/socket.h>
 #include "../config/ConfigurationMailbox.h"
+#include "../config/ConfigurationPatchParser.h"
 #include "../config/ConfigurationSerializer.h"
 #include "../config/ConfigurationManager.h"
 #include "../config/ConfigurationHeapDiagnostics.h"
@@ -33,6 +33,8 @@ namespace
     using RestReadModel::Route;
     constexpr unsigned WaitMs = 2000;
     constexpr unsigned RetryMs = 2000;
+    constexpr unsigned AdmissionBudgetMs = 500;
+    constexpr unsigned BodyBudgetMs = 5000;
     constexpr auto InternalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 
     void logHeap(const char* phase)
@@ -70,6 +72,77 @@ namespace
     constexpr char NetworkPath[] = "/api/v1/system/network";
     constexpr char ScanPath[] = "/api/v1/system/network/scan";
     constexpr char ConnectPath[] = "/api/v1/system/network/connect";
+    constexpr char MutationOperationsPrefix[] = "/api/v1/config/operations/";
+    constexpr char PatchOperationsRoute[] = "/api/v1/config/operations/*";
+    static_assert(ConfigurationPatchParser::MaxPayloadSize == AsyncMutationSlot::PayloadCapacity);
+
+    void formatMutationId(const AsyncMutationSlot::OperationId& id, char (&text)[54])
+    {
+        constexpr char hex[] = "0123456789abcdef";
+        for (size_t i = 0; i < id.boot.size(); ++i)
+        {
+            text[2 * i] = hex[id.boot[i] >> 4];
+            text[2 * i + 1] = hex[id.boot[i] & 15];
+        }
+        std::snprintf(text + 32, sizeof(text) - 32, "-%llu", static_cast<unsigned long long>(id.sequence));
+    }
+
+    AsyncMutationSlot::OperationId parseMutationId(const char* text)
+    {
+        AsyncMutationSlot::OperationId id;
+        const auto hex = [](char c)
+        {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            return -1;
+        };
+        for (auto& byte : id.boot)
+        {
+            const int high = hex(*text++);
+            if (high < 0)
+                return {};
+            const int low = hex(*text++);
+            if (low < 0)
+                return {};
+            byte = static_cast<uint8_t>(high * 16 + low);
+        }
+        if (*text++ != '-' || *text < '1' || *text > '9')
+            return {};
+        do
+        {
+            const auto digit = static_cast<unsigned>(*text++ - '0');
+            if (id.sequence > (UINT64_MAX - digit) / 10)
+                return {};
+            id.sequence = id.sequence * 10 + digit;
+        } while (*text >= '0' && *text <= '9');
+        return !*text || *text == '?' ? id : AsyncMutationSlot::OperationId{};
+    }
+
+    struct PatchRejection
+    {
+        unsigned status;
+        const char* code;
+        const char* message;
+    };
+
+    PatchRejection patchRejection(ConfigurationUpdateResult result)
+    {
+        using Update = ConfigurationUpdateResult;
+        switch (result)
+        {
+            case Update::RevisionConflict:
+                return {412, "revision_mismatch", "Configuration revision changed"};
+            case Update::ValidationFailed:
+                return {422, "validation_failed", "Configuration patch rejected"};
+            case Update::OperationConflict:
+            case Update::ResetPending:
+                return {409, "operation_conflict", "Runtime command unavailable in the current state"};
+            case Update::ResourceUnavailable:
+                return {503, "unavailable", "Configuration patch resources unavailable"};
+            default:
+                return {503, "unavailable", "Owner operation unavailable"};
+        }
+    }
 
     esp_err_t sendAsset(httpd_req_t* request, const WebAssets::Asset& asset)
     {
@@ -162,7 +235,7 @@ namespace
                std::strncmp(origin, "http://", 7) == 0 && strcasecmp(origin + 7, host) == 0;
     }
 
-    bool readBody(httpd_req_t* request, char* bytes, size_t size, unsigned budgetMs = 5000)
+    bool readBody(httpd_req_t* request, char* bytes, size_t size, unsigned budgetMs = BodyBudgetMs)
     {
         const int socket = httpd_req_to_sockfd(request);
         const auto deadline = nowMs() + budgetMs;
@@ -200,105 +273,6 @@ namespace
             !httpd_req_get_hdr_value_len(request, "Expect"))
             readBody(request, nullptr, request->content_len, DiscardBudgetMs);
         return error(request, status, code, message);
-    }
-
-    struct RequestReader
-    {
-        const char* cursor;
-        const char* end;
-
-        int read() { return cursor == end ? -1 : static_cast<unsigned char>(*cursor++); }
-        size_t readBytes(char* output, size_t size)
-        {
-            const size_t available = std::min(size, static_cast<size_t>(end - cursor));
-            std::memcpy(output, cursor, available);
-            cursor += available;
-            return available;
-        }
-    };
-
-    bool whitespace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-
-    bool strictJsonTokens(const char* cursor, const char* end, size_t& members)
-    {
-        // ArduinoJson accepts some JavaScript extensions. Restrict token
-        // spelling here and leave structure and decoding to ArduinoJson.
-        const auto digit = [](char c) { return c >= '0' && c <= '9'; };
-        char previous = 0;
-        while (cursor != end)
-        {
-            const char c = *cursor++;
-            if (whitespace(c))
-                continue;
-            if (c == '"')
-            {
-                bool closed = false;
-                while (cursor != end)
-                {
-                    const char value = *cursor++;
-                    if (value == '"')
-                    {
-                        closed = true;
-                        break;
-                    }
-                    if (static_cast<unsigned char>(value) < 32)
-                        return false;
-                    if (value == 92)
-                    {
-                        if (cursor == end || !*cursor || !std::strchr("\"\\/bfnrtu", *cursor++))
-                            return false;
-                        if (cursor[-1] == 'u')
-                        {
-                            for (unsigned i = 0; i < 4; ++i)
-                                if (cursor == end || !std::isxdigit(static_cast<unsigned char>(*cursor++)))
-                                    return false;
-                        }
-                    }
-                }
-                if (!closed)
-                    return false;
-            }
-            else if (c == '-' || digit(c))
-            {
-                const char* number = cursor - 1 + (c == '-');
-                if (number == end || !digit(*number))
-                    return false;
-                cursor = number + 1;
-                if (*number != '0')
-                    while (cursor != end && digit(*cursor)) ++cursor;
-                if (cursor != end && *cursor == '.')
-                {
-                    if (++cursor == end || !digit(*cursor))
-                        return false;
-                    while (cursor != end && digit(*cursor)) ++cursor;
-                }
-                if (cursor != end && (*cursor == 'e' || *cursor == 'E'))
-                {
-                    ++cursor;
-                    if (cursor != end && (*cursor == '+' || *cursor == '-')) ++cursor;
-                    if (cursor == end || !digit(*cursor))
-                        return false;
-                    while (cursor != end && digit(*cursor)) ++cursor;
-                }
-                if (cursor != end && !whitespace(*cursor) && !std::strchr(",]}", *cursor))
-                    return false;
-            }
-            else if (const char* literal = c == 't' ? "rue" : c == 'f' ? "alse" : c == 'n' ? "ull" : nullptr)
-            {
-                const auto size = std::strlen(literal);
-                if (static_cast<size_t>(end - cursor) < size || std::memcmp(cursor, literal, size))
-                    return false;
-                cursor += size;
-            }
-            else if ((c == ':' && previous != '"') ||
-                     ((c == '}' || c == ']') && previous == ',') ||
-                     !c || !std::strchr("{}[],:", c))
-                return false;
-            if (c == ':')
-                ++members;
-            previous = c;
-        }
-        return true;
     }
 
     struct RequestBody
@@ -361,8 +335,9 @@ namespace
 
 void RestDevelopmentServer::initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
                                        const ConfigurationManager& configuration, const DateTimeService& dateTime,
-                                       WiFiService& wifi, SettingsMailbox& settings)
+                                       WiFiService& wifi, SettingsMailbox& settings, OperationScheduler& scheduler)
 {
+    _scheduler = &scheduler;
     _dateTime = &dateTime;
     _credentials = &credentials;
     _configuration = &configuration;
@@ -429,7 +404,8 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     config.keep_alive_count = 2;
     config.recv_wait_timeout = 2;
     config.send_wait_timeout = 2;
-    config.max_uri_handlers = 13 + sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
+    config.uri_match_fn = httpd_uri_match_wildcard;
+    config.max_uri_handlers = 14 + sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
     logHeap("before listener start");
     STARTUP_HEAP_ONCE("httpd.before");
     const auto serverStarted = httpd_start(&_server, &config);
@@ -488,6 +464,12 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
                     break;
                 uri.uri = path;
                 uri.method = path == NetworkPath ? HTTP_GET : HTTP_POST;
+                result = httpd_register_uri_handler(_server, &uri);
+            }
+            if (result == ESP_OK)
+            {
+                uri.uri = PatchOperationsRoute;
+                uri.method = HTTP_GET;
                 result = httpd_register_uri_handler(_server, &uri);
             }
         }
@@ -592,19 +574,23 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
     {
         _consecutiveFailures = 0;
         const auto route = RestReadModel::route(request->uri);
+        const bool mutationStatus = std::strncmp(request->uri, MutationOperationsPrefix,
+                                              sizeof(MutationOperationsPrefix) - 1) == 0;
         const auto* asset = WebAssets::find(request->uri);
         const bool networkRead = RestRequestPath::matches(request->uri, NetworkPath);
         const bool networkWrite = RestRequestPath::matches(request->uri, ScanPath) ||
                                   RestRequestPath::matches(request->uri, ConnectPath);
         const bool postPath = RestRequestPath::matches(request->uri, PasswordPath) ||
             RestRuntimeCommand::route(request->uri) != RestRuntimeCommand::Route::None || networkWrite;
-        if (route == Route::Unknown && !postPath && !asset && !networkRead)
+        if (route == Route::Unknown && !postPath && !asset && !networkRead && !mutationStatus)
             result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
         else if (!registeredRoute)
         {
             httpd_resp_set_hdr(request, "Allow", postPath ? "POST" : route == Route::Config ? "GET, PATCH" : "GET");
             result = error(request, "405 Method Not Allowed", "method_not_allowed", "Method is unavailable for this endpoint");
         }
+        else if (request->method != HTTP_GET && configurationMailbox.asyncMutation.blocksHttpMutations())
+            result = rejectMutation(request, "503 Service Unavailable", "mutation_pending", "System operation in progress");
         else if (networkRead || networkWrite)
             result = network(request);
         else if (request->method != HTTP_GET && _wifi->stationBusy())
@@ -618,6 +604,8 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
         }
         else if (asset)
             result = sendAsset(request, *asset);
+        else if (mutationStatus)
+            result = respondMutationStatus(request);
         else
             result = respond(request, route);
     }
@@ -631,15 +619,117 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
     return request->content_len ? ESP_FAIL : result;
 }
 
+OperationScheduler::PermitToken RestDevelopmentServer::tryAcquire(
+    OperationScheduler::Operation operation, OperationScheduler::Priority priority)
+{
+    const auto deadline = nowMs() + AdmissionBudgetMs;
+    if (!_serving.load() || !_permitted.load())
+        return {};
+
+    const auto intent = _scheduler->request(OperationScheduler::Producer::HTTP, operation,
+                                            priority, OperationScheduler::nowMs());
+    if (!intent.generation)
+        return {};
+
+    while (nowMs() < deadline && _serving.load() && _permitted.load())
+    {
+        const auto permit = _scheduler->tryAcquire(intent, OperationScheduler::nowMs());
+        if (permit.generation)
+            return permit;
+        vTaskDelay(1);
+    }
+    _scheduler->cancel(intent);
+    return {};
+}
+
 esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
 {
+    using Scheduler = OperationScheduler;
+    Scheduler::Lease permit(*_scheduler, tryAcquire(Scheduler::Operation::ConfigurationRead,
+                                                     Scheduler::Priority::Normal));
+    if (!_serving.load() || !_permitted.load())
+        return error(request, "503 Service Unavailable", "unavailable", "Configuration snapshot unavailable");
+    if (!permit)
+    {
+        httpd_resp_set_hdr(request, "Retry-After", "1");
+        return error(request, "503 Service Unavailable", "scheduler_busy", "Configuration operation in progress");
+    }
+
     auto exchange = ConfigurationMailbox::Request(new (std::nothrow) ConfigurationRequest);
     if (!exchange)
         return error(request, "503 Service Unavailable", "busy", "Configuration exchange unavailable");
     if (!_serving.load() || !_permitted.load() || !_configuration ||
         !_configuration->copySnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
         return error(request, "503 Service Unavailable", "unavailable", "Configuration snapshot unavailable");
+    exchange->permit.swap(permit);
     return respondSnapshot(request, std::move(exchange));
+}
+
+esp_err_t RestDevelopmentServer::respondMutationStatus(httpd_req_t* request)
+{
+    const auto id = parseMutationId(request->uri + sizeof(MutationOperationsPrefix) - 1);
+    const auto status = configurationMailbox.asyncMutation.status(id);
+    using Outcome = AsyncMutationSlot::Outcome;
+    if (status.outcome == Outcome::Unknown)
+        return error(request, "404 Not Found", "not_found", "Configuration operation not found");
+
+    char operationId[54];
+    formatMutationId(id, operationId);
+    char body[288];
+    int size;
+    if (status.kind != MutationKind::Patch)
+    {
+        const bool factoryReset = status.kind == MutationKind::FactoryReset;
+        const char* kind = factoryReset ? "factory-reset" : "restart";
+        const bool resetPending = status.outcome == Outcome::ResetPending;
+        if (status.outcome == Outcome::Rejected || resetPending)
+        {
+            using Update = ConfigurationUpdateResult;
+            const auto rejection = resetPending
+                ? PatchRejection{409, "reset_pending", "Factory reset requires boot recovery"}
+                : status.result == Update::PersistenceFailed
+                ? PatchRejection{500, "persistence_failed", factoryReset
+                    ? "Factory reset could not be prepared" : "Configuration could not be persisted"}
+                : patchRejection(status.result);
+            size = std::snprintf(body, sizeof(body),
+                "{\"operationId\":\"%s\",\"kind\":\"%s\",\"status\":\"%s\","
+                "\"error\":{\"httpStatus\":%u,\"code\":\"%s\",\"message\":\"%s\"}}",
+                operationId, kind, resetPending ? "reset_pending" : "failed",
+                rejection.status, rejection.code, rejection.message);
+        }
+        else
+        {
+            const char* state = status.outcome == Outcome::Queued ? "queued" :
+                status.outcome == Outcome::Executing ? "executing" : "rebooting";
+            size = std::snprintf(body, sizeof(body),
+                "{\"operationId\":\"%s\",\"kind\":\"%s\",\"status\":\"%s\"}", operationId, kind, state);
+        }
+    }
+    else if (status.outcome == Outcome::Applied)
+    {
+        char tag[46];
+        RestReadModel::etag({id.boot, status.appliedRevision}, tag);
+        httpd_resp_set_hdr(request, "ETag", tag);
+        size = std::snprintf(body, sizeof(body),
+            "{\"operationId\":\"%s\",\"status\":\"applied\",\"etag\":\"\\\"%.*s\\\"\"}",
+            operationId, static_cast<int>(std::strlen(tag) - 2), tag + 1);
+    }
+    else if (status.outcome == Outcome::Rejected)
+    {
+        const auto rejection = patchRejection(status.result);
+        size = std::snprintf(body, sizeof(body),
+            "{\"operationId\":\"%s\",\"status\":\"rejected\",\"httpStatus\":%u,"
+            "\"error\":{\"code\":\"%s\",\"message\":\"%s\"}}",
+            operationId, rejection.status, rejection.code, rejection.message);
+    }
+    else
+    {
+        size = std::snprintf(body, sizeof(body), "{\"operationId\":\"%s\",\"status\":\"%s\"}",
+                             operationId, status.outcome == Outcome::Queued ? "queued" : "executing");
+    }
+    if (size < 0 || static_cast<size_t>(size) >= sizeof(body))
+        return error(request, "500 Internal Server Error", "serialization_failed", "Operation status unavailable");
+    return send(request, body, static_cast<size_t>(size));
 }
 
 esp_err_t RestDevelopmentServer::network(httpd_req_t* request)
@@ -724,7 +814,7 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
     if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
         strcasecmp(type, expectedType) != 0)
         return rejectMutation(request, "415 Unsupported Media Type", "unsupported_media_type", "Unsupported Content-Type");
-    if (request->content_len > (patch ? 4096U : 256U))
+    if (request->content_len > (patch ? ConfigurationPatchParser::MaxPayloadSize : 256U))
         return rejectMutation(request, "413 Payload Too Large", "payload_too_large", "Request body exceeds limit");
     if (!request->content_len || !httpd_req_get_hdr_value_len(request, "Content-Length"))
         return rejectMutation(request, "400 Bad Request", "invalid_request", "Request body and Content-Length required");
@@ -738,8 +828,34 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
         if (httpd_req_get_hdr_value_str(request, "If-Match", tag, sizeof(tag)) != ESP_OK ||
             !parseEtag(tag, revision))
             return rejectMutation(request, "400 Bad Request", "invalid_request", "One strong configuration ETag is required");
+
+        auto& slot = configurationMailbox.asyncMutation;
+        const auto reception = slot.reserve(revision);
+        if (!reception.id)
+            return rejectMutation(request, "503 Service Unavailable", "mutation_pending",
+                                  "A configuration mutation or system operation is pending");
+        const size_t length = request->content_len;
+        if (!readBody(request, reception.payload, length))
+        {
+            slot.cancelReception(reception.id);
+            return error(request, "400 Bad Request", "invalid_request", "Request body incomplete");
+        }
+        if (!_serving.load() || !_permitted.load() || !slot.publish(reception.id, length))
+        {
+            slot.cancelReception(reception.id);
+            return error(request, "503 Service Unavailable", "unavailable", "Configuration operation unavailable");
+        }
+
+        char operationId[54];
+        formatMutationId(reception.id, operationId);
+        char body[96];
+        const auto size = std::snprintf(body, sizeof(body),
+            "{\"operationId\":\"%s\",\"status\":\"queued\"}", operationId);
+        httpd_resp_set_status(request, "202 Accepted");
+        return send(request, body, static_cast<size_t>(size));
     }
 
+    using Route = RestRuntimeCommand::Route;
     ConfigurationMailbox::Request command;
     {
         RequestBody body{std::unique_ptr<char[]>(new (std::nothrow) char[request->content_len]),
@@ -749,18 +865,48 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
         if (!readBody(request, body.bytes.get(), body.size))
             return error(request, "400 Bad Request", "invalid_request", "Request body incomplete");
 
-        RequestReader reader{body.bytes.get(), body.bytes.get() + body.size};
-        size_t members = 0;
-        if (!strictJsonTokens(reader.cursor, reader.end, members))
-            return error(request, "400 Bad Request", "invalid_request", "Malformed JSON");
         JsonDocument document;
-        const auto parsed = deserializeJson(document, reader, DeserializationOption::NestingLimit(12));
-        if (parsed == DeserializationError::NoMemory)
-            return error(request, "503 Service Unavailable", "unavailable", "Request storage unavailable");
-        while (reader.cursor != reader.end && whitespace(*reader.cursor))
-            ++reader.cursor;
-        if (parsed || reader.cursor != reader.end || !document.is<JsonObject>())
-            return error(request, "400 Bad Request", "invalid_request", "A complete JSON object is required");
+        const auto parsed = ConfigurationPatchParser::parse(body.bytes.get(), body.size, document);
+        using ParseError = ConfigurationPatchParser::Error;
+        switch (parsed.error)
+        {
+            case ParseError::Success:
+                break;
+            case ParseError::TooLarge:
+                return error(request, "413 Payload Too Large", "payload_too_large", "Request body exceeds limit");
+            case ParseError::MalformedJson:
+                return error(request, "400 Bad Request", "invalid_request", "Malformed JSON");
+            case ParseError::NoMemory:
+                return error(request, "503 Service Unavailable", "unavailable", "Request storage unavailable");
+            case ParseError::IncompleteObject:
+                return error(request, "400 Bad Request", "invalid_request", "A complete JSON object is required");
+        }
+        const size_t members = parsed.members;
+        if (!password && (members != 1 || !RestRuntimeCommand::valid(runtime, document.as<JsonObjectConst>())))
+            return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid runtime command");
+        if (runtime == Route::Restart || runtime == Route::FactoryReset)
+        {
+            if (!_serving.load() || !_permitted.load())
+                return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
+
+            auto& slot = configurationMailbox.asyncMutation;
+            const bool factoryReset = runtime == Route::FactoryReset;
+            const auto id = slot.stageSystem(factoryReset ? MutationKind::FactoryReset : MutationKind::Restart);
+            if (!id)
+                return error(request, "503 Service Unavailable", "mutation_pending",
+                             "A configuration mutation or system operation is pending");
+
+            char operationId[54];
+            formatMutationId(id, operationId);
+            char response[120];
+            const auto size = std::snprintf(response, sizeof(response),
+                "{\"operationId\":\"%s\",\"kind\":\"%s\",\"status\":\"queued\"}",
+                operationId, factoryReset ? "factory-reset" : "restart");
+            httpd_resp_set_status(request, "202 Accepted");
+            const auto sent = send(request, response, static_cast<size_t>(size));
+            slot.finishSystemAdmission(id, sent == ESP_OK);
+            return sent;
+        }
 
         command.reset(new (std::nothrow) ConfigurationRequest);
         if (!command)
@@ -783,33 +929,19 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
             if (!valid)
                 return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid password request");
         }
-        else if (patch)
-        {
-            command->expected = revision;
-            command->data.emplace<JsonDocument>(std::move(document));
-        }
         else
-        {
-            using Command = RestRuntimeCommand::Route;
-            if (members != 1 || !RestRuntimeCommand::valid(runtime, document.as<JsonObjectConst>()))
-                return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid runtime command");
-            if (runtime == Command::Navigation)
-                command->data.emplace<DisplayNavigation>();
-            else
-                command->data.emplace<SystemOperation>(runtime == Command::Restart ?
-                    SystemOperation::Restart : SystemOperation::FactoryReset);
-        }
+            command->data.emplace<DisplayNavigation>();
     }
     return exchange(request, std::move(command), password);
 }
 
-esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMailbox::Request exchange, bool password)
+esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMailbox::Request exchange,
+                                           bool password)
 {
     if (!_serving.load() || !_permitted.load())
         return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
     if (auto* change = std::get_if<AdministratorPasswordChange>(&exchange->data))
         change->submittedUs = esp_timer_get_time();
-    const bool system = std::holds_alternative<SystemOperation>(exchange->data);
     const bool navigation = std::holds_alternative<DisplayNavigation>(exchange->data);
     bool suspended = false;
     const auto id = configurationMailbox.submit(exchange, &suspended);
@@ -838,7 +970,7 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         return error(request, "503 Service Unavailable", "unavailable", "Owner response unavailable");
     using Update = ConfigurationUpdateResult;
     if (exchange->result == Update::OperationConflict ||
-        (exchange->result == Update::ResetPending && (system || navigation)))
+        (exchange->result == Update::ResetPending && navigation))
         return error(request, "409 Conflict", "operation_conflict", "Runtime command unavailable in the current state");
     if (exchange->result == Update::RevisionConflict)
         return error(request, "412 Precondition Failed", "revision_mismatch", "Configuration revision changed");
@@ -846,8 +978,6 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         return error(request, "422 Unprocessable Entity", "validation_failed", "Configuration patch rejected");
     if (exchange->result == Update::PersistenceFailed && password)
         return error(request, "500 Internal Server Error", "persistence_failed", "Password could not be saved");
-    if (exchange->result == Update::PersistenceFailed && system)
-        return error(request, "500 Internal Server Error", "persistence_failed", "System command could not be prepared");
     if (exchange->result != Update::Success)
         return error(request, "503 Service Unavailable", "unavailable", "Owner operation unavailable");
     if (password)
@@ -856,16 +986,6 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         httpd_resp_set_hdr(request, "Cache-Control", "no-store");
         httpd_resp_set_hdr(request, "Connection", "close");
         return httpd_resp_send(request, nullptr, 0);
-    }
-    if (system)
-    {
-        char body[80];
-        const auto size = std::snprintf(body, sizeof(body), "{\"operationId\":%llu,\"status\":\"accepted\"}",
-            static_cast<unsigned long long>(id));
-        httpd_resp_set_status(request, "202 Accepted");
-        const auto sent = send(request, body, static_cast<size_t>(size));
-        configurationMailbox.finishResponse(id, sent == ESP_OK);
-        return sent;
     }
     if (navigation)
     {
@@ -880,8 +1000,11 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
     return respondSnapshot(request, std::move(exchange));
 }
 
-esp_err_t RestDevelopmentServer::respondSnapshot(httpd_req_t* request, ConfigurationMailbox::Request exchange)
+esp_err_t RestDevelopmentServer::respondSnapshot(httpd_req_t* request, ConfigurationMailbox::Request response)
 {
+    OperationScheduler::Lease permit;
+    auto exchange = std::move(response);
+    exchange->permit.swap(permit);
     const auto& snapshot = std::get<ConfigurationSnapshot>(exchange->data);
     Body body(ConfigurationLimits::MaxConfigurationFileSize);
     {

@@ -20,11 +20,16 @@ public:
     ) override;
 
 protected:
+    // Fixed text must outlive the view.
+    explicit TextView(const char* fixedText) : _fixedText(fixedText) {}
+    void configureAppearance(const NormalViewAppearanceConfig& appearance, uint64_t nowMs);
+
     const ViewDurationConfig& durationConfig() const override { return _config.duration; }
     const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
 
 private:
     TextViewConfig _config{};
+    const char* const _fixedText = nullptr;
 
 };
 

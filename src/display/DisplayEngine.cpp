@@ -4,6 +4,8 @@
 #include "BrightnessAdjustment.h"
 #include "../config/ViewsConfig.h"
 #include "../app/AppEvents.h"
+#include "../app/InputController.h"
+#include "../services/ButtonService.h"
 #include "../services/RestDevelopmentServer.h"
 #include "../views/ProvisioningView.h"
 
@@ -914,8 +916,12 @@ void DisplayEngine::run()
             _brightnessTransitionMs = nextPolicy.transitionMs;
         }
 
-        _eventDispatcher.dispatchPending();
+        uint32_t gestureCutoffMs = 0;
+        const bool cutoffValid = _buttonService && _buttonService->publicationWatermark(gestureCutoffMs);
+        const size_t dequeued = _eventDispatcher.dispatchPending();
         _eventDispatcher.refreshRetainedEvents();
+        if (_inputController)
+            _inputController->updateGestures(cutoffValid && dequeued < EventQueue::Capacity, gestureCutoffMs);
         const uint64_t nowMs = monotonicMs();
         _automaticBrightness.update(nowMs);
         const bool manual = _brightnessMode == BrightnessMode::Manual;

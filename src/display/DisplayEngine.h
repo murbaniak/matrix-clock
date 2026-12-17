@@ -36,6 +36,8 @@ enum class ModalExitBehavior : uint8_t { RestartSequence, ResumeSequence };
 
 struct BrightnessOverlayConfig;
 class ProvisioningView;
+class ButtonService;
+class InputController;
 
 class DisplayEngine : public EventListener
 {
@@ -69,6 +71,11 @@ public:
     bool isModalViewActive() const;
     bool isModalViewActive(const View& view) const;
     void configureProvisioning(ProvisioningView& view) { _provisioningView = &view; }
+    void configureButtonInput(const ButtonService& service, InputController& controller)
+    {
+        _buttonService = &service;
+        _inputController = &controller;
+    }
     bool isProvisioningViewActive() const;
     void cancelProvisioning();
     bool isOverlayActive() const { return _overlay.active(); }
@@ -86,6 +93,7 @@ public:
     void configurePresence(const PresenceConfig& config);
     void configureMeasurementFreshness(const MeasurementFreshness::Policy& policy);
     bool registerButtonActivity();
+    bool isPresenceBlanked() const { return _presenceBlanked; }
     void submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs);
     void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
                      uint32_t durationMs);
@@ -117,6 +125,8 @@ private:
     uint64_t _modalStartedMs = 0;
     View* _modalView = nullptr;    
     ProvisioningView* _provisioningView = nullptr;
+    const ButtonService* _buttonService = nullptr;
+    InputController* _inputController = nullptr;
 
     size_t _activeSequenceIndex = 0;
 

@@ -32,6 +32,38 @@ void InputController::configureBrightnessOverlay(const BrightnessOverlayConfig& 
     _displayEngine.updateBrightnessOverlay(overlay);
 }
 
+void InputController::setDoublePressEnabled(ButtonId id, bool enabled)
+{
+    _gestures.setDoublePressEnabled(id, enabled);
+}
+
+uint64_t InputController::synchronizeGestureContext()
+{
+    const uint64_t generation = (static_cast<uint64_t>(_displayEngine.modalGeneration()) << 32) |
+                                _settingsView.editorGeneration();
+    if (_gestureGeneration != generation)
+    {
+        _gestures.invalidate();
+        _gestureGeneration = generation;
+    }
+    return generation;
+}
+
+void InputController::updateGestures(bool cutoffValid, uint32_t cutoffMs)
+{
+    const uint64_t generation = synchronizeGestureContext();
+    if (!cutoffValid)
+        return;
+
+    for (uint8_t index = 0; index < ButtonCount; ++index)
+    {
+        dispatchGestures(_gestures.expire(static_cast<ButtonId>(index), cutoffMs, generation),
+                         generation);
+        if (_gestureGeneration != generation)
+            break;
+    }
+}
+
 void InputController::onEvent(const Event& event)
 {
     if (event.id() == AppEvents::SettingsUpdated)
@@ -57,19 +89,50 @@ void InputController::onEvent(const Event& event)
     if (event.id() != AppEvents::ButtonInput || !event.getPayload(button))
         return;
 
-    const bool startsGesture = button.action == ButtonAction::Pressed;
-    const bool activity = startsGesture || (_gestures.tracks(button.id) &&
-        (button.action == ButtonAction::LongPress || button.action == ButtonAction::Repeat));
-    const bool wokeDisplay = activity && _displayEngine.registerButtonActivity();
-
-    const bool modalActive = _displayEngine.isModalViewActive();
-    const bool settingsActive = _displayEngine.isModalViewActive(_settingsView);
-    const bool consumePress = button.id == ButtonId::Set && _displayEngine.isOverlayActive();
-    const uint64_t generation = (static_cast<uint64_t>(_displayEngine.modalGeneration()) << 32) |
-                                _settingsView.editorGeneration();
-    if (!_gestures.accepts(button, generation, consumePress, startsGesture && wokeDisplay))
+    const auto index = static_cast<uint8_t>(button.id);
+    if (index >= ButtonCount)
         return;
 
+    const uint64_t generation = synchronizeGestureContext();
+    auto& press = _physicalPresses[index];
+    const bool startsGesture = button.action == ButtonAction::Pressed;
+    const bool matchesPress = press.active && press.id == button.pressId;
+    const bool activity = startsGesture || (matchesPress &&
+        (button.action == ButtonAction::LongPress || button.action == ButtonAction::Repeat));
+    if (startsGesture)
+        press = {button.pressId, true};
+    else if (matchesPress &&
+             (button.action == ButtonAction::ShortPress || button.action == ButtonAction::LongPress))
+        press.active = false;
+
+    const bool wokeDisplay = activity && _displayEngine.registerButtonActivity();
+
+    const bool consumePress = button.id == ButtonId::Set && _displayEngine.isOverlayActive();
+    dispatchGestures(_gestures.recognize(button, generation, consumePress, startsGesture && wokeDisplay),
+                     generation, &button);
+}
+
+void InputController::dispatchGestures(const InputGestures::Result& result, uint64_t generation,
+                                       const ButtonEvent* physical)
+{
+    for (uint8_t index = 0; index < result.count; ++index)
+    {
+        if (synchronizeGestureContext() != generation)
+            return;
+
+        const auto& button = result.events[index];
+        const bool immediate = physical && button.action == physical->action &&
+            button.pressId == physical->pressId;
+        if (immediate || !_displayEngine.isPresenceBlanked())
+            dispatchGesture(button);
+    }
+    synchronizeGestureContext();
+}
+
+void InputController::dispatchGesture(const ButtonEvent& button)
+{
+    const bool modalActive = _displayEngine.isModalViewActive();
+    const bool settingsActive = _displayEngine.isModalViewActive(_settingsView);
     switch (inputAction(button, modalActive, settingsActive, _displayEngine.isProvisioningViewActive()))
     {
         case InputAction::AdvanceView:

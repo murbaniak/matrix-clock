@@ -17,8 +17,8 @@ EditableSettings EditableSettings::from(const ApplicationConfig& config)
     const auto views = config.display.views.appearances();
     for (size_t i = 0; i < views.size(); ++i)
     {
-        if (views[i]->globalForeground) result.foregroundFlags |= 1U << i;
-        if (views[i]->globalBackground) result.backgroundFlags |= 1U << i;
+        if (views[i]->globalForeground) result.foregroundFlags |= uint16_t{1} << i;
+        if (views[i]->globalBackground) result.backgroundFlags |= uint16_t{1} << i;
     }
     return result;
 }
@@ -33,7 +33,7 @@ namespace
         return {CustomAppearanceColor};
     }
 
-    void setAppearanceFlag(uint8_t& flags, uint8_t bit, bool enabled)
+    void setAppearanceFlag(uint16_t& flags, uint16_t bit, bool enabled)
     {
         if (enabled) flags |= bit;
         else flags &= ~bit;
@@ -49,8 +49,8 @@ SettingValue EditableSettings::get(SettingProperty property) const
 {
     const auto fg = propertyIndex(property, SettingProperty::ClockForegroundGlobal);
     const auto bg = propertyIndex(property, SettingProperty::ClockBackgroundGlobal);
-    if (fg < NormalViewCount) return bool(foregroundFlags & (1U << fg));
-    if (bg < NormalViewCount) return bool(backgroundFlags & (1U << bg));
+    if (fg < NormalViewCount) return bool(foregroundFlags & (uint16_t{1} << fg));
+    if (bg < NormalViewCount) return bool(backgroundFlags & (uint16_t{1} << bg));
     switch (property)
     {
         case SettingProperty::GlobalForegroundEnabled: return foregroundOverride();
@@ -92,7 +92,8 @@ bool EditableSettings::set(SettingProperty property, const SettingValue& value)
         const auto* enabled = std::get_if<bool>(&value);
         if (!enabled || (foregroundLayer ? foregroundOverride() : backgroundOverride()))
             return false;
-        setAppearanceFlag(foregroundLayer ? foregroundFlags : backgroundFlags, 1U << (foregroundLayer ? fg : bg), *enabled);
+        const auto bit = static_cast<uint16_t>(uint16_t{1} << (foregroundLayer ? fg : bg));
+        setAppearanceFlag(foregroundLayer ? foregroundFlags : backgroundFlags, bit, *enabled);
         return true;
     }
     switch (property)
@@ -242,8 +243,8 @@ void EditableSettings::apply(ApplicationConfig& config) const
     const auto views = config.display.views.appearances();
     for (size_t i = 0; i < views.size(); ++i)
     {
-        views[i]->globalForeground = foregroundFlags & (1U << i);
-        views[i]->globalBackground = backgroundFlags & (1U << i);
+        views[i]->globalForeground = foregroundFlags & (uint16_t{1} << i);
+        views[i]->globalBackground = backgroundFlags & (uint16_t{1} << i);
     }
     auto& presence = config.sensors.presence;
     presence.enabled = presenceEnabled;

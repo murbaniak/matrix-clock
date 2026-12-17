@@ -4,11 +4,13 @@
 #include "DateViewConfig.h"
 #include "TemperatureViewConfig.h"
 #include "TextViewConfig.h"
+#include "CopyrightViewConfig.h"
 
 #include <array>
 #include <cstring>
 
-inline constexpr const char* NormalViewIds[] = {"time", "date", "indoor", "outdoor", "text", "humidity", "pressure"};
+inline constexpr const char* NormalViewIds[] =
+    {"time", "date", "indoor", "outdoor", "text", "humidity", "pressure", "copyright"};
 inline constexpr size_t NormalViewCount = sizeof(NormalViewIds) / sizeof(NormalViewIds[0]);
 using ViewModes = std::array<ViewMode, NormalViewCount>;
 
@@ -53,21 +55,25 @@ struct ViewsConfig
     TextViewConfig text;
     WeatherViewConfig humidity{MatrixColors::Cyan};
     WeatherViewConfig pressure{MatrixColors::Yellow};
+    CopyrightViewConfig copyright;
 
     auto appearances()
     {
         return std::array{&time.appearance, &date.appearance, &indoor.appearance,
-                          &outdoor.appearance, &text.appearance, &humidity.appearance, &pressure.appearance};
+                          &outdoor.appearance, &text.appearance, &humidity.appearance, &pressure.appearance,
+                          &copyright.appearance};
     }
     auto appearances() const
     {
         return std::array{&time.appearance, &date.appearance, &indoor.appearance,
-                          &outdoor.appearance, &text.appearance, &humidity.appearance, &pressure.appearance};
+                          &outdoor.appearance, &text.appearance, &humidity.appearance, &pressure.appearance,
+                          &copyright.appearance};
     }
 
     ViewModes modes() const
     {
-        return {time.mode, date.mode, indoor.mode, outdoor.mode, text.mode, humidity.mode, pressure.mode};
+        return {time.mode, date.mode, indoor.mode, outdoor.mode, text.mode, humidity.mode, pressure.mode,
+                copyright.mode};
     }
 
     void setModes(const ViewModes& modes)
@@ -79,5 +85,6 @@ struct ViewsConfig
         text.mode = modes[4];
         humidity.mode = modes[5];
         pressure.mode = modes[6];
+        copyright.mode = modes[7];
     }
 };

@@ -17,6 +17,9 @@ public:
                     void (*applyDisplaySettings)());
     void configureBrightness(const BrightnessConfig& brightness, const BrightnessOverlayConfig& overlay);
     void configureBrightnessOverlay(const BrightnessOverlayConfig& overlay);
+    // Call during startup or from the display task.
+    void setDoublePressEnabled(ButtonId id, bool enabled);
+    void updateGestures(bool cutoffValid, uint32_t cutoffMs);
     void onEvent(const Event& event) override;
 
 private:
@@ -30,7 +33,20 @@ private:
     BrightnessOverlayConfig _brightnessOverlay;
 
     InputGestures _gestures;
+    uint64_t _gestureGeneration = 0;
 
+    static constexpr uint8_t ButtonCount = static_cast<uint8_t>(ButtonId::Aux) + 1;
+    struct PhysicalPress
+    {
+        uint32_t id = 0;
+        bool active = false;
+    };
+    PhysicalPress _physicalPresses[ButtonCount]{};
+
+    uint64_t synchronizeGestureContext();
+    void dispatchGestures(const InputGestures::Result& result, uint64_t generation,
+                          const ButtonEvent* physical = nullptr);
+    void dispatchGesture(const ButtonEvent& button);
     void adjustBrightness(bool increase);
     void interactWithMenu(MenuCommand command, bool repeated = false);
 };

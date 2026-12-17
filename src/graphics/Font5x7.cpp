@@ -301,12 +301,13 @@ namespace
         0, 0, 0, 0, 0, 0, 0
     };
 
-    // Width: 1
+    // Width: 5
     constexpr uint8_t Sun[7] =
     {
         0b00100, 0b10101, 0b01110, 0b11111, 0b01110, 0b10101, 0b00100
     };
 
+    // Width: 1
     constexpr uint8_t Colon[7] =
     {
         0, 0, 1, 0, 0, 1, 0
@@ -348,10 +349,22 @@ namespace
         0
     };
 
+    // Width: 5
+    constexpr uint8_t Copyright[7] =
+    {
+        0x0E, 0x11, 0x17, 0x15, 0x17, 0x11, 0x0E
+    };
+
     // Width: 1
     constexpr uint8_t Exclamation[7] =
     {
         1, 1, 1, 1, 1, 0, 1
+    };
+
+    // Width: 3
+    constexpr uint8_t VerticalBar[7] =
+    {
+        0b010, 0b010, 0b010, 0b010, 0b010, 0b010, 0b010
     };
 
     // Width: 5
@@ -485,6 +498,7 @@ Glyph Font5x7::getGlyph(
         case '-':    return {3, Minus};
         case '+':    return {3, Plus};
         case '!':    return {1, Exclamation};
+        case '|':    return {3, VerticalBar};
         case '?':    return {5, Question};
         case '%':    return {5, Percent};
         case '/':    return {5, Slash};
@@ -492,7 +506,8 @@ Glyph Font5x7::getGlyph(
         case '=':    return {3, Equals};
         case '\'':   return {3, Apostrophe};
 
-        // Unicode degree symbol
+        // Unicode symbols
+        case 0x00A9: return {5, Copyright};
         case 0x00B0: return {3, Degree};
 
         // Custom pictograms

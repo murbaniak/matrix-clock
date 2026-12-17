@@ -3,10 +3,12 @@
 #include <stdint.h>
 
 enum class ButtonId : uint8_t { Select, Plus, Minus, Set, Aux };
-enum class ButtonAction : uint8_t { Pressed, ShortPress, LongPress, Repeat };
+enum class ButtonAction : uint8_t { Pressed, ShortPress, LongPress, Repeat, DoublePress };
 
 struct ButtonEvent
 {
     ButtonId id;
     ButtonAction action;
+    uint32_t sampleTimeMs = 0; // Low 32 bits of the monotonic sample time.
+    uint32_t pressId = 0;      // Per-button counter shared by events from one press.
 };

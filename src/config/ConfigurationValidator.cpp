@@ -653,10 +653,11 @@ void ConfigurationValidator::validateViews(
         result.addError(ValidationErrorCode::InvalidValue, "display.views.outdoor.temperatureGradient",
                         "Temperature anchors must increase within -100 to 150 Celsius");
     validateAppearance(config.text.appearance, "display.views.text.appearance", result);
+    validateAppearance(config.copyright.appearance, "display.views.copyright.appearance", result);
 
     const ViewDurationConfig durations[] = {config.time.duration, config.date.duration,
         config.indoor.duration, config.outdoor.duration, config.text.duration,
-        config.humidity.duration, config.pressure.duration};
+         config.humidity.duration, config.pressure.duration, config.copyright.duration};
     for (size_t i = 0; i < NormalViewCount; ++i)
     {
         const auto& duration = durations[i];

@@ -59,6 +59,7 @@
 #include "views/IndoorTemperatureView.h"
 #include "views/OutdoorTemperatureView.h"
 #include "views/TextView.h"
+#include "views/CopyrightView.h"
 #include "views/OutdoorHumidityView.h"
 #include "views/PressureView.h"
 #include "views/SettingsView.h"
@@ -152,6 +153,7 @@ OutdoorTemperatureView outdoorTemperatureView;
 OutdoorHumidityView humidityView;
 PressureView pressureView;
 TextView textView;
+CopyrightView copyrightView;
 GlobalAppearanceConfig globalAppearance;
 BackgroundTimeline globalBackgroundTimeline;
 void applyAppearance(const DisplayConfig& config)
@@ -166,6 +168,7 @@ void applyAppearance(const DisplayConfig& config)
     humidityView.useGlobalAppearance(globalAppearance, config.views.humidity.appearance, &globalBackgroundTimeline, now);
     pressureView.useGlobalAppearance(globalAppearance, config.views.pressure.appearance, &globalBackgroundTimeline, now);
     textView.useGlobalAppearance(globalAppearance, config.views.text.appearance, &globalBackgroundTimeline, now);
+    copyrightView.useGlobalAppearance(globalAppearance, config.views.copyright.appearance, &globalBackgroundTimeline, now);
 }
 SettingsView settingsView;
 ProvisioningView provisioningView(wifiService);
@@ -196,6 +199,7 @@ void applyDisplaySettings()
     humidityView.configure(views.humidity, nowMs);
     pressureView.configure(views.pressure, displayConfig.pressureUnit, nowMs);
     textView.configure(views.text, nowMs);
+    copyrightView.configure(views.copyright, nowMs);
     applyAppearance(displayConfig);
     displayEngine.configureManualViewTimeout(displayConfig.manualViewTimeoutMs);
     displayEngine.replaceSequence(displayConfig.sequence, views.modes());
@@ -374,7 +378,8 @@ bool registerViews()
         viewRegistry.registerView("outdoor", outdoorTemperatureView) &&
         viewRegistry.registerView("humidity", humidityView) &&
         viewRegistry.registerView("pressure", pressureView) &&
-        viewRegistry.registerView("text", textView);
+        viewRegistry.registerView("text", textView) &&
+        viewRegistry.registerView(CopyrightView::Id, copyrightView);
 }
  
 bool initializeDisplaySequence(
@@ -495,6 +500,7 @@ bool initializeApplicationConfiguration()
     humidityView.configure(views.humidity);
     pressureView.configure(views.pressure, config->display.pressureUnit);
     textView.configure(views.text);
+    copyrightView.configure(views.copyright);
     applyAppearance(config->display);
     settingsView.applyAppearanceSettings(config->display);
 
@@ -515,6 +521,7 @@ bool initializeApplicationConfiguration()
     settingsView.setAddressProvider([] { return wifiService.localAddress(); });
     settingsView.setWiFiSetupRequester([] { return wifiService.requestProvisioning(); });
     displayEngine.configureProvisioning(provisioningView);
+    displayEngine.configureButtonInput(buttonService, inputController);
     inputController.configureBrightness(config->display.brightness, config->display.overlays.brightness);
     if (!displayEngine.configureBrightness(config->display.brightness, config->sensors.ambientLight.staleTimeoutMs))
     {

@@ -65,6 +65,7 @@ public:
     }
 
     bool presentationComplete() const { return _scroller.presentationComplete(); }
+    PresentationStatus presentationStatus() const { return _scroller.presentationStatus(); }
 
     bool durationElapsed(uint64_t visibleMs, uint32_t baseMs) const
     {

@@ -22,6 +22,9 @@ enum class InputAction : uint8_t
 inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool settingsActive = false,
                                bool provisioningActive = false)
 {
+    if (button.action == ButtonAction::DoublePress)
+        return InputAction::None;
+
     if (provisioningActive)
         return button.id == ButtonId::Set && button.action == ButtonAction::ShortPress
             ? InputAction::CancelProvisioning : InputAction::None;

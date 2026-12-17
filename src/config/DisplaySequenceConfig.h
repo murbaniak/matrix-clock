@@ -13,9 +13,9 @@ struct DisplaySequenceEntryConfig
 
 struct DisplaySequenceConfig
 {
-    inline static constexpr uint32_t DefaultDurationsMs[] = {10000, 4000, 4000, 4000, 7000, 4000, 4000};
+    inline static constexpr uint32_t DefaultDurationsMs[] = {10000, 4000, 4000, 4000, 7000, 4000, 4000, 7000};
     static_assert(sizeof(DefaultDurationsMs) / sizeof(DefaultDurationsMs[0]) == NormalViewCount);
-    uint8_t entryCount = NormalViewCount;
+    uint8_t entryCount = 7;
 
     DisplaySequenceEntryConfig entries[
         ConfigurationLimits::MaxDisplaySequenceEntries

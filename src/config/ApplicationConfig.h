@@ -9,6 +9,7 @@
 #include "PresenceConfig.h"
 #include "TemperatureSensorConfig.h"
 #include "DisplayConfig.h"
+#include "AuxButtonConfig.h"
 
 struct SensorsConfig
 {
@@ -28,4 +29,5 @@ struct ApplicationConfig
     SensorsConfig sensors;
 
     DisplayConfig display;
+    AuxButtonConfig aux;
 };

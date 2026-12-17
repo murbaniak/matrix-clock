@@ -27,6 +27,7 @@ namespace
     };
 
     constexpr size_t ButtonCount = sizeof(Buttons) / sizeof(Buttons[0]);
+    static_assert(sizeof(ButtonEvent) <= Event::MaxPayloadSize);
 
     uint64_t monotonicMs()
     {
@@ -41,6 +42,7 @@ namespace
             case ButtonAction::ShortPress: return "ShortPress";
             case ButtonAction::LongPress: return "LongPress";
             case ButtonAction::Repeat: return "Repeat";
+            case ButtonAction::DoublePress: return "DoublePress";
         }
         return "";
     }
@@ -57,6 +59,15 @@ bool ButtonService::begin()
     return xTaskCreatePinnedToCore(taskEntry, "buttons", 4096, this, 1, &_task, 0) == pdPASS;
 }
 
+bool ButtonService::publicationWatermark(uint32_t& cutoffMs) const
+{
+    if (!_publicationWatermarkValid.load(std::memory_order_acquire))
+        return false;
+
+    cutoffMs = _publicationWatermark.load(std::memory_order_acquire);
+    return true;
+}
+
 void ButtonService::taskEntry(void* context)
 {
     static_cast<ButtonService*>(context)->run();
@@ -65,6 +76,7 @@ void ButtonService::taskEntry(void* context)
 void ButtonService::run()
 {
     ButtonState states[ButtonCount];
+    uint32_t pressIds[ButtonCount]{};
     const uint64_t initialTime = monotonicMs();
     for (size_t i = 0; i < ButtonCount; ++i)
         states[i].reset(digitalRead(Buttons[i].pin) == LOW, initialTime);
@@ -81,7 +93,11 @@ void ButtonService::run()
             if (!states[i].update(digitalRead(button.pin) == LOW, now, button.autoRepeat, action))
                 continue;
 
-            const auto result = _queue.publish(AppEvents::createButtonInput({button.id, action}));
+            if (action == ButtonAction::Pressed)
+                ++pressIds[i];
+
+            const auto result = _queue.publish(AppEvents::createButtonInput(
+                {button.id, action, static_cast<uint32_t>(now), pressIds[i]}));
             if (action == ButtonAction::Pressed && result != PublishResult::Enqueued)
                 states[i].cancelGesture();
 
@@ -94,5 +110,10 @@ void ButtonService::run()
                 Serial.write(reinterpret_cast<const uint8_t*>(line), length);
             }
         }
+
+        // A catch-up iteration can share this millisecond, so close only earlier samples.
+        _publicationWatermark.store(static_cast<uint32_t>(now) - uint32_t{1},
+                                    std::memory_order_release);
+        _publicationWatermarkValid.store(1, std::memory_order_release);
     }
 }

@@ -8,11 +8,14 @@ void HorizontalScroller::activate(uint64_t nowMs, bool trackCompletion)
     _trackCompletion = trackCompletion;
     _complete = false;
     _endpointPresented = false;
-    _frame = {};
+    _presentationStatus = PresentationStatus::Unevaluated;
+    beginPresentationFrame();
 }
 
 void HorizontalScroller::framePresented(uint64_t nowMs)
 {
+    _presentationStatus = _frameRequiresScrolling ? PresentationStatus::Scrolling
+                                                  : PresentationStatus::Static;
     if (!_trackCompletion || _complete)
         return;
     switch (_frame)
@@ -23,19 +26,30 @@ void HorizontalScroller::framePresented(uint64_t nowMs)
         case Sample::Waiting:
             break;
         case Sample::Endpoint:
+        case Sample::LoopOrigin:
             if (!_endpointPresented)
             {
                 _endpointPresented = true;
                 _endpointMs = nowMs;
             }
-            _complete = nowMs - _endpointMs >= _config.scrollEndDelayMs;
+            if (_frame == Sample::LoopOrigin)
+            {
+                _complete = nowMs - _endpointMs >= _config.scrollStartDelayMs;
+                if (_complete)
+                {
+                    // The completed dwell is the start delay of the next traversal.
+                    _startMs = nowMs - _config.scrollStartDelayMs;
+                }
+            }
+            else
+                _complete = nowMs - _endpointMs >= _config.scrollEndDelayMs;
             break;
     }
 }
 
 ContentPosition HorizontalScroller::position(
     int32_t width, int16_t viewportWidth, uint64_t contentKey,
-    const ContentPresentationConfig& config, uint64_t nowMs)
+    const ContentPresentationConfig& config, uint64_t nowMs, bool classifyScrolling)
 {
     if (!_initialized || _contentKey != contentKey || _width != width ||
         _viewportWidth != viewportWidth || !(_config == config))
@@ -52,6 +66,10 @@ ContentPosition HorizontalScroller::position(
     }
 
     const int32_t extra = width - viewportWidth;
+    if (classifyScrolling && viewportWidth > 0 && extra > 0 && config.overflow == ContentOverflow::Scroll &&
+        config.scrollSpeed > 0)
+        _frameRequiresScrolling = true;
+
     if (extra <= 0 || config.overflow == ContentOverflow::Clip)
     {
         switch (config.alignment)
@@ -82,14 +100,26 @@ ContentPosition HorizontalScroller::position(
         if (period <= 0)
             return {0};
 
-        if (_trackCompletion && !_complete && travel >= traversalMs(period))
+        const uint64_t loopTravelMs = traversalMs(period);
+        if (_trackCompletion && !_complete && travel >= loopTravelMs)
         {
-            // Present the starting position once even if this frame missed the wrap.
-            _frame = Sample::Static;
+            // Present the origin even if this frame missed the wrap.
+            _frame = config.scrollStartDelayMs > 0 ? Sample::LoopOrigin : Sample::Static;
             return {0, period};
         }
+
+        uint64_t loopTravel = travel;
+        if (config.scrollStartDelayMs > 0)
+        {
+            const uint64_t cycleMs = loopTravelMs + config.scrollStartDelayMs;
+            const uint64_t phaseMs = elapsed % cycleMs;
+            if (phaseMs < config.scrollStartDelayMs)
+                return {0, period};
+
+            loopTravel = phaseMs - config.scrollStartDelayMs;
+        }
         // Reduce the whole-second term first to avoid overflowing on large timestamps.
-        const uint64_t pixels = (travel / 1000 % period) * speed + travel % 1000 * speed / 1000;
+        const uint64_t pixels = (loopTravel / 1000 % period) * speed + loopTravel % 1000 * speed / 1000;
         const auto offset = static_cast<int32_t>(pixels % period);
         return {-offset, period};
     }

@@ -55,7 +55,9 @@ namespace
                a.humidity.appearance == b.humidity.appearance && sameDuration(a.humidity.duration, b.humidity.duration) &&
                a.pressure.appearance == b.pressure.appearance && sameDuration(a.pressure.duration, b.pressure.duration) &&
                a.text.appearance == b.text.appearance && sameDuration(a.text.duration, b.text.duration) &&
-               std::strcmp(a.text.text, b.text.text) == 0;
+               std::strcmp(a.text.text, b.text.text) == 0 &&
+               a.copyright.appearance == b.copyright.appearance &&
+               sameDuration(a.copyright.duration, b.copyright.duration);
     }
 
     void restoreStartupViews(ViewsConfig& target, const ViewsConfig& saved)
@@ -1068,9 +1070,11 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     }
     uint8_t inserted = 0;
     auto& sequence = candidate->display.sequence;
+    const auto copyrightIndex = normalViewIndex("copyright");
     for (size_t view = 0; view < NormalViewCount; ++view)
     {
-        if (values.viewModes[view] == old.viewModes[view] || values.viewModes[view] != ViewMode::Auto)
+        if (view == copyrightIndex || values.viewModes[view] == old.viewModes[view] ||
+            values.viewModes[view] != ViewMode::Auto)
             continue;
         if (!replaceSequence && !hasSequenceEntry(sequence, view))
         {

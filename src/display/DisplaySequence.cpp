@@ -181,8 +181,14 @@ void DisplaySequence::clear()
 
 void DisplaySequence::refreshManualFallbacks()
 {
+    const auto copyrightIndex = normalViewIndex("copyright");
     for (size_t i = 0; i < NormalViewCount; ++i)
     {
+        if (i == copyrightIndex)
+        {
+            _manualFallbacks[i] = {};
+            continue;
+        }
         auto* view = _registry.findView(NormalViewIds[i]);
         bool present = false;
         for (size_t j = 0; j < _count; ++j)

@@ -39,6 +39,7 @@ let configRetryAt = 0;
 let failures = 0;
 let confirmingBoot = false;
 let mutation = null;
+let confirmedPatch = null;
 let administration = null;
 let adminRecovery = null;
 let wifiJob = null;
@@ -357,8 +358,10 @@ function render() {
   refreshButton.setAttribute('aria-busy', refreshing);
   refreshButton.setAttribute('aria-disabled', refreshing || Boolean(
     (administration && mode !== 'auth') || wifiJob));
-  const details = [...new Set(['system', 'config', ...scopedRoutes()])].filter(route => errors[route])
-    .map(route => label(route) + ': ' + errors[route]).join(' · ');
+  const details = [...new Set(['system', 'config', ...scopedRoutes()])].filter(route => {
+    const error = errors[route];
+    return error && error.kind !== 'network' && error.coveredBy !== mode;
+  }).map(route => label(route) + ': ' + errors[route].message).join(' · ');
   requestError.hidden = !details;
   if (requestError.textContent !== details) requestError.textContent = details;
   renderEditors(config);
@@ -424,18 +427,21 @@ function schedule() {
 function handleFailure(route, error, wasUrgent) {
   const message = typeof error.detail?.message === 'string'
     ? error.message + ' · ' + error.detail.message : error.message;
-  errors[route] = message;
+  const failure = errors[route] = { message, kind: error.kind, coveredBy: null };
   if (error.status === 401) {
     mode = 'auth';
+    failure.coveredBy = mode;
   } else if (error.status === 429) {
     const after = error.headers.get('Retry-After')?.trim();
     const delay = /^\d+$/.test(after || '') ? Number(after) * 1000 : Date.parse(after) - Date.now();
     retryAt = Date.now() + (Number.isFinite(delay) ? Math.max(1000, delay) : 2000);
     if (wasUrgent) urgent.add(route);
     mode = 'throttled';
+    failure.coveredBy = mode;
   } else if (error.kind === 'network' || [502, 503, 504].includes(error.status) ||
       ((mutation || (administration && administration.action !== 'password')) && error.status >= 500)) {
     mode = error.kind === 'network' ? 'offline' : 'retrying';
+    if (error.kind === 'http' && !error.detail?.message) failure.coveredBy = mode;
     confirmingBoot = true;
     retryAt = Date.now() + Math.min(15000, 1000 * 2 ** Math.min(failures++, 4));
     urgent.add('system');
@@ -479,6 +485,7 @@ async function runNext() {
         const status = await readOperation(edit.operationId, 'patch', edit.until);
         if (status.status === 'applied') {
           edit.appliedTag = status.etag;
+          confirmedPatch = { tag: status.etag, previousTag: edit.tag };
           edit.reconcile = true;
         }
       }
@@ -501,6 +508,10 @@ async function runNext() {
     }
     snapshots[route] = { data, at: Date.now() };
     if (route === 'config') {
+      if (confirmedPatch) {
+        if (data.tag === confirmedPatch.tag) confirmedPatch.previousTag = null;
+        else if (data.tag !== confirmedPatch.previousTag) confirmedPatch = null;
+      }
       const applied = edit?.appliedTag && edit.appliedTag === data.tag;
       if (edit?.appliedTag && !applied) {
         for (const participant of edit.editors ?? [edit.editor]) {
@@ -1481,12 +1492,18 @@ function renderEditors(config) {
   const invalid = pending.some(draft => draft.invalid);
   const busy = Boolean(mutation || administration || adminRecovery || wifiJob ||
     drafts.some(({ editor }) => editor.reload));
+  const verified = mode === 'connected' && !confirmingBoot && config && !errors.config &&
+    !adminRecovery && (!administration || administration.action === 'password');
+  const persistenceWarning = { pending: 'Accepted, awaiting persistence',
+    failed: 'Device persistence failed' }[config?.persistence];
   for (const { editor, changed } of drafts) {
     const words = [
       mutation ? 'Applying configuration' : editor.reload ? 'Reloading configuration' :
         pending.length ? 'Unsaved browser edits' : '',
-      config && { saved: 'Saved on device', pending: 'Accepted, awaiting persistence',
-        failed: 'Device persistence failed' }[config.persistence],
+      config && !verified && 'Configuration not verified',
+      persistenceWarning && (verified ? persistenceWarning : persistenceWarning + ' (last known)'),
+      verified && config.persistence === 'saved' &&
+        (config.tag === confirmedPatch?.tag ? 'Saved on device' : 'Configuration synchronized'),
       configRetryAt && 'Configuration scheduler busy',
       config?.restart && 'Restart required',
       block || editor.block || (stale && 'Configuration changed. Refresh or reload before applying.'),
@@ -1527,12 +1544,14 @@ function addEditor(id, build) {
   editor.content = element('fieldset', '', { class: 'edit-content', 'aria-label': 'Configuration fields' });
   editor.apply = element('button', 'Apply', { type: 'submit' });
   editor.discard = button('Discard', () => {
+    confirmedPatch = null;
     populate(editor, editor.base);
     editor.notice = '';
     render();
   });
   editor.load = button('Reload configuration', () => {
     if (dirty(editor) && !window.confirm('Reload and discard these edits?')) return;
+    confirmedPatch = null;
     editor.reload = true;
     editor.notice = '';
     urgent.add('config');

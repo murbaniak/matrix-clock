@@ -8,12 +8,19 @@ struct ContentPosition
     int32_t repeatDistance = 0;
 };
 
+enum class PresentationStatus : uint8_t { Unevaluated, Static, Scrolling };
+
 class HorizontalScroller
 {
 public:
     void activate(uint64_t nowMs, bool trackCompletion = false);
-    void beginPresentationFrame() { _frame = {}; }
+    void beginPresentationFrame()
+    {
+        _frame = {};
+        _frameRequiresScrolling = false;
+    }
     void framePresented(uint64_t nowMs);
+    PresentationStatus presentationStatus() const { return _presentationStatus; }
     bool presentationComplete() const { return _complete; }
     void delay(uint64_t durationMs)
     {
@@ -22,10 +29,11 @@ public:
             _endpointMs += durationMs;
     }
     ContentPosition position(int32_t width, int16_t viewportWidth, uint64_t contentKey,
-                             const ContentPresentationConfig& config, uint64_t nowMs);
+                             const ContentPresentationConfig& config, uint64_t nowMs,
+                             bool classifyScrolling = true);
 
 private:
-    enum class Sample : uint8_t { Static, Waiting, Endpoint };
+    enum class Sample : uint8_t { Static, Waiting, Endpoint, LoopOrigin };
 
     ContentPresentationConfig _config;
     Sample _frame = Sample::Static;
@@ -39,4 +47,6 @@ private:
     int16_t _viewportWidth = 0;
     bool _initialized = false;
     bool _activated = false;
+    PresentationStatus _presentationStatus = PresentationStatus::Unevaluated;
+    bool _frameRequiresScrolling = false;
 };

@@ -353,8 +353,9 @@ void Graphics::drawContent(int16_t left, int16_t width, int16_t y, const Content
     const int16_t clipRight = std::min<int32_t>(FrameBuffer::Width, static_cast<int32_t>(left) + width);
     uint64_t key = 14695981039346656037ULL ^ reinterpret_cast<uintptr_t>(_font);
     const int32_t contentWidth = layoutContent(runs, count, &key);
-    const auto position = scroller.position(contentWidth, width, key, config, nowMs);
-    if (clipLeft >= clipRight || contentWidth <= 0)
+    const bool viewportVisible = clipLeft < clipRight;
+    const auto position = scroller.position(contentWidth, width, key, config, nowMs, viewportVisible);
+    if (!viewportVisible || contentWidth <= 0)
         return;
 
     const int32_t x = static_cast<int32_t>(left) + position.x;

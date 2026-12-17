@@ -1,8 +1,10 @@
 #pragma once
 
-#include "DiagnosticsConfig.h"
-
 #ifdef MATRIX_STARTUP_HEAP_TRACE
+#ifndef WOKWI_SIMULATION
+#error "Startup heap tracing requires Wokwi simulation"
+#endif
+
 #include <Arduino.h>
 #include <cstdio>
 #include <esp_heap_caps.h>

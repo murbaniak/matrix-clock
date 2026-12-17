@@ -6,6 +6,7 @@
 - Configurable view sequencing and event-driven modal views.
 - Steps 23.1–23.11 established typed configuration, validation, LittleFS persistence and recovery, NVS credentials, manager integration and separate production/Wokwi filesystem inputs with shared automation.
 - Step 23.12 implemented the three diagnostic levels, independent POST and isolated regression fixtures. See [project status](PROJECT_STATUS.md) for the validation results and the outstanding simulator flash comparison.
+  Step 39.4.5a.8 supersedes the embedded diagnostic levels and regression startup paths.
 - Step 24 added device location, schema 2 migration, Open-Meteo weather and an event-driven outdoor temperature display. See [project status](PROJECT_STATUS.md) for validation.
 - Step 24.1 increased both OTA app slots to 1,920 KiB and sized LittleFS for configuration storage. See the [flash layout](HARDWARE.md#flash-layout) and [deployment procedure](DEVELOPMENT.md#migrating-a-physical-device-to-step-241).
 - Step 25 added GPIO polling, independent debouncing and typed button events. See the [manual button checks](HARDWARE.md#manual-button-validation).
@@ -414,6 +415,14 @@ are proposed for Version 1.0. Inclusion in Version 1.0 requires scope approval.
 
 Shared humidity rendering and humidity-dependent foreground colours remain
 optional design considerations.
+
+### Step 39.4.5
+
+The [diagnostic cleanup](PROJECT_STATUS.md#step-3945a8-diagnostic-cleanup)
+passed Wokwi compilation and smoke tests DC11–DC21. Step 39.4.5 remains open.
+Production compilation and enabled optional tracing paths remain unverified,
+and independent host tests have yet to run. Minimum heap remains below the
+provisional target, and schema 23 implementation is unfinished.
 
 ### Firmware maintenance and administration
 

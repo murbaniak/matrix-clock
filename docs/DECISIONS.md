@@ -12,7 +12,7 @@ These entries describe the checked-in design unless marked as planned.
 | NVS for credential records | NVS owns the Wi-Fi SSID and password and stores the administrator credential record. The filesystem image stays shareable without embedded passwords. |
 | Shared filesystem hook with separate inputs | Both profiles package shared gzip web assets with separate default configurations. The hook validates source fingerprints, partition geometry and verified image hashes. |
 | Dual OTA with larger application slots | Both profiles use the framework's `min_spiffs.csv` for two 1,920 KiB slots and a 128 KiB configuration filesystem. NVS and core dump partitions retain their addresses and capacities. |
-| Diagnostic levels | Basic (0) reports operational health. Extended (1) runs essential regressions, and Full (2) adds comprehensive and stress cases. Build diagnostics for the existing Wokwi environment so the flash manifest continues to resolve the same artifacts. Diagnostic boots stop before application tasks. POST runs at every level. |
+| Operational diagnostics | Step 39.4.5a.8 records the removal of Basic, Extended and Full diagnostic levels, `DiagnosticsConfig.h`, embedded regression tests and their hooks and startup paths. Standard application execution is unconditional. Keep PowerOnSelfTest, serial and REST health reporting, heap and task stack monitoring, configuration heap diagnostics and independent host tests. Both optional heap tracing flags default to disabled. |
 | Weather and device location | Keep postcode resolution independent of provider selection. Pass one revision-tagged result to the Arduino configuration owner. Keep HTTPS and weather scheduling on the weather task. Require NTP and validate both endpoint chains with the ISRG root bundle. |
 
 ## Step 26 input decisions
@@ -456,7 +456,7 @@ asset set in both profiles. Each profile retains its own schema 18
 configuration input. Production Basic serves web administration and
 station configuration on the trusted network, and enters SoftAP
 provisioning with empty Wi-Fi NVS. Only Wokwi supplies a synthetic
-guest candidate. Regression-only startup remains unchanged.
+guest candidate. Step 39.4.5a.8 supersedes the regression-only startup behavior.
 
 ## Step 37.1 background and appearance design
 

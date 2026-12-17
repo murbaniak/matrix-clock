@@ -1,7 +1,5 @@
 #pragma once
 
-#include "DiagnosticsConfig.h"
-
 #include <stddef.h>
 #include <stdint.h>
 
@@ -78,67 +76,6 @@ public:
         ValidationResult& validation
     );
 
-#if DIAGNOSTICS_LEVEL >= 1
-
-    enum class DiagnosticPaths : uint8_t
-    {
-        Test
-    };
-
-    explicit ConfigurationStorage(DiagnosticPaths)
-        : _useTestPaths(true)
-    {
-    }
-
-    static constexpr char TestPrimaryPath[] = "/config.test.json";
-    static constexpr char TestBackupPath[] = "/config.test.backup.json";
-    static constexpr char TestTemporaryPath[] = "/config.test.tmp.json";
-
-    static bool testBoundedPrintBuffer();
-
-    bool testTemporaryConfiguration(
-        const ViewRegistry& registry
-    );
-
-#if DIAGNOSTICS_LEVEL >= 2
-    bool testConfigurationRecovery(
-        const ViewRegistry& registry
-    );
-
-    bool testSafeConfigurationSave(
-        const ViewRegistry& registry
-    );        
-
-    bool testUnsupportedSchemaProtection(
-        const ViewRegistry& registry
-    );    
-
-    bool testConfigurationFailureScenarios(
-        const ViewRegistry& registry
-    );    
-
-    ConfigurationStorageResult saveConfigurationForTest(
-        const char* primaryPath,
-        const char* backupPath,
-        const char* temporaryPath,
-        const ApplicationConfig& configuration,
-        const ViewRegistry& registry,
-        ValidationResult& validation
-    );
-
-    ConfigurationStorageResult loadConfigurationForTest(
-        const char* primaryPath,
-        const char* backupPath,
-        ApplicationConfig& configuration,
-        const ViewRegistry& registry,
-        ValidationResult& validation
-    );
-#endif
-#endif
-
 private:
-#if DIAGNOSTICS_LEVEL >= 1
-    bool _useTestPaths = false;
-#endif
     bool _available = false;
 };

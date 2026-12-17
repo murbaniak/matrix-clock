@@ -1,5 +1,8 @@
 # Project status
 
+Step 39.4.5 remains open. Wokwi compilation and smoke tests DC11–DC21
+passed for the [diagnostic cleanup](#step-3945a8-diagnostic-cleanup).
+
 Step 39.3 is implemented and [open for manual acceptance](DEVELOPMENT.md#step-393-weather-acceptance). See the verification record at the end of this file.
 
 Steps 33–37 and 38.1–38.3 are complete within their accepted software and
@@ -2591,7 +2594,7 @@ remains part of manual acceptance. `git diff --check` passed.
 
 See the [editor behavior](WEB_INTERFACE.md#step-34421-ux-refinements),
 [focused manual acceptance](DEVELOPMENT.md#step-34421-focused-manual-wokwi-basic-acceptance)
-and [manual Extended and Basic restoration commands](DEVELOPMENT.md#manual-extended-diagnostics).
+and [Wokwi runtime checks](DEVELOPMENT.md#wokwi-runtime-checks).
 
 #### UI quality corrections
 
@@ -2740,7 +2743,7 @@ drift investigation stays with Step 32 physical hardware testing.
 NTP diagnostics remain planned for Step 34.4.3.2.
 
 See the [focused manual acceptance](DEVELOPMENT.md#step-34431-focused-wokwi-basic-acceptance)
-and [manual Extended and Basic restoration commands](DEVELOPMENT.md#manual-extended-diagnostics).
+and [Wokwi runtime checks](DEVELOPMENT.md#wokwi-runtime-checks).
 
 #### Group A acceptance and UX-21
 
@@ -5410,3 +5413,22 @@ expansion to 256 KiB and further heap optimization when justified, exhaustive
 concurrency, fault-injection and long-duration testing, and physical ESP32
 resource validation. Reopen the original mutation outcome warning investigation
 only if it recurs.
+
+### Step 39.4.5a.8 diagnostic cleanup
+
+Removed 45 embedded diagnostic test files and approximately 23,750 net
+source lines. Removed the Basic, Extended and Full diagnostic levels,
+`DiagnosticsConfig.h`, and regression-only hooks and startup paths.
+Standard application execution is unconditional. Reordered `SettingsResult`
+to fit the existing 64-byte event payload without increasing capacity.
+
+Retained PowerOnSelfTest, serial operational health reporting,
+`/api/v1/diagnostics`, heap and task stack monitoring,
+`ConfigurationHeapDiagnostics`, and independent host-side tests.
+`MATRIX_STARTUP_HEAP_TRACE` (Wokwi only) and `MATRIX_OPERATION_HEAP_TRACE`
+remain available and default to disabled.
+
+Wokwi compilation and smoke tests DC11–DC21 passed. The Production build
+and enabled optional tracing paths remain unverified. Independent host
+tests were not executed. Minimum heap remains below the provisional target,
+and schema 23 implementation remains unfinished.

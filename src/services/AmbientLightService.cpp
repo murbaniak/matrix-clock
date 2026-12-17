@@ -3,7 +3,6 @@
 #include <Arduino.h>
 #include <esp_timer.h>
 #include "BoardConfig.h"
-#include "DiagnosticsConfig.h"
 #include "AmbientLightMonitor.h"
 #include "../app/AppEvents.h"
 #include "../events/EventQueue.h"
@@ -118,7 +117,7 @@ void AmbientLightService::run()
     AmbientLightMonitor monitor;
     AmbientLightConfig applied;
     bool configured = false, pending = false, reportedInitFailure = false, firstAttempt = true;
-#if DIAGNOSTICS_LEVEL >= 1 || defined(WOKWI_SIMULATION)
+#if defined(WOKWI_SIMULATION)
     uint32_t goodReads = 0, failedReads = 0, retries = 0;
     uint64_t lastReport = 0;
 #endif
@@ -150,13 +149,13 @@ void AmbientLightService::run()
         }
 
         const bool wasAvailable = monitor.measurement().available;
-#if DIAGNOSTICS_LEVEL >= 1 || defined(WOKWI_SIMULATION)
+#if defined(WOKWI_SIMULATION)
         const auto previousFailures = monitor.consecutiveFailures();
 #endif
         const auto change = monitor.update(now, provider);
         if (change == Change::Initialized || change == Change::InitFailed)
         {
-#if DIAGNOSTICS_LEVEL >= 1 || defined(WOKWI_SIMULATION)
+#if defined(WOKWI_SIMULATION)
             if (!firstAttempt)
                 ++retries;
 #endif
@@ -190,7 +189,7 @@ void AmbientLightService::run()
                 Serial.println("[LIGHT] Measurement stale");
         }
 
-#if DIAGNOSTICS_LEVEL >= 1 || defined(WOKWI_SIMULATION)
+#if defined(WOKWI_SIMULATION)
         if (change == Change::Sample)
             ++goodReads;
         else if (monitor.consecutiveFailures() > previousFailures)

@@ -10,7 +10,7 @@ pio run -e esp32dev_wokwi
 | Environment | Filesystem input | Notes |
 | --- | --- | --- |
 | `esp32dev` | `data/` | Physical ESP32 profile, authenticated REST and web administration on station port 80 |
-| `esp32dev_wokwi` | `data_wokwi/` | Basic diagnostics and REST on localhost port 8180 by default |
+| `esp32dev_wokwi` | `data_wokwi/` | Operational diagnostics and REST on localhost port 8180 by default |
 
 [configure_filesystem.py](../scripts/configure_filesystem.py) combines
 the common [web sources](../web) with the selected profile's configuration.
@@ -122,19 +122,17 @@ a filesystem capacity of 131,072 bytes.
 
 ## Validation policy
 
-Use the main VS Code workspace for routine development, Basic builds and
+Use the main VS Code workspace for routine development, standard builds and
 standard Wokwi acceptance. Reserve isolated workspaces for specifically
 justified diagnostic builds, deterministic fixtures and destructive storage or
 recovery tests. Keep archived release candidates separate from active outputs
 so routine builds continue to use `.pio/build`.
 
-The [engineering guide](../AGENTS.md#validation-policy) governs validation for normal
-development increments. It supersedes earlier instructions to run complete suites by default.
-
-1. For firmware changes, build Production Basic and Wokwi Basic with diagnostic overrides cleared. Verify LittleFS packaging when affected.
-2. Limit host tests and Basic runtime checks to affected functionality and relevant regressions. Review the source and run `git diff --check`.
-3. Skip routine Extended and Full builds and diagnostic regression compilation or execution. Use these profiles only when explicitly requested or specifically justified by the affected functionality. Use the opt-in startup heap trace only for targeted resource investigations.
-4. Reuse accepted builds and tests during finalization. Repeat checks only when the change calls for them.
+The [engineering guide](../AGENTS.md#strict-token--execution-guardrails)
+requires explicit authorization for builds and tests. The default requested
+build is `pio run -s -e esp32dev_wokwi`. Limit authorized host tests and
+runtime checks to the requested scope. Reuse accepted results during
+finalization.
 
 Any stress loop, including
 serializer, storage and credential loops, requires explicit user instruction to execute.
@@ -142,9 +140,8 @@ Do not automatically repeat complete regression suites after implementation chan
 prolonged Wokwi simulations solely for exhaustive validation. Adding a stress test requires
 a concrete technical justification and user approval.
 
-Report successful compilation, functional checks actually executed, diagnostic tests compiled
-without execution, outstanding manual validation, and known limitations separately. If a
-diagnostic override was selected, follow the [Basic restoration commands](#manual-extended-diagnostics).
+Report successful compilation, functional checks actually executed,
+outstanding manual validation, and known limitations.
 
 ### View presentation checks
 
@@ -281,9 +278,8 @@ recovery. For missing-at-startup coverage, set the switch value to `"1"` in a
 disposable diagram copy before launching. The clock should keep running and
 changing illumination should leave brightness unchanged in manual mode.
 
-Wokwi Basic prints lux, validity, freshness and counters every five seconds.
-Use this trace for manual measurements without booting the Extended regression
-image. To validate boot-time disabled behavior, set `sensors.ambientLight.enabled`
+Wokwi prints lux, validity, freshness and counters every five seconds.
+To validate boot-time disabled behavior, set `sensors.ambientLight.enabled`
 to false in a disposable configuration, rebuild the Wokwi filesystem and normal
 firmware, then confirm the counters stop advancing. Restore both normal files
 afterward. Runtime enable/disable application is checked with focused fixtures.
@@ -429,61 +425,25 @@ and Ambient Light retain their order, followed by Temperature.
 
 ## Diagnostics
 
-| Level | Coverage |
-| --- | --- |
-| 0 Basic | Startup health summary plus existing display task reporting. Application runs normally. |
-| 1 Extended | Essential power, event, display, validation, JSON, storage, credential and manager regressions. |
-| 2 Full | Extended plus exhaustive cases, maximum-size configuration, recovery, schema protection, storage failures and existing stress and memory stability checks. |
+Standard application execution is unconditional. PowerOnSelfTest runs at
+startup. Serial operational health reporting, `/api/v1/diagnostics`, heap
+and task stack monitoring, and `ConfigurationHeapDiagnostics` remain
+available. Wokwi forwards REST through `localhost:8180`. Production starts
+authenticated REST when the station connects.
 
-Use the same Wokwi environment for all levels so the flash manifest and filesystem hooks stay in sync.
-Both environment definitions inherit the checked-in REST enable flag.
-All Wokwi levels link the listener.
-Basic runs the application with REST available through the checked-in
-`localhost:8180` forward. Extended and Full still run their suites and
-wait for reset without starting Wi-Fi, date/time or display application
-tasks. The listener is present in those images but does not start during
-diagnostics. POST runs first at every level.
+`MATRIX_STARTUP_HEAP_TRACE` is Wokwi-only. It and
+`MATRIX_OPERATION_HEAP_TRACE` are disabled by default. Independent host
+tests remain available under the [validation policy](#validation-policy).
 
-The standard firmware builds are Production Basic and Wokwi Basic. Extended
-and Full remain available under the [validation policy](#validation-policy).
-Production Basic starts authenticated REST when the station connects.
+### Wokwi runtime checks
 
-### Manual Extended diagnostics
+After rebuilding firmware for an authorized check, close the simulator tab
+and launch **Wokwi: Start Simulator** in VS Code. A reset in an existing tab
+can continue running the previously loaded firmware.
 
-In PowerShell, stop any running simulation and close its tab before building:
-
-```powershell
-$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D DIAGNOSTICS_LEVEL=1'
-pio run -e esp32dev_wokwi
-```
-
-After a successful build, use **Wokwi: Start Simulator** in VS Code to execute Extended.
-Capture each suite result and the aggregate, then confirm the firmware waits for reset.
-A skipped or incomplete result requires investigation.
-
-Stop the simulation and close its tab completely. Restore Basic with REST
-enabled in the same PowerShell shell by clearing the diagnostic override:
-
-```powershell
-Remove-Item Env:PLATFORMIO_BUILD_SRC_FLAGS -ErrorAction SilentlyContinue
-pio run -e esp32dev_wokwi
-```
-
-When switching diagnostic levels or rebuilding firmware, stop the simulation and close the Wokwi
-simulator tab completely. To run a manual or explicitly authorized check after a successful build,
-launch **Wokwi: Start Simulator** in VS Code to open a fresh tab. Resetting or restarting the simulated ESP32 in an existing tab may continue
-to run the previously loaded firmware, even after a successful clean rebuild. This happened when
-switching from Extended (level 1) to Basic (level 0). Closing and reopening the simulator tab
-resolved the issue without requiring firmware or build configuration changes.
-
-For targeted Basic checks, capture the relevant startup or runtime evidence. Useful startup
+For targeted checks, capture the relevant startup or runtime evidence. Useful startup
 evidence includes POST, the configuration profile and revision, `[HEALTH]`, and the configured
 display sequence.
-
-For runtime isolation evidence, use disposable simulator flash. Compare the presence and file
-bytes of the three live config paths, and compare the application NVS namespace before and after
-the regression boot using read-only inspection of the simulator flash. Where the runner cannot
-export flash, record that runtime comparison as pending. See [fixture paths](CONFIGURATION.md#regression-fixtures).
 
 ## Weather validation
 
@@ -527,9 +487,9 @@ before deploying multiple devices behind one public IP.
 
 ## Indoor temperature manual checks
 
-Step 31.2 adds the separate Extended diagnostics
+Step 31.2 used the now-removed Extended diagnostics
 `Indoor temperature delivery and rendering` and
-`Indoor temperature scroll continuity`. They compare rendered framebuffers.
+`Indoor temperature scroll continuity`. They compared rendered framebuffers.
 The scrolling fixture uses a four-digit Fahrenheit reading because the
 simulated 0?50 ?C range fits the normal indoor layout. Both focused host
 regressions passed. Separately, all five Step 31.2 manual Wokwi acceptance
@@ -1024,9 +984,7 @@ Use serial output to confirm the sequence across restart or reset.
 If a response is lost, inspect the boot and authentication state
 before retrying. Direct reliance on the transport-send result cannot
 prove the client received it. Keep physical ESP32 transport and storage
-fault validation under Step 32. Restore
-[Wokwi Basic with REST enabled](#manual-extended-diagnostics) after
-diagnostic builds.
+fault validation under Step 32. Use standard Wokwi firmware with REST enabled.
 
 ### Step 33.5 focused integration checks
 
@@ -1363,7 +1321,7 @@ restarting where practical.
 | C. Overlays and menu | Edit color, scroll behavior and duration while the brightness overlay is active. Edit settings overlay appearance, editing color and timeout with the physical menu open. Confirm input, presence wake-up, priority and menu state. |
 | D. Ordering and durability | Apply consecutive Display edits and verify that the newest remains active. Change a service setting alone and with Display settings, checking restart-required true. Confirm saves, physical menu edits and display FPS. Capture display stack and heap headroom. |
 
-See [manual Extended and Basic restoration commands](#manual-extended-diagnostics).
+See [Wokwi runtime checks](#wokwi-runtime-checks).
 
 #### UX-21 targeted retest
 
@@ -1381,8 +1339,8 @@ Final acceptance passed 208/208. This checklist remains available for
 regression testing. See the [final acceptance record](PROJECT_STATUS.md#step-34432-final-acceptance)
 for the checks and evidence captured on Wokwi.
 
-Start from Wokwi Basic with REST enabled and an image containing the matching
-web assets. See the [manual Extended and Basic restoration commands](#manual-extended-diagnostics).
+Start from standard Wokwi firmware with REST enabled and an image containing
+the matching web assets. See [Wokwi runtime checks](#wokwi-runtime-checks).
 Record the original settings and restore them after testing.
 
 | Group | Procedure and expected results |
@@ -1403,8 +1361,7 @@ Prompt after building Wokwi Basic. The fixture runs the DateTime task with
 deterministic substitutes for Wi-Fi, system time, FreeRTOS and native SNTP.
 Device network recovery timing remains in manual group B.
 
-Build Production Basic with pio run -e esp32dev. Compile Extended and restore
-Basic with the commands in [manual Extended diagnostics](#manual-extended-diagnostics).
+Follow the [validation policy](#validation-policy) for any requested build.
 Step 34.6.2 supersedes the temporary 81,920 B source cap with a 32,768 B
 packaged gzip cap. Use `pio run -e esp32dev_wokwi -t buildfs` to explicitly
 regenerate the normal Wokwi image. Packaging verifies the exact file set
@@ -1416,8 +1373,8 @@ For groups D and E, record mounted used and total bytes from System or
 `GET /api/v1/diagnostics` before editing, after successive representative
 saves and after restart. Confirm persistence reaches saved and the latest
 configuration returns after restart, with no storage errors. Repeat with a
-representative large valid configuration and check recovery using the
-existing isolated storage diagnostics or a backed-up test image. Restore
+representative large valid configuration and check recovery using a
+backed-up test image. Restore
 the original configuration after acceptance. The raw web total and
 non-erased blocks in the packaged image are separate from mounted
 allocation and transient save/recovery requirements.
@@ -1477,8 +1434,6 @@ Use Wokwi Basic with REST enabled and the packaged schema 16 defaults.
 Record the original configuration and ETag, confirm Wi-Fi and NTP are
 ready, and capture an initial Diagnostics sample. Restore original values
 through normal Apply, wait for Saved, then verify them after restart.
-Use the [Extended and Basic restoration commands](#manual-extended-diagnostics)
-when switching diagnostic profiles.
 
 | Group | Initial conditions and checks |
 | --- | --- |
@@ -1566,9 +1521,7 @@ in [Step 34.5.3 final acceptance](PROJECT_STATUS.md#step-3453-final-acceptance).
 Run these groups in order on disposable Wokwi Basic flash with REST enabled
 at `http://localhost:8180/`. Use the schema 17 image packaged with the current
 web assets. Keep configuration captures outside tracked files and use a
-throwaway custom administrator password. Refer to the
-[manual Extended and Basic restoration commands](#manual-extended-diagnostics)
-when switching build profiles.
+throwaway custom administrator password.
 
 | Group | Procedure and expected result |
 | --- | --- |
@@ -1784,8 +1737,7 @@ verification on disposable physical storage.
 
 Run `python test/run-wifi-host.py` from a Visual Studio Developer PowerShell
 to exercise the provisioning task against deterministic radio and time
-substitutes. Extended diagnostics can be run separately using the
-[manual Extended and Basic restoration commands](#manual-extended-diagnostics).
+substitutes.
 
 ### Steps 35.2 and 35.3 Wokwi smoke test
 
@@ -1852,15 +1804,14 @@ simulation and start from the accepted image.
 
 ### Step 35.6 startup heap trace
 
-The opt-in Wokwi Extended trace starts normal application services so that
-REST and Weather are available. Ordinary Basic and regression-only
-[Extended diagnostics](#manual-extended-diagnostics) keep their existing
-startup behavior. Build the trace in an isolated directory:
+The Wokwi-only startup heap trace is disabled by default. Standard
+application startup runs with either flag setting. For an explicitly
+authorized trace build, use an isolated directory.
 
 ```powershell
 $env:PLATFORMIO_BUILD_DIR = '.pio/step356-startup-artifacts'
-$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D DIAGNOSTICS_LEVEL=1 -D MATRIX_STARTUP_HEAP_TRACE=1'
-pio run -e esp32dev_wokwi -j 6
+$env:PLATFORMIO_BUILD_SRC_FLAGS = '-D MATRIX_STARTUP_HEAP_TRACE=1'
+pio run -s -e esp32dev_wokwi
 Remove-Item Env:PLATFORMIO_BUILD_DIR, Env:PLATFORMIO_BUILD_SRC_FLAGS
 ```
 

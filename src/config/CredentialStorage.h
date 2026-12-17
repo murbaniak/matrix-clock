@@ -1,7 +1,5 @@
 #pragma once
 
-#include "DiagnosticsConfig.h"
-
 #include <stdint.h>
 #include <stddef.h>
 
@@ -25,20 +23,6 @@ class CredentialStorage
 public:
 
     CredentialStorage() = default;
-
-#if DIAGNOSTICS_LEVEL >= 1
-
-    enum class DiagnosticNamespace : uint8_t
-    {
-        Test
-    };
-
-    explicit CredentialStorage(DiagnosticNamespace)
-        : _namespace(TestNamespace)
-    {
-    }
-
-#endif
 
     bool begin();
 
@@ -68,17 +52,7 @@ private:
     static constexpr char WiFiCredentialsKey[] = "wifiCredentials";
     static constexpr char ResetMarkerKey[] = "resetPending";
 
-#if DIAGNOSTICS_LEVEL >= 1
-
-    static constexpr char TestNamespace[] = "credentialsTest";
-
-    const char* const _namespace = Namespace;
-
-#else
-
     static constexpr const char* _namespace = Namespace;
-
-#endif
 
     CredentialStorageResult clearCredential(const char* key);
 

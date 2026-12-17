@@ -216,14 +216,14 @@ void initializeHardware()
 {
     using namespace BoardConfig;
 
-#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
+#if defined(WOKWI_SIMULATION)
     // Temporary checkpoints for the intermittent pre-POST software restart stall.
     Serial.println("[STARTUP] Radar GPIO setup begin");
     Serial.flush();
 #endif
     pinMode(RADAR_OUT, INPUT);
 
-#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
+#if defined(WOKWI_SIMULATION)
     Serial.println("[STARTUP] Radar GPIO setup complete; LED initialization begin");
     Serial.flush();
 #endif
@@ -599,14 +599,12 @@ void setup()
     const auto setupHeap = StartupHeap::read();
     const auto resetReason = esp_reset_reason();
 #endif
-#if MATRIX_RUN_APPLICATION
     ConfigurationBootId bootId{};
     bootloader_random_enable();
     esp_fill_random(bootId.data(), bootId.size());
     bootloader_random_disable();
     configurationManager.setBootId(bootId);
     configurationMailbox.asyncMutation.setBootId(bootId);
-#endif
     Serial.begin(BoardConfig::SERIAL_BAUD);
 
     delay(200);
@@ -629,14 +627,14 @@ void setup()
     // POST runs synchronously before the display
     // task takes ownership of the graphics subsystem.
 
-#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
+#if defined(WOKWI_SIMULATION)
     Serial.println("[STARTUP] POST begin");
     Serial.flush();
 #endif
     STARTUP_HEAP_POINT("post.before");
     post.run();
     STARTUP_HEAP_POINT("post.after");
-#if defined(WOKWI_SIMULATION) && MATRIX_RUN_APPLICATION
+#if defined(WOKWI_SIMULATION)
     Serial.println("[STARTUP] POST complete");
     Serial.flush();
 #endif
@@ -645,7 +643,6 @@ void setup()
 
     graphics.setFont(font5x7);
 
-#if MATRIX_RUN_APPLICATION
     // Initialize the event queue and register
     // event subscriptions before starting tasks.
 
@@ -658,8 +655,6 @@ void setup()
         return;
     }
 
-#endif
-
     // Register application views.
 
     if (!registerViews())
@@ -671,10 +666,6 @@ void setup()
         return;
     }
 
-#if !MATRIX_RUN_APPLICATION
-    Diagnostics::runRegression(viewRegistry);
-    return;
-#else
     initializeConfigurationStorage();
     initializeCredentialStorage();
 
@@ -713,7 +704,6 @@ void setup()
     restDevelopmentServer.publishStorage(configurationStorage.getTotalBytes(), configurationStorage.getUsedBytes());
     restDevelopmentServer.permit(true);
 #endif
-#endif
 }
 
 // --------------------------------------------------
@@ -722,7 +712,6 @@ void setup()
 
 void loop()
 {
-#if MATRIX_RUN_APPLICATION
     using Scheduler = OperationScheduler;
     using Operation = Scheduler::Operation;
     static Scheduler::IntentToken ownerIntent;
@@ -881,8 +870,8 @@ void loop()
         {
             reconcileSensors();
             reconcileBrightnessPolicy();
-            pendingResult = {0, ConfigurationUpdateResult::Success,
-                             configurationManager.editableSettings(), NormalViewCount, appendedViews,
+            pendingResult = {0, configurationManager.editableSettings(),
+                             ConfigurationUpdateResult::Success, NormalViewCount, appendedViews,
                              manual == beforeManual ? uint8_t{0} : manual};
             settingsResultPending = true;
             systemResult = false;
@@ -947,7 +936,7 @@ void loop()
             physicalSystemExclusion.reset();
         }
 
-        pendingResult = {request.id, status, configurationManager.editableSettings(), appendedView};
+        pendingResult = {request.id, configurationManager.editableSettings(), status, appendedView};
         settingsResultPending = true;
         Serial.printf("[SETTINGS] Request %lu result %u\r\n",
                       static_cast<unsigned long>(request.id), static_cast<unsigned>(status));
@@ -1158,7 +1147,6 @@ void loop()
     }
 #if MATRIX_CLOCK_HTTP
     restDevelopmentServer.publishStack(0, weatherService.stackHeadroom());
-#endif
 #endif
     vTaskDelay(pdMS_TO_TICKS(1000));
 }

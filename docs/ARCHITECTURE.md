@@ -5,8 +5,10 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 ## Startup and task ownership
 
 1. Initialize hardware and run the power-on self-test synchronously.
-2. Basic builds initialize the event queue and subscriptions, register views, mount storage and initialize credentials. Extended and Full Wokwi builds register views, run regressions once and wait for reset before starting application tasks.
-3. Load and apply the configuration, start services and the display engine, start ButtonService after the display task is running, and print the Basic startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
+2. Initialize the event queue and subscriptions, register views, mount storage and initialize credentials.
+3. Load and apply the configuration, start services and the display engine, start ButtonService after the display task is running, and print the serial startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
+
+Standard application execution is unconditional in both profiles.
 
 | Owner | Core | Responsibility |
 | --- | --- | --- |
@@ -18,6 +20,8 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 | Arduino setup and loop | 1 | Own ConfigurationManager and commit validated resolution results |
 
 [AppEvents](../src/app/AppEvents.h) defines application messages. [EventQueue](../src/events/EventQueue.cpp) is the cross-task handoff. [EventDispatcher](../src/events/EventDispatcher.cpp) handles subscriptions and delivery in the display context after startup. Keep cross-task producers on the queue and preserve existing event policies.
+
+The fields in `SettingsResult` were reordered to fit the existing 64-byte event payload. Payload capacity remains 64 bytes.
 
 ## Buttons
 
@@ -488,9 +492,8 @@ does not cover every network, Wi-Fi or HTTP operation.
 
 ## Authenticated HTTP access
 
-Production Basic and Wokwi Basic use the same authenticated native HTTP
-listener and shared web assets. A Wokwi linker flag retains the listener
-when regression-only startup skips application networking.
+Production and Wokwi use the same authenticated native HTTP listener and
+shared web assets.
 The Wi-Fi service owns listener start and stop based on connectivity
 and application permission. It can stop the listener without blocking the
 Arduino configuration owner. Stop signals bounded synchronous exchanges to

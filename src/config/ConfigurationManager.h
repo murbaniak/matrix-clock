@@ -5,8 +5,6 @@
 #include <freertos/FreeRTOS.h>
 #include "LocationResolutionRequest.h"
 
-#include "DiagnosticsConfig.h"
-
 #include <cstdint>
 
 #include "ApplicationConfig.h"
@@ -29,10 +27,6 @@ public:
         ConfigurationStorage& configurationStorage,
         CredentialStorage& credentialStorage
     );
-
-#if DIAGNOSTICS_LEVEL >= 1
-    ConfigurationManager() = default;
-#endif
 
     ConfigurationManager(
         const ConfigurationManager&

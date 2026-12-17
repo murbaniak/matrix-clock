@@ -91,8 +91,8 @@ struct SettingsRequest
 struct SettingsResult
 {
     uint32_t id = 0;
-    ConfigurationUpdateResult status = ConfigurationUpdateResult::Success;
     EditableSettings values;
+    ConfigurationUpdateResult status = ConfigurationUpdateResult::Success;
     uint8_t appendedView = NormalViewCount;
     uint8_t appendedViews = 0;
     uint8_t manualBrightnessPercent = 0; // Nonzero only for a REST brightness change.

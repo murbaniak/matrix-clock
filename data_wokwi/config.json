@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 22,
+  "schemaVersion": 24,
   "device": {
     "name": "Matrix Clock",
     "location": {
@@ -67,8 +67,8 @@
     "dateFormat": "dayMonth",
     "manualViewTimeoutMs": 4000,
     "brightness": {
-      "mode": "automatic",
-      "manualPercent": 100,
+      "mode": "manual",
+      "manualPercent": 80,
       "automaticCorrectionPercent": 100,
       "minBrightnessPercent": 1,
       "maxBrightnessPercent": 100,
@@ -176,18 +176,6 @@
       {
         "id": "outdoor",
         "durationMs": 3000
-      },
-      {
-        "id": "humidity",
-        "durationMs": 0
-      },
-      {
-        "id": "pressure",
-        "durationMs": 0
-      },
-      {
-        "id": "text",
-        "durationMs": 7000
       }
     ],
     "views": {
@@ -212,7 +200,7 @@
             },
             "animation": {
               "effect": "checkerboard",
-              "primaryColor": "blue",
+              "primaryColor": "black",
               "secondaryColor": "black",
               "brightness": 30,
               "speed": 40
@@ -247,7 +235,7 @@
             },
             "animation": {
               "effect": "checkerboard",
-              "primaryColor": "blue",
+              "primaryColor": "black",
               "secondaryColor": "black",
               "brightness": 30,
               "speed": 40
@@ -265,11 +253,11 @@
       "indoor": {
         "foregroundMode": "fixed",
         "temperatureGradient": [
-          {"thresholdCelsius": 10, "color": "blue"},
-          {"thresholdCelsius": 16, "color": "cyan"},
-          {"thresholdCelsius": 21, "color": "lime"},
-          {"thresholdCelsius": 25, "color": "yellow"},
-          {"thresholdCelsius": 30, "color": "red"}
+          {"thresholdCelsius": 10, "color": "white"},
+          {"thresholdCelsius": 16, "color": "white"},
+          {"thresholdCelsius": 21, "color": "white"},
+          {"thresholdCelsius": 25, "color": "white"},
+          {"thresholdCelsius": 30, "color": "white"}
         ],
         "mode": "auto",
         "durationPolicy": "timed",
@@ -279,7 +267,7 @@
         "appearance": {
           "foreground": {
             "global": false,
-            "color": "#FFBD6000",
+            "color": "white",
             "brightness": 255
           },
           "background": {
@@ -291,7 +279,7 @@
             },
             "animation": {
               "effect": "checkerboard",
-              "primaryColor": "blue",
+              "primaryColor": "black",
               "secondaryColor": "black",
               "brightness": 30,
               "speed": 40
@@ -309,11 +297,11 @@
       "outdoor": {
         "foregroundMode": "fixed",
         "temperatureGradient": [
-          {"thresholdCelsius": -10, "color": "blue"},
-          {"thresholdCelsius": 5, "color": "cyan"},
-          {"thresholdCelsius": 22, "color": "lime"},
-          {"thresholdCelsius": 28, "color": "yellow"},
-          {"thresholdCelsius": 35, "color": "red"}
+          {"thresholdCelsius": -10, "color": "white"},
+          {"thresholdCelsius": 5, "color": "white"},
+          {"thresholdCelsius": 22, "color": "white"},
+          {"thresholdCelsius": 28, "color": "white"},
+          {"thresholdCelsius": 35, "color": "white"}
         ],
         "mode": "auto",
         "durationPolicy": "timed",
@@ -323,7 +311,7 @@
         "appearance": {
           "foreground": {
             "global": false,
-            "color": "#59BAFF00",
+            "color": "white",
             "brightness": 255
           },
           "background": {
@@ -335,7 +323,7 @@
             },
             "animation": {
               "effect": "checkerboard",
-              "primaryColor": "blue",
+              "primaryColor": "black",
               "secondaryColor": "black",
               "brightness": 30,
               "speed": 40
@@ -358,7 +346,7 @@
         "appearance": {
           "foreground": {
             "global": false,
-            "color": "cyan",
+            "color": "white",
             "brightness": 255
           },
           "background": {
@@ -370,7 +358,7 @@
             },
             "animation": {
               "effect": "checkerboard",
-              "primaryColor": "blue",
+              "primaryColor": "black",
               "secondaryColor": "black",
               "brightness": 30,
               "speed": 40
@@ -393,7 +381,7 @@
         "appearance": {
           "foreground": {
             "global": false,
-            "color": "yellow",
+            "color": "white",
             "brightness": 255
           },
           "background": {
@@ -405,7 +393,7 @@
             },
             "animation": {
               "effect": "checkerboard",
-              "primaryColor": "blue",
+              "primaryColor": "black",
               "secondaryColor": "black",
               "brightness": 30,
               "speed": 40
@@ -421,15 +409,15 @@
         }
       },
       "text": {
-        "mode": "manual",
+        "mode": "off",
         "durationPolicy": "extended",
         "minimumDurationMs": 3000,
         "maximumDurationMs": 120000,
-        "text": "MATRIX CLOCK",
+        "text": "",
         "appearance": {
           "foreground": {
             "global": false,
-            "color": "lime",
+            "color": "white",
             "brightness": 255
           },
           "background": {
@@ -441,7 +429,7 @@
             },
             "animation": {
               "effect": "checkerboard",
-              "primaryColor": "blue",
+              "primaryColor": "black",
               "secondaryColor": "black",
               "brightness": 30,
               "speed": 40
@@ -450,6 +438,42 @@
           "alignment": "left",
           "overflow": "scroll",
           "scrollMode": "bounce",
+          "scrollSpeed": 10,
+          "scrollStartDelayMs": 1000,
+          "scrollEndDelayMs": 1000,
+          "scrollGapPixels": 5
+        }
+      },
+      "copyright": {
+        "text": "MATRIX CLOCK | © 2026 Maciej Urbaniak",
+        "mode": "off",
+        "durationPolicy": "extended",
+        "minimumDurationMs": 3000,
+        "maximumDurationMs": 120000,
+        "appearance": {
+          "foreground": {
+            "global": false,
+            "color": "amber",
+            "brightness": 255
+          },
+          "background": {
+            "global": false,
+            "type": "solid",
+            "solid": {
+              "color": "black",
+              "brightness": 0
+            },
+            "animation": {
+              "effect": "checkerboard",
+              "primaryColor": "black",
+              "secondaryColor": "black",
+              "brightness": 30,
+              "speed": 40
+            }
+          },
+          "alignment": "left",
+          "overflow": "scroll",
+          "scrollMode": "loop",
           "scrollSpeed": 10,
           "scrollStartDelayMs": 1000,
           "scrollEndDelayMs": 1000,
@@ -472,12 +496,26 @@
         },
         "animation": {
           "effect": "checkerboard",
-          "primaryColor": "blue",
+          "primaryColor": "black",
           "secondaryColor": "black",
           "brightness": 30,
           "speed": 40
         }
       }
+    }
+  },
+  "aux": {
+    "shortPress": {
+      "action": "selectView",
+      "viewId": "copyright"
+    },
+    "longPress": {
+      "action": "none",
+      "viewId": ""
+    },
+    "doublePress": {
+      "action": "none",
+      "viewId": ""
     }
   }
 }

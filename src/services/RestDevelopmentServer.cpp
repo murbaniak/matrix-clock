@@ -1041,7 +1041,8 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
     switch (route)
     {
         case Route::System:
-            RestReadModel::system(root, _deviceName, "step-33.4.3-" __DATE__ " " __TIME__, nowMs(), _address.load());
+            RestReadModel::system(root, _deviceName, MATRIX_FIRMWARE_VERSION "-" __DATE__ " " __TIME__, nowMs(),
+                                  _address.load());
             break;
         case Route::Display:
         case Route::Sensors:

@@ -6,7 +6,7 @@
 class TextView : public View
 {
 public:
-    TextView() = default;
+    TextView();
 
     void configure(
         const TextViewConfig& config, uint64_t nowMs = 0
@@ -20,16 +20,19 @@ public:
     ) override;
 
 protected:
-    // Fixed text must outlive the view.
-    explicit TextView(const char* fixedText) : _fixedText(fixedText) {}
-    void configureAppearance(const NormalViewAppearanceConfig& appearance, uint64_t nowMs);
+    enum class TextAccess : uint8_t { ReadWrite, ReadOnly };
+    explicit TextView(TextAccess access);
+
+    // Trusted typed configuration may replace text even in a read-only view.
+    void applyConfiguration(const char (&text)[ConfigurationLimits::MaxTextLength + 1],
+                            const NormalViewAppearanceConfig& appearance, ViewMode mode,
+                            const ViewDurationConfig& duration, uint64_t nowMs);
 
     const ViewDurationConfig& durationConfig() const override { return _config.duration; }
     const ViewAppearanceConfig* appearance() const override { return &_config.appearance; }
 
 private:
     TextViewConfig _config{};
-    const char* const _fixedText = nullptr;
-
+    const TextAccess _textAccess;
 };
 

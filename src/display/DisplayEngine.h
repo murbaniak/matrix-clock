@@ -67,6 +67,9 @@ public:
     bool activateModalView(View& view, ModalExitBehavior exit = ModalExitBehavior::RestartSequence);
 
     bool dismissModalView();
+    bool activateTemporaryView(const char* id);
+    bool temporaryViewActive() const;
+    bool dismissTemporaryView();
 
     bool isModalViewActive() const;
     bool isModalViewActive(const View& view) const;
@@ -82,9 +85,15 @@ public:
     uint32_t modalGeneration() const { return _modalGeneration; }
 
     bool advanceToNextView(bool requireUnobstructed = false);
+    bool advanceToPreviousView(bool requireUnobstructed = false);
+    bool toggleAutomaticCycling();
+    bool isAutomaticCyclingEnabled() const { return _automaticCyclingEnabled; }
+    bool toggleBackgroundEffects();
+    bool isBackgroundEffectsEnabled() const { return _backgroundEffectsEnabled; }
     void setViewAvailability(const ViewModes& modes, uint8_t appendedViews = 0);
     void replaceSequence(const DisplaySequenceConfig& sequence, const ViewModes& modes);
     uint64_t normalPresentationTime() const;
+    uint64_t configurationPresentationTime(const View& view, uint64_t normalTime) const;
     void updateBrightnessOverlay(const BrightnessOverlayConfig& config);
     void applyManualBrightness(uint8_t percent);
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
@@ -93,7 +102,13 @@ public:
     void configurePresence(const PresenceConfig& config);
     void configureMeasurementFreshness(const MeasurementFreshness::Policy& policy);
     bool registerButtonActivity();
-    bool isPresenceBlanked() const { return _presenceBlanked; }
+    bool toggleDisplay();
+    bool isDisplayEnabled() const { return !_displayDisabled; }
+    bool isDisplayBlanked() const { return _displayBlanked; }
+    bool isPresenceBlanked() const
+    {
+        return _displayBlanked && _presence.outputState() == PresenceController::State::Off;
+    }
     void submitBrightnessPolicy(const BrightnessConfig& config, uint32_t staleTimeoutMs);
     void showOverlay(const ContentRun* runs, size_t count, const ViewAppearanceConfig& appearance,
                      uint32_t durationMs);
@@ -116,14 +131,21 @@ private:
     DisplaySequence& _displaySequence;
 
     DisplayMode _mode = DisplayMode::Sequence;
+    bool _automaticCyclingEnabled = true;
+    bool _automaticCyclingPending = false;
+    bool _backgroundEffectsEnabled = true;
 
     TemporaryOverlay _overlay;
 
     DisplayMode _suspendedMode = DisplayMode::Sequence;
     ModalExitBehavior _modalExit = ModalExitBehavior::RestartSequence;
+    bool _temporaryModal = false;
+    PresentationStatus _temporaryStatus = PresentationStatus::Unevaluated;
     uint32_t _modalGeneration = 0;
     uint64_t _modalStartedMs = 0;
+    uint64_t _temporaryStatusStartedMs = 0;
     View* _modalView = nullptr;    
+    View* _temporaryUnderlyingView = nullptr;
     ProvisioningView* _provisioningView = nullptr;
     const ButtonService* _buttonService = nullptr;
     InputController* _inputController = nullptr;
@@ -156,9 +178,10 @@ private:
     PresenceController _presence;
     PresenceConfig _pendingPresencePolicy;
     bool _presencePolicyReady = false;
-    bool _presenceBlanked = false;
+    bool _displayDisabled = false;
+    bool _displayBlanked = false;
     bool _presenceResumed = false;
-    uint64_t _presenceBlankedAt = 0;
+    uint64_t _displayBlankedAt = 0;
 
     std::atomic<uint8_t> _targetBrightness;
 
@@ -173,6 +196,11 @@ private:
 
     void run();
     void updateProvisioningView();
+    void exitModalTarget(uint64_t nowMs);
+    void restoreTemporaryUnderlying(uint64_t nowMs);
+    void updateTemporaryCompletion(uint64_t nowMs);
+    bool advanceManualView(SequenceDirection direction, bool requireUnobstructed);
+    void applyPendingAutomaticCycling(uint64_t nowMs);
 
     void activateView(
         size_t index,
@@ -183,7 +211,8 @@ private:
         uint64_t nowMs
     );
 
-    bool resumePresenceBlanking(uint64_t nowMs);
+    bool explicitDisableApplies() const;
+    bool resumeDisplayBlanking(uint64_t nowMs);
     void resumeNormalAfterPause(uint64_t pausedMs);
     void selectSequenceEntry(size_t index, uint64_t nowMs);
     void startAvailableView(uint64_t nowMs);
@@ -194,6 +223,7 @@ private:
     void saveFrame();
 
     View* getActiveView() const;
+    View* getUnderlyingView() const;
 
     bool isDisplayTaskContext() const;    
 

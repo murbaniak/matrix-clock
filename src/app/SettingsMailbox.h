@@ -50,8 +50,16 @@ public:
         return available;
     }
 
+    bool isSystemBusy() const
+    {
+        portENTER_CRITICAL(&_lock);
+        const bool busy = _systemBusy;
+        portEXIT_CRITICAL(&_lock);
+        return busy;
+    }
+
 private:
-    portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
+    mutable portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
     SettingsRequest _request;
     bool _occupied = false;
     bool _systemBusy = false;

@@ -92,7 +92,7 @@ OpenMeteoProvider weatherProvider;
 OperationScheduler operationScheduler;
 WeatherService weatherService(eventQueue, dateTimeService, weatherProvider, configurationManager,
                               operationScheduler);
-ButtonService buttonService(eventQueue);
+ButtonService buttonService(eventQueue, configurationManager);
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -179,7 +179,8 @@ SettingsMailbox settingsMailbox;
 ConfigurationMailbox configurationMailbox;
 BrightnessChanges brightnessChanges;
 void applyDisplaySettings();
-InputController inputController(displayEngine, settingsView, brightnessChanges, applyDisplaySettings);
+InputController inputController(displayEngine, settingsView, settingsMailbox, brightnessChanges, weatherService,
+                                applyDisplaySettings, configurationManager);
 
 void applyDisplaySettings()
 {
@@ -190,22 +191,24 @@ void applyDisplaySettings()
     if (!configurationManager.copyDisplayConfig(displayConfig, revision))
         return;
 
-    const auto nowMs = displayEngine.normalPresentationTime();
+    const auto normalTime = displayEngine.normalPresentationTime();
+    const auto presentationTime = [normalTime](const View& view) {
+        return displayEngine.configurationPresentationTime(view, normalTime);
+    };
     const auto& views = displayConfig.views;
-    timeView.configure(views.time, displayConfig.use24HourFormat, nowMs);
-    dateView.configure(views.date, displayConfig.dateFormat, nowMs);
-    indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, nowMs);
-    outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, nowMs);
-    humidityView.configure(views.humidity, nowMs);
-    pressureView.configure(views.pressure, displayConfig.pressureUnit, nowMs);
-    textView.configure(views.text, nowMs);
-    copyrightView.configure(views.copyright, nowMs);
+    timeView.configure(views.time, displayConfig.use24HourFormat, presentationTime(timeView));
+    dateView.configure(views.date, displayConfig.dateFormat, presentationTime(dateView));
+    indoorTemperatureView.configure(views.indoor, displayConfig.temperatureUnit, presentationTime(indoorTemperatureView));
+    outdoorTemperatureView.configure(views.outdoor, displayConfig.temperatureUnit, presentationTime(outdoorTemperatureView));
+    humidityView.configure(views.humidity, presentationTime(humidityView));
+    pressureView.configure(views.pressure, displayConfig.pressureUnit, presentationTime(pressureView));
+    textView.configure(views.text, presentationTime(textView));
+    copyrightView.configure(views.copyright, presentationTime(copyrightView));
     applyAppearance(displayConfig);
     displayEngine.configureManualViewTimeout(displayConfig.manualViewTimeoutMs);
     displayEngine.replaceSequence(displayConfig.sequence, views.modes());
     inputController.configureBrightnessOverlay(displayConfig.overlays.brightness);
     settingsView.applyConfig(displayConfig.overlays.settings);
-    settingsView.applyAppearanceSettings(displayConfig);
 }
 
 // --------------------------------------------------
@@ -502,7 +505,6 @@ bool initializeApplicationConfiguration()
     textView.configure(views.text);
     copyrightView.configure(views.copyright);
     applyAppearance(config->display);
-    settingsView.applyAppearanceSettings(config->display);
 
     if (!initializeDisplaySequence(config->display.sequence))
     {
@@ -522,6 +524,7 @@ bool initializeApplicationConfiguration()
     settingsView.setWiFiSetupRequester([] { return wifiService.requestProvisioning(); });
     displayEngine.configureProvisioning(provisioningView);
     displayEngine.configureButtonInput(buttonService, inputController);
+    inputController.synchronizeAuxConfig();
     inputController.configureBrightness(config->display.brightness, config->display.overlays.brightness);
     if (!displayEngine.configureBrightness(config->display.brightness, config->sensors.ambientLight.staleTimeoutMs))
     {
@@ -936,7 +939,8 @@ void loop()
             physicalSystemExclusion.reset();
         }
 
-        pendingResult = {request.id, configurationManager.editableSettings(), status, appendedView};
+        pendingResult = {request.id, configurationManager.editableSettings(), status, appendedView,
+                         0, 0, request.producer};
         settingsResultPending = true;
         Serial.printf("[SETTINGS] Request %lu result %u\r\n",
                       static_cast<unsigned long>(request.id), static_cast<unsigned>(status));

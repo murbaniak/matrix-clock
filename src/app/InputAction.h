@@ -16,11 +16,12 @@ enum class InputAction : uint8_t
     MenuEnter,
     MenuHoldEnter,
     MenuBack,
-    CancelProvisioning
+    CancelProvisioning,
+    DismissTemporaryView
 };
 
 inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool settingsActive = false,
-                               bool provisioningActive = false)
+                               bool provisioningActive = false, bool temporaryActive = false)
 {
     if (button.action == ButtonAction::DoublePress)
         return InputAction::None;
@@ -56,6 +57,8 @@ inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool
 
     if (button.id == ButtonId::Select)
     {
+        if (button.action == ButtonAction::ShortPress && temporaryActive)
+            return InputAction::DismissTemporaryView;
         if (button.action == ButtonAction::ShortPress && !modalActive)
             return InputAction::AdvanceView;
         if (button.action == ButtonAction::LongPress)
@@ -65,7 +68,8 @@ inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool
     {
         if (button.action == ButtonAction::Pressed)
             return InputAction::DismissOverlay;
-        if (!modalActive && button.action == ButtonAction::ShortPress)
+        if ((!modalActive || temporaryActive) &&
+            (button.action == ButtonAction::ShortPress || button.action == ButtonAction::LongPress))
             return InputAction::OpenSettings;
     }
     else if (!modalActive &&

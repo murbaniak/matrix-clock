@@ -56,7 +56,8 @@ namespace
         {SettingProperty::OutdoorMode, EditorType::Enumeration, ViewModeChoices, 3},
         {SettingProperty::TextMode, EditorType::Enumeration, ViewModeChoices, 3},
         {SettingProperty::HumidityMode, EditorType::Enumeration, ViewModeChoices, 3},
-        {SettingProperty::PressureMode, EditorType::Enumeration, ViewModeChoices, 3}
+        {SettingProperty::PressureMode, EditorType::Enumeration, ViewModeChoices, 3},
+        {SettingProperty::CopyrightMode, EditorType::Enumeration, ViewModeChoices, 3}
     };
     constexpr EditorBinding PresenceEnabledEditor{SettingProperty::PresenceEnabled, EditorType::Boolean};
     constexpr EditorBinding PresenceTimeoutEditor{
@@ -87,163 +88,36 @@ namespace
     constexpr ConfirmationBinding Reset{"HOLD SET TO RESET", true, nullptr, SystemOperation::FactoryReset};
     constexpr ConfirmationBinding WiFiSetup{"WIFI SETUP", false, nullptr, SystemOperation::None, true};
 
-    constexpr EditorChoice AppearanceColors[] = {
-        {{0}, "BLACK"}, {{1}, "WHITE"}, {{2}, "RED"}, {{3}, "GREEN"}, {{4}, "BLUE"},
-        {{5}, "YELLOW"}, {{6}, "CYAN"}, {{7}, "MAGENTA"}, {{8}, "ORANGE"}, {{CustomAppearanceColor}, "CUSTOM"}
-    };
-    constexpr EditorChoice BackgroundTypes[] = {{{0}, "SOLID"}, {{1}, "ANIMATED"}};
-    constexpr auto EffectChoices = [] {
-        std::array<EditorChoice, EffectRegistry::Count> choices{};
-        for (uint8_t i = 0; i < choices.size(); ++i)
-            choices[i] = {{i}, EffectRegistry::Effects[i].name};
-        return choices;
-    }();
-
-    template<size_t Target>
-    struct BackgroundMenu
-    {
-        using Field = BackgroundMenuSettings::Field;
-        static constexpr SettingProperty binding(Field field) { return BackgroundMenuSettings::property(Target, field); }
-        inline static constexpr EditorBinding TypeEditor{binding(Field::Type), EditorType::Enumeration, BackgroundTypes, 2};
-        inline static constexpr EditorBinding SolidColor{binding(Field::SolidColor), EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
-        inline static constexpr EditorBinding SolidBrightness{binding(Field::SolidBrightness), EditorType::Numeric, nullptr, 0, 0, 255};
-        inline static constexpr EditorBinding Effect{binding(Field::Effect), EditorType::Enumeration, EffectChoices.data(), EffectChoices.size()};
-        inline static constexpr EditorBinding Primary{binding(Field::Primary), EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
-        inline static constexpr EditorBinding Secondary{binding(Field::Secondary), EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
-        inline static constexpr EditorBinding Brightness{binding(Field::Brightness), EditorType::Numeric, nullptr, 0, 0, 255};
-        inline static constexpr EditorBinding Speed{binding(Field::Speed), EditorType::Numeric, nullptr, 0, 1, 100};
-        inline static constexpr MenuItem Items[] = {
-            {"type", "Background Type", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TypeEditor},
-            {"solidColor", "Solid Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &SolidColor},
-            {"solidBrightness", "Solid Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &SolidBrightness},
-            {"effect", "Effect", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Effect},
-            {"primary", "Primary Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Primary},
-            {"secondary", "Secondary Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Secondary},
-            {"brightness", "Animation Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &Brightness},
-            {"speed", "Speed", Type::Numeric, nullptr, MenuAction::None, nullptr, &Speed}
-        };
-        inline static constexpr MenuDefinition Definition{Items, sizeof(Items) / sizeof(Items[0])};
-    };
-    constexpr EditorBinding GlobalForegroundEnabled{SettingProperty::GlobalForegroundEnabled, EditorType::Boolean};
-    constexpr EditorBinding GlobalForegroundColor{SettingProperty::GlobalForegroundColor, EditorType::Enumeration,
-        AppearanceColors, CustomAppearanceColor + 1};
-    constexpr EditorBinding GlobalForegroundBrightness{SettingProperty::GlobalForegroundBrightness, EditorType::Numeric,
-        nullptr, 0, 0, 255};
-    constexpr EditorBinding GlobalBackgroundEnabled{SettingProperty::GlobalBackgroundEnabled, EditorType::Boolean};
-    constexpr MenuItem AppearanceItems[] = {
-        {"foregroundEnabled", "Foreground Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &GlobalForegroundEnabled},
-        {"foregroundColor", "Foreground Color", Type::Enumeration, nullptr, MenuAction::None, nullptr, &GlobalForegroundColor},
-        {"foregroundBrightness", "Foreground Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &GlobalForegroundBrightness},
-        {"backgroundEnabled", "Background Enabled", Type::Boolean, nullptr, MenuAction::None, nullptr, &GlobalBackgroundEnabled},
-        {"background", "Background", Type::Submenu, &BackgroundMenu<0>::Definition}
-    };
-    constexpr MenuDefinition Appearance{AppearanceItems, sizeof(AppearanceItems) / sizeof(AppearanceItems[0])};
-    bool canEditForegroundInheritance(const EditableSettings& values) { return !values.foregroundOverride(); }
-    bool canEditBackgroundInheritance(const EditableSettings& values) { return !values.backgroundOverride(); }
-
     template<size_t N>
     constexpr MenuDefinition menu(const MenuItem (&items)[N])
     {
         return {items, N};
     }
 
-    template<TemperatureUnit Unit>
-    void formatThreshold(uint32_t offset, char* output, size_t size)
-    {
-        const auto celsius = (static_cast<int>(offset) + TemperatureForeground::Minimum) / 10.0;
-        std::snprintf(output, size, "%.1f %s", Unit == TemperatureUnit::Fahrenheit ? celsius * 1.8 + 32 : celsius,
-                      Unit == TemperatureUnit::Fahrenheit ? "F" : "C");
-    }
-
-    constexpr EditorChoice TemperatureForegroundModes[] = {{{0}, "FIXED"}, {{1}, "TEMPERATURE"}};
-
-    template<size_t Target, unsigned Index>
-    struct TemperatureAnchorMenu
-    {
-        inline static constexpr EditorBinding Threshold{TemperatureForegroundMenu::property(Target, 3 + 2 * Index),
-            EditorType::Numeric};
-        inline static constexpr EditorBinding Color{TemperatureForegroundMenu::property(Target, 4 + 2 * Index),
-            EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
-        inline static constexpr MenuItem Items[] = {
-            {"temperature", "Temperature", Type::Numeric, nullptr, MenuAction::None, nullptr, &Threshold},
-            {"color", "Colour", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Color}
-        };
-        inline static constexpr auto Definition = menu(Items);
-    };
-
-    template<size_t Target>
-    struct TemperatureForegroundChoices
-    {
-        inline static constexpr MenuItem Anchors[] = {
-            {"anchor1", "Anchor 1", Type::Submenu, &TemperatureAnchorMenu<Target, 0>::Definition},
-            {"anchor2", "Anchor 2", Type::Submenu, &TemperatureAnchorMenu<Target, 1>::Definition},
-            {"anchor3", "Anchor 3", Type::Submenu, &TemperatureAnchorMenu<Target, 2>::Definition},
-            {"anchor4", "Anchor 4", Type::Submenu, &TemperatureAnchorMenu<Target, 3>::Definition},
-            {"anchor5", "Anchor 5", Type::Submenu, &TemperatureAnchorMenu<Target, 4>::Definition}
-        };
-        inline static constexpr auto Gradient = menu(Anchors);
-        inline static constexpr EditorBinding Mode{TemperatureForegroundMenu::property(Target, 0),
-            EditorType::Enumeration, TemperatureForegroundModes, 2};
-        inline static constexpr EditorBinding Color{TemperatureForegroundMenu::property(Target, 1),
-            EditorType::Enumeration, AppearanceColors, CustomAppearanceColor + 1};
-        inline static constexpr EditorBinding Brightness{TemperatureForegroundMenu::property(Target, 2),
-            EditorType::Numeric, nullptr, 0, 0, 255};
-        inline static constexpr MenuItem Items[] = {
-            {"mode", "Colour Mode", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Mode},
-            {"fixed", "Fixed Colour", Type::Enumeration, nullptr, MenuAction::None, nullptr, &Color},
-            {"brightness", "Brightness", Type::Numeric, nullptr, MenuAction::None, nullptr, &Brightness},
-            {"gradient", "Gradient", Type::Submenu, &Gradient}
-        };
-        inline static constexpr auto Definition = menu(Items);
-    };
-
     template<size_t Index>
     struct ViewMenu
     {
-        inline static constexpr EditorBinding Foreground{
-            static_cast<SettingProperty>(static_cast<unsigned>(SettingProperty::ClockForegroundGlobal) + Index),
-            EditorType::Boolean};
-        inline static constexpr EditorBinding Background{
-            static_cast<SettingProperty>(static_cast<unsigned>(SettingProperty::ClockBackgroundGlobal) + Index),
-            EditorType::Boolean};
-        static bool canEditLocalBackground(const EditableSettings& values)
-        {
-            return !values.backgroundOverride() && !(values.backgroundFlags & (1U << Index));
-        }
-        static bool canEditTemperatureForeground(const EditableSettings& values)
-        {
-            return (Index == 2 || Index == 3) && !values.foregroundOverride() &&
-                   !(values.foregroundFlags & (1U << Index));
-        }
         inline static constexpr MenuItem Items[] = {
-            {"mode", "Mode", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[Index]},
-            {"foregroundGlobal", "Foreground Global", Type::Boolean, nullptr, MenuAction::None,
-                nullptr, &Foreground, nullptr, nullptr, canEditForegroundInheritance},
-            {"backgroundGlobal", "Background Global", Type::Boolean, nullptr, MenuAction::None,
-                nullptr, &Background, nullptr, nullptr, canEditBackgroundInheritance},
-            {"background", "Background", Type::Submenu, &BackgroundMenu<Index + 1>::Definition,
-                MenuAction::None, nullptr, nullptr, nullptr, nullptr, canEditLocalBackground},
-            {"foreground", "Foreground", Type::Submenu, &TemperatureForegroundChoices<Index == 3 ? 1 : 0>::Definition,
-                MenuAction::None, nullptr, nullptr, nullptr, nullptr, canEditTemperatureForeground}
+            {"mode", "Mode", Type::Enumeration, nullptr, MenuAction::None, nullptr, &ViewEditors[Index]}
         };
-        inline static constexpr MenuDefinition Definition{Items, sizeof(Items) / sizeof(Items[0])};
+        inline static constexpr auto Definition = menu(Items);
     };
 
     constexpr MenuItem DisplayItems[] = {
         {"brightnessMode", "Brightness Mode", Type::Enumeration, nullptr, MenuAction::None,
          nullptr, &BrightnessEditor},
         {"manualViewTimeout", "Manual View Timeout", Type::Numeric, nullptr, MenuAction::None,
-         nullptr, &TimeoutEditor},
-        {"appearance", "Appearance", Type::Submenu, &Appearance}
+         nullptr, &TimeoutEditor}
     };
     constexpr MenuItem ViewItems[] = {
         {NormalViewIds[0], "Clock", Type::Submenu, &ViewMenu<0>::Definition},
         {NormalViewIds[1], "Date", Type::Submenu, &ViewMenu<1>::Definition},
         {NormalViewIds[2], "Indoor Temperature", Type::Submenu, &ViewMenu<2>::Definition},
         {NormalViewIds[3], "Outdoor Temperature", Type::Submenu, &ViewMenu<3>::Definition},
-        {NormalViewIds[4], "Text", Type::Submenu, &ViewMenu<4>::Definition},
         {NormalViewIds[5], "Outdoor Humidity", Type::Submenu, &ViewMenu<5>::Definition},
-        {NormalViewIds[6], "Atmospheric Pressure", Type::Submenu, &ViewMenu<6>::Definition}
+        {NormalViewIds[6], "Atmospheric Pressure", Type::Submenu, &ViewMenu<6>::Definition},
+        {NormalViewIds[7], "Copyright", Type::Submenu, &ViewMenu<7>::Definition},
+        {NormalViewIds[4], "Text", Type::Submenu, &ViewMenu<4>::Definition}
     };
     constexpr MenuItem FormatItems[] = {
         {"timeFormat", "Time Format", Type::Enumeration, nullptr, MenuAction::None, nullptr, &TimeEditor},
@@ -313,14 +187,6 @@ namespace
         {"system", "System", Type::Submenu, &System}
     };
     constexpr auto Root = menu(RootItems);
-}
-
-void SettingsView::applyAppearanceSettings(const DisplayConfig& display)
-{
-    for (size_t i = 0; i < _backgroundSettings.size(); ++i)
-        _backgroundSettings[i] = BackgroundMenuSettings::read(display, i);
-    for (size_t i = 0; i < _temperatureForeground.size(); ++i)
-        _temperatureForeground[i] = TemperatureForegroundMenu::read(display, i);
 }
 
 void SettingsView::configure(const SettingsMenuConfig& config, EditableSettings values,
@@ -401,45 +267,8 @@ MenuResult SettingsView::navigate(MenuCommand command, uint64_t nowMs)
             const auto* item = _navigation.selected();
             if (item && item->editor)
             {
-                size_t target;
-                BackgroundMenuSettings::Field field;
-                const auto property = item->editor->property;
-                const bool isBackground = BackgroundMenuSettings::decode(property, target, field);
-                if (isBackground && target && (_values.backgroundOverride() ||
-                    (_values.backgroundFlags & (1U << (target - 1)))))
-                {
-                    feedback("USING GLOBAL", nowMs);
-                    return MenuResult::Unavailable;
-                }
-                size_t foregroundTarget;
-                unsigned foregroundField;
-                const bool isTemperature = TemperatureForegroundMenu::decode(property, foregroundTarget, foregroundField);
-                auto* binding = item->editor;
-                auto value = isBackground ? _backgroundSettings[target].get(field) : _values.get(property);
-                if (isTemperature)
-                {
-                    if (_values.foregroundOverride() || (_values.foregroundFlags & (1U << (foregroundTarget + 2))))
-                    {
-                        feedback("USING GLOBAL", nowMs);
-                        return MenuResult::Unavailable;
-                    }
-                    const auto& foreground = _temperatureForeground[foregroundTarget];
-                    value = foreground.get(foregroundField);
-                    if (foregroundField >= 3 && foregroundField % 2)
-                    {
-                        const auto index = (foregroundField - 3) / 2;
-                        const auto& anchors = foreground.gradient.anchors;
-                        _thresholdEditor = *binding;
-                        _thresholdEditor.minimum = index == 0 ? 0 :
-                            anchors[index - 1].tenthsC + 1 - TemperatureForeground::Minimum;
-                        _thresholdEditor.maximum = (index + 1 == anchors.size() ? TemperatureForeground::Maximum :
-                            anchors[index + 1].tenthsC - 1) - TemperatureForeground::Minimum;
-                        _thresholdEditor.format = _values.temperatureUnit == TemperatureUnit::Fahrenheit
-                            ? formatThreshold<TemperatureUnit::Fahrenheit> : formatThreshold<TemperatureUnit::Celsius>;
-                        binding = &_thresholdEditor;
-                    }
-                }
-                if (!_editor.begin(*binding, value))
+                const auto* binding = item->editor;
+                if (!_editor.begin(*binding, _values.get(binding->property)))
                 {
                     feedback("INVALID VALUE", nowMs);
                     return MenuResult::Unavailable;
@@ -570,6 +399,9 @@ MenuResult SettingsView::interact(MenuCommand command, uint64_t nowMs, bool repe
 
 void SettingsView::receive(const SettingsResult& result, uint64_t nowMs)
 {
+    if (result.producer != SettingsProducer::Editor)
+        return;
+
     const auto* previousItem = _navigation.selected();
     if (_values.ambientLightEnabled != result.values.ambientLightEnabled)
         _ambient = {};

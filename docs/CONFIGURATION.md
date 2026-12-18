@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 22 has four groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 24 has five groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -8,6 +8,7 @@
 | `services` | Wi-Fi, date/time, weather |
 | `sensors` | Ambient light, presence and indoor temperature measurement and recovery |
 | `display` | Brightness, sequence, manual view timeout and per-view settings |
+| `aux` | Independent short, long and double press assignments |
 
 Use [production JSON](../data/config.json) and [Wokwi JSON](../data_wokwi/config.json) as runnable examples. [ConfigurationDefaults](../src/config/ConfigurationDefaults.cpp), [ConfigurationLimits](../src/config/ConfigurationLimits.h), [ConfigurationSerializer](../src/config/ConfigurationSerializer.cpp) and [ConfigurationValidator](../src/config/ConfigurationValidator.cpp) own defaults, constraints, JSON conversion and semantic checks. Register views before validating references to them. Keep these sources and both profiles aligned when extending the schema.
 
@@ -193,7 +194,7 @@ Each normal view in `display.views` has a required `mode` property.
 | --- | --- | --- | --- |
 | `auto` | Positive-duration slots | Yes | Yes |
 | `manual` | No | Yes | Yes |
-| `off` | No | No | No |
+| `off` | No | No | Yes, temporary through AUX |
 
 All registered views continue receiving events. At least one registered normal view
 must be available. The sequence contains 1 to 34 entries with an `id` and an unsigned
@@ -207,11 +208,8 @@ in stable view ID order. Existing slots and durations stay intact for all modes.
 `display.manualViewTimeoutMs` is a required positive integer in milliseconds and
 defaults to 5000. Each manual selection restarts the timeout. Expiry resumes at the
 first automatic entry when one exists. A manual-only configuration keeps its current
-view until the next selection. Compiled defaults put the original five views in AUTO with
-their established ordering and durations. The deployable Wokwi profile keeps
-the Text view manual. Factory Reset uses the compiled profile defaults. The
-default slot durations in order are 10, 4, 4, 4, and 7 seconds for `time`,
-`date`, `indoor`, `outdoor`, and `text`.
+view until the next selection. The factory sequence and profile-specific
+timeouts are listed under [Factory defaults](#factory-defaults).
 
 For example, these are the availability and sequence fields from a configuration
 with scrolling on demand. Keep the other required view properties alongside `mode`.
@@ -541,7 +539,7 @@ reboots. A write failure leaves the changes pending for retry and shows SAVE FAI
 Web administration queues the authenticated REST restart operation, which also
 flushes pending settings and brightness before restart. PATCH application and
 deferred persistence are separate outcomes. See the [REST contract](REST_API.md#asynchronous-operation-status).
-AUX has no restart action.
+AUX can request the same transactional restart through its `restart` assignment.
 
 Factory Reset restores validated compiled defaults for the active profile. It
 discards pending saves, replaces the application configuration, removes the stale
@@ -556,7 +554,54 @@ from the menu. If boot cannot determine or recover reset state it halts applicat
 startup and logs the cause. After a successful reset, Production requests
 provisioning on startup when the Wi-Fi credential record is absent.
 
+## AUX button
+
+`aux.shortPress`, `aux.longPress` and `aux.doublePress` each contain an
+`action` and `viewId`. Assignments are independent and may be identical.
+`selectView` requires one of `time`, `date`, `indoor`, `outdoor`,
+`humidity`, `pressure`, `copyright` or `text`, regardless of mode or
+sequence membership. Every other action requires an empty `viewId`.
+
+| Action | Result |
+| --- | --- |
+| `none` | No assigned command |
+| `nextView`, `previousView` | Navigate forward or backward |
+| `selectView` | Temporarily present the target view |
+| `toggleDisplay` | Toggle runtime display output |
+| `toggleAutomaticCycling` | Toggle runtime automatic rotation |
+| `toggleBrightnessMode` | Change brightness mode transactionally |
+| `increaseBrightness`, `decreaseBrightness` | Adjust the active brightness setting |
+| `toggleBackgroundEffects` | Toggle runtime background effects |
+| `refreshWeather` | Request on-demand refresh through the scheduler |
+| `restart` | Request a transactional restart |
+
+## Factory defaults
+
+| Setting | Production | Wokwi |
+| --- | --- | --- |
+| Manual brightness / automatic correction | 80% / 100% | 80% / 100% |
+| Automatic sequence | Time, Date, Indoor, Outdoor | Time, Date, Indoor, Outdoor |
+| Slot durations | 10 / 4 / 4 / 4 s | 6 / 3 / 3 / 3 s |
+| Manual view timeout | 5 s | 4 s |
+| Humidity and Pressure | Manual | Manual |
+| Text and Copyright | Off | Off |
+
+Both profiles use white normal foregrounds, amber Copyright foreground,
+black Solid backgrounds, cyan settings navigation and amber settings
+editing. Copyright uses `MATRIX CLOCK | © 2026 Maciej Urbaniak` with Left
+alignment, Scroll overflow, Loop mode and 10 pixels per second.
+AUX short press defaults to `selectView` with `copyright`; long and double
+press default to `none` with empty targets.
+
 ## Schema migration
+
+Schema 23 introduced AUX assignments and the Copyright view. Schema 24 adds
+protected `display.views.copyright.text` and applies the common normal-view
+sequence rules to Copyright. Migration supplies the text for older
+configurations. The trusted configuration loader handles the stored field,
+while REST exposes it read-only and allows mode, appearance and presentation
+edits. Historical migration defaults remain in effect for legacy inputs.
+The current factory defaults apply to fresh configurations and factory reset.
 
 Schema 22 adds the regional pressure unit and two Manual views. Defaults
 and migrations append `humidity` and `pressure` with zero duration. The
@@ -571,7 +616,7 @@ and initializes both master overrides and both per-view inheritance flags
 to false. The existing sequence, text and presentation attributes carry forward. The reader maps legacy `display.views.scrolling` and sequence ID
 `scrolling` to `display.views.text` and `text` before validation. View mode,
 text content, appearance, scrolling attributes and sequence order and
-durations are preserved. Canonical schema 22 and REST writes use only the
+durations are preserved. Canonical configuration and REST writes use only the
 new identifiers. Schema 17 copies `device.location.postalCode` exactly to
 `device.location.searchTerm`, including leading zeroes, while preserving
 resolved name and coordinates. It reads legacy nested regional fields into
@@ -655,7 +700,7 @@ The existing clock preference
 remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 22 or its JSON projection. Factory reset erases and verifies absence
+schema 24 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -664,12 +709,12 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 22 codec. The owner
+of required fields before decoding with the schema 24 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
 NTP replacement through PATCH accepts one to three entries and replaces
-the entire array. Empty trailing slots keep the persisted schema 22
+the entire array. Empty trailing slots keep the persisted
 three-slot representation and do not retain servers from the old array.
 The primary server remains required.
 
@@ -686,7 +731,7 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The schema 22 paths and validation constraints apply.
+The schema 24 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
 DateTime, Weather, country and location search, ambient light enablement,

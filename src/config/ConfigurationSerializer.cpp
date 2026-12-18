@@ -1,6 +1,7 @@
 #include "../display/effects/EffectRegistry.h"
 #include "../diagnostics/StartupHeapTrace.h"
 #include "DisplayPresenceConfig.h"
+#include "AuxButtonConfig.h"
 #include "../display/BrightnessAdjustment.h"
 #include "ConfigurationValidator.h"
 #include "BoardConfig.h"
@@ -340,6 +341,48 @@ namespace
         serializePresentation(object, config.presentation);
     }
 
+    constexpr struct
+    {
+        AuxAction action;
+        const char* token;
+    } AuxActionTokens[] = {
+        {AuxAction::None, "none"},
+        {AuxAction::NextView, "nextView"},
+        {AuxAction::PreviousView, "previousView"},
+        {AuxAction::SelectView, "selectView"},
+        {AuxAction::ToggleDisplay, "toggleDisplay"},
+        {AuxAction::ToggleAutomaticCycling, "toggleAutomaticCycling"},
+        {AuxAction::ToggleBrightnessMode, "toggleBrightnessMode"},
+        {AuxAction::IncreaseBrightness, "increaseBrightness"},
+        {AuxAction::DecreaseBrightness, "decreaseBrightness"},
+        {AuxAction::ToggleBackgroundEffects, "toggleBackgroundEffects"},
+        {AuxAction::RefreshWeather, "refreshWeather"},
+        {AuxAction::Restart, "restart"}
+    };
+
+    const char* serializeAuxAction(AuxAction action)
+    {
+        for (const auto& entry : AuxActionTokens)
+        {
+            if (entry.action == action)
+                return entry.token;
+        }
+        return nullptr;
+    }
+
+    void serializeAuxAssignment(JsonObject object, const AuxActionAssignment& assignment)
+    {
+        object["action"] = serializeAuxAction(assignment.action);
+        object["viewId"] = assignment.viewId;
+    }
+
+    void serializeAux(JsonObject object, const AuxButtonConfig& config)
+    {
+        serializeAuxAssignment(object["shortPress"].to<JsonObject>(), config.shortPress);
+        serializeAuxAssignment(object["longPress"].to<JsonObject>(), config.longPress);
+        serializeAuxAssignment(object["doublePress"].to<JsonObject>(), config.doublePress);
+    }
+
     constexpr const char* ViewModeNames[] = {"auto", "manual", "off"};
 
     const char* serializeViewMode(ViewMode mode)
@@ -413,7 +456,8 @@ namespace
 
     void serializeViews(
         JsonObject object,
-        const ViewsConfig& config)
+        const ViewsConfig& config,
+        uint16_t schemaVersion)
     {
         serializeTimeView(
             object["time"].to<JsonObject>(),
@@ -449,6 +493,16 @@ namespace
             object["text"].to<JsonObject>(),
             config.text
         );
+
+        if (schemaVersion >= 23)
+        {
+            auto copyright = object["copyright"].to<JsonObject>();
+            if (schemaVersion >= 24)
+                copyright["text"] = config.copyright.text;
+            serializeAppearance(copyright["appearance"].to<JsonObject>(), config.copyright.appearance);
+            copyright["mode"] = serializeViewMode(config.copyright.mode);
+            serializeViewDuration(copyright, config.copyright.duration);
+        }
     }
 
     // --------------------------------------------------
@@ -457,7 +511,8 @@ namespace
 
     void serializeDisplay(
         JsonObject object,
-        const DisplayConfig& config)
+        const DisplayConfig& config,
+        uint16_t schemaVersion)
     {
         object["manualViewTimeoutMs"] = config.manualViewTimeoutMs;
         object["pressureUnit"] = config.pressureUnit == PressureUnit::InHg ? "inHg" : "hPa";
@@ -496,7 +551,8 @@ namespace
 
         serializeViews(
             object["views"].to<JsonObject>(),
-            config.views
+            config.views,
+            schemaVersion
         );
     }
 
@@ -623,13 +679,14 @@ namespace
 
         for (JsonPairConst pair : object)
         {
-            const char* key = pair.key().c_str();
+            const auto key = pair.key();
 
             bool known = false;
 
             for (size_t i = 0; i < N; ++i)
             {
-                if (strcmp(key, properties[i]) == 0)
+                if (key.size() == std::strlen(properties[i]) &&
+                    std::memcmp(key.c_str(), properties[i], key.size()) == 0)
                 {
                     known = true;
                     break;
@@ -642,7 +699,7 @@ namespace
                     propertyPath,
                     sizeof(propertyPath),
                     path,
-                    key
+                    key.c_str()
                 );
 
                 result.addError(
@@ -1104,6 +1161,64 @@ namespace
             output,
             result
         );
+    }
+
+    // --------------------------------------------------
+    // AUX configuration deserialization
+    // --------------------------------------------------
+
+    bool readAuxAction(JsonVariantConst value, const char* path, AuxAction& action,
+                       ValidationResult& result)
+    {
+        if (!value.is<const char*>())
+        {
+            result.addError(ValidationErrorCode::InvalidType, path, "Expected a JSON string");
+            return false;
+        }
+
+        const auto text = value.as<JsonString>();
+        for (const auto& entry : AuxActionTokens)
+        {
+            if (text.size() == std::strlen(entry.token) &&
+                std::memcmp(text.c_str(), entry.token, text.size()) == 0)
+            {
+                action = entry.action;
+                return true;
+            }
+        }
+
+        result.addError(ValidationErrorCode::InvalidEnumValue, path, "Unsupported AUX action");
+        return false;
+    }
+
+    bool deserializeAuxAssignment(JsonVariantConst value, const char* path,
+                                  AuxActionAssignment& assignment, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* properties[] = {"action", "viewId"};
+        if (!readObject(value, path, object, result) ||
+            !validateProperties(object, path, properties, result))
+            return false;
+
+        bool valid = readProperty(object, path, "action", assignment.action, result, readAuxAction);
+        valid &= readProperty(object, path, "viewId", assignment.viewId, result,
+                              readString<sizeof(assignment.viewId)>);
+        return valid;
+    }
+
+    bool deserializeAux(JsonVariantConst value, const char* path,
+                        AuxButtonConfig& config, ValidationResult& result)
+    {
+        JsonObjectConst object;
+        constexpr const char* properties[] = {"shortPress", "longPress", "doublePress"};
+        if (!readObject(value, path, object, result) ||
+            !validateProperties(object, path, properties, result))
+            return false;
+
+        bool valid = readProperty(object, path, "shortPress", config.shortPress, result, deserializeAuxAssignment);
+        valid &= readProperty(object, path, "longPress", config.longPress, result, deserializeAuxAssignment);
+        valid &= readProperty(object, path, "doublePress", config.doublePress, result, deserializeAuxAssignment);
+        return valid;
     }
 
     // --------------------------------------------------
@@ -2455,8 +2570,12 @@ namespace
         };
 
         constexpr const char* weatherProperties[] = {"time", "date", "indoor", "outdoor", "text", "humidity", "pressure"};
-        if (!(Version >= 22 ? validateProperties(object, path, weatherProperties, result)
-                            : validateProperties(object, path, properties, result)))
+        constexpr const char* copyrightProperties[] = {
+            "time", "date", "indoor", "outdoor", "text", "humidity", "pressure", "copyright"
+        };
+        if (!(Version >= 23 ? validateProperties(object, path, copyrightProperties, result)
+              : Version >= 22 ? validateProperties(object, path, weatherProperties, result)
+                              : validateProperties(object, path, properties, result)))
             return false;
 
         bool valid = true;
@@ -2509,6 +2628,32 @@ namespace
             config.text, result,
             deserializeTextView<Version>
         );
+
+        if constexpr (Version >= 23)
+        {
+            valid &= readProperty(object, path, "copyright", config.copyright, result,
+                [](JsonVariantConst input, const char* field, CopyrightViewConfig& view,
+                   ValidationResult& validation)
+                {
+                    JsonObjectConst source;
+                    if (!readObject(input, field, source, validation))
+                        return false;
+
+                    if constexpr (Version >= 24)
+                    {
+                        return deserializeViewAppearance<Version>(source, field, view.appearance,
+                                   view.mode, view.duration, validation, "text") &&
+                            readProperty(source, field, "text", view.text, validation,
+                                         readString<sizeof(view.text)>);
+                    }
+                    else
+                    {
+                        view.resetText();
+                        return deserializeViewAppearance<Version>(source, field, view.appearance,
+                                                                  view.mode, view.duration, validation);
+                    }
+                });
+        }
 
         return valid;
     }
@@ -2699,7 +2844,9 @@ namespace
             schemaVersion < 19 ? deserializeViews<17> :
             schemaVersion < 20 ? deserializeViews<19> :
             schemaVersion < 21 ? deserializeViews<20> :
-            schemaVersion < 22 ? deserializeViews<21> : deserializeViews<22>
+            schemaVersion < 22 ? deserializeViews<21> :
+            schemaVersion < 23 ? deserializeViews<22> :
+            schemaVersion < 24 ? deserializeViews<23> : deserializeViews<24>
         );
 
         if (schemaVersion >= 17)
@@ -2731,11 +2878,12 @@ namespace
         {
             auto modes = config.views.modes();
             const auto sequence = object["sequence"].as<JsonArrayConst>();
+            const auto copyrightView = normalViewIndex("copyright");
             for (size_t i = 0; i < config.sequence.entryCount; ++i)
             {
                 const auto& entry = config.sequence.entries[i];
                 const auto view = normalViewIndex(entry.id);
-                if (view < NormalViewCount && modes[view] != ViewMode::Off &&
+                if (view < NormalViewCount && view != copyrightView && modes[view] != ViewMode::Off &&
                     sequence[i]["enabled"].as<bool>() && entry.durationMs > 0)
                     modes[view] = ViewMode::Auto;
             }
@@ -2826,9 +2974,17 @@ namespace
 
         constexpr const char* legacyProperties[] = {"schemaVersion", "device", "services", "display"};
         constexpr const char* properties[] = {"schemaVersion", "device", "services", "sensors", "display"};
+        constexpr const char* auxProperties[] = {"schemaVersion", "device", "services", "sensors", "display", "aux"};
         if (!(schemaVersion < 11 ? validateProperties(object, "", legacyProperties, result)
-                                : validateProperties(object, "", properties, result)))
+              : schemaVersion < 23 ? validateProperties(object, "", properties, result)
+                                   : validateProperties(object, "", auxProperties, result)))
             return false;
+
+        if (schemaVersion < 23)
+        {
+            config.aux = AuxButtonConfig{};
+            config.display.views.copyright = CopyrightViewConfig{};
+        }
 
         bool valid = true;
 
@@ -2839,6 +2995,9 @@ namespace
             valid &= readProperty(object, "", "sensors", config.sensors, result,
                                   schemaVersion < 13 ? deserializeSensors<11> :
                                   schemaVersion < 15 ? deserializeSensors<13> : deserializeSensors<15>);
+
+        if (schemaVersion >= 23)
+            valid &= readProperty(object, "", "aux", config.aux, result, deserializeAux);
 
         valid &= readProperty(
             object, "", "display",
@@ -3094,6 +3253,10 @@ bool ConfigurationSerializer::buildDocument(
     const ApplicationConfig& config,
     JsonDocument& document)
 {
+    // The writer supports the schema 22 and 23 field layouts.
+    if (config.schemaVersion < 22 || config.schemaVersion > ConfigurationLimits::SchemaVersion)
+        return false;
+
     // Prevent access outside fixed-size arrays.
 
     if (config.display.brightness.curvePointCount >
@@ -3124,8 +3287,12 @@ bool ConfigurationSerializer::buildDocument(
     serializeTemperatureSensor(root["sensors"]["temperature"].to<JsonObject>(), config.sensors.temperature);
     serializeDisplay(
         root["display"].to<JsonObject>(),
-        config.display
+        config.display,
+        config.schemaVersion
     );
+
+    if (config.schemaVersion >= 23)
+        serializeAux(root["aux"].to<JsonObject>(), config.aux);
 
     return !document.overflowed();
 }

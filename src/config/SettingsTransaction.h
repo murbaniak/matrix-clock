@@ -10,17 +10,11 @@ enum class SettingProperty : uint8_t
     BrightnessMode, ManualViewTimeout, BlinkColon, TimeFormat,
     ClockMode, DateMode, IndoorMode, OutdoorMode, TextMode, HumidityMode, PressureMode, CopyrightMode,
     PresenceEnabled, PresenceInactivityTimeout, PresenceInactiveMode, PresenceDimBrightness, AmbientLightEnabled,
-    TemperatureUnit, PressureUnit, TemperatureEnabled,
-    GlobalForegroundEnabled, GlobalForegroundColor, GlobalForegroundBrightness,
-    GlobalBackgroundEnabled, GlobalBackgroundType, GlobalBackgroundColor, GlobalBackgroundBrightness,
-    ClockForegroundGlobal, DateForegroundGlobal, IndoorForegroundGlobal, OutdoorForegroundGlobal, TextForegroundGlobal,
-    HumidityForegroundGlobal, PressureForegroundGlobal, CopyrightForegroundGlobal,
-    ClockBackgroundGlobal, DateBackgroundGlobal, IndoorBackgroundGlobal, OutdoorBackgroundGlobal, TextBackgroundGlobal,
-    HumidityBackgroundGlobal, PressureBackgroundGlobal, CopyrightBackgroundGlobal,
-    BackgroundMenuFirst
+    TemperatureUnit, PressureUnit, TemperatureEnabled
 };
 
 enum class SystemOperation : uint8_t { None, Restart, FactoryReset };
+enum class SettingsProducer : uint8_t { Editor, Aux };
 
 struct ChoiceValue
 {
@@ -30,12 +24,6 @@ struct ChoiceValue
 };
 
 using SettingValue = std::variant<bool, ChoiceValue, uint32_t>;
-
-inline constexpr MatrixColor MenuAppearanceColors[] = {
-    MatrixColors::Black, MatrixColors::White, MatrixColors::Red, MatrixColors::Green,
-    MatrixColors::Blue, MatrixColors::Yellow, MatrixColors::Cyan, MatrixColors::Magenta, MatrixColors::Orange
-};
-inline constexpr uint8_t CustomAppearanceColor = sizeof(MenuAppearanceColors) / sizeof(MenuAppearanceColors[0]);
 
 struct EditableSettings
 {
@@ -57,16 +45,6 @@ struct EditableSettings
     PressureUnit pressureUnit = PressureUnit::HPa;
     uint32_t temperatureStaleTimeoutMs = TemperatureSensorConfig{}.staleTimeoutMs;
 
-    AppearancePaint foreground;
-    AppearancePaint background{MatrixColors::Black, 0};
-    // The master flag follows the per-view flags in each mask.
-    static_assert(NormalViewCount < 16);
-    static constexpr uint16_t MasterAppearanceBit = uint16_t{1} << NormalViewCount;
-    uint16_t foregroundFlags = 0;
-    uint16_t backgroundFlags = 0;
-    bool foregroundOverride() const { return foregroundFlags & MasterAppearanceBit; }
-    bool backgroundOverride() const { return backgroundFlags & MasterAppearanceBit; }
-
     static EditableSettings from(const ApplicationConfig& config);
     SettingValue get(SettingProperty property) const;
     bool set(SettingProperty property, const SettingValue& value);
@@ -86,6 +64,7 @@ struct SettingsRequest
     uint32_t id = 0;
     SettingChange change;
     SystemOperation operation = SystemOperation::None;
+    SettingsProducer producer = SettingsProducer::Editor;
 };
 
 struct SettingsResult
@@ -96,4 +75,7 @@ struct SettingsResult
     uint8_t appendedView = NormalViewCount;
     uint8_t appendedViews = 0;
     uint8_t manualBrightnessPercent = 0; // Nonzero only for a REST brightness change.
+    SettingsProducer producer = SettingsProducer::Editor;
 };
+
+static_assert(sizeof(SettingsResult) <= 64, "SettingsResult exceeds the event payload capacity");

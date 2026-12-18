@@ -4,16 +4,22 @@
 #include <esp_timer.h>
 #include "AppEvents.h"
 #include "InputAction.h"
+#include "SettingsMailbox.h"
 #include "../config/BrightnessChanges.h"
+#include "../config/ConfigurationManager.h"
 #include "../display/BrightnessAdjustment.h"
 #include "../display/DisplayEngine.h"
 #include "../graphics/FontSymbols.h"
+#include "../services/WeatherService.h"
 #include "../views/SettingsView.h"
 
 InputController::InputController(DisplayEngine& displayEngine, SettingsView& settingsView,
-                                 BrightnessChanges& changes, void (*applyDisplaySettings)())
-    : _displayEngine(displayEngine), _settingsView(settingsView), _changes(changes),
-      _applyDisplaySettings(applyDisplaySettings)
+                                 SettingsMailbox& settingsMailbox, BrightnessChanges& changes,
+                                 WeatherService& weatherService, void (*applyDisplaySettings)(),
+                                 const ConfigurationManager& configurationManager)
+    : _displayEngine(displayEngine), _settingsView(settingsView), _settingsMailbox(settingsMailbox), _changes(changes),
+      _weatherService(weatherService), _applyDisplaySettings(applyDisplaySettings),
+      _configurationManager(configurationManager)
 {
 }
 
@@ -37,6 +43,18 @@ void InputController::setDoublePressEnabled(ButtonId id, bool enabled)
     _gestures.setDoublePressEnabled(id, enabled);
 }
 
+bool InputController::synchronizeAuxConfig()
+{
+    if (_auxConfigReady && _configurationManager.matchesAuxGeneration(_auxGeneration))
+        return true;
+
+    _gestures.invalidate(ButtonId::Aux);
+    _auxConfigReady = _configurationManager.copyAuxConfig(_auxConfig, _auxGeneration);
+    setDoublePressEnabled(ButtonId::Aux,
+                          _auxConfigReady && _auxConfig.doublePress.action != AuxAction::None);
+    return _auxConfigReady;
+}
+
 uint64_t InputController::synchronizeGestureContext()
 {
     const uint64_t generation = (static_cast<uint64_t>(_displayEngine.modalGeneration()) << 32) |
@@ -57,8 +75,18 @@ void InputController::updateGestures(bool cutoffValid, uint32_t cutoffMs)
 
     for (uint8_t index = 0; index < ButtonCount; ++index)
     {
-        dispatchGestures(_gestures.expire(static_cast<ButtonId>(index), cutoffMs, generation),
-                         generation);
+        const auto id = static_cast<ButtonId>(index);
+        if (id == ButtonId::Aux)
+        {
+            if (!synchronizeAuxConfig())
+                continue;
+            if (_settingsMailbox.isSystemBusy())
+            {
+                _gestures.invalidate(ButtonId::Aux);
+                continue;
+            }
+        }
+        dispatchGestures(_gestures.expire(id, cutoffMs, generation), generation);
         if (_gestureGeneration != generation)
             break;
     }
@@ -71,6 +99,19 @@ void InputController::onEvent(const Event& event)
         SettingsResult result;
         if (event.getPayload(result))
         {
+            const bool aux = result.producer == SettingsProducer::Aux;
+            if (aux)
+            {
+                if (_auxSettingsTransaction == AuxSettingsTransaction::None || result.id != _auxSettingsRequestId)
+                    return;
+                // The owner reboots on success. A restart reply only completes the request.
+                if (_auxSettingsTransaction == AuxSettingsTransaction::Restart)
+                {
+                    _auxSettingsTransaction = AuxSettingsTransaction::None;
+                    return;
+                }
+            }
+
             if (result.manualBrightnessPercent)
                 _manualPercent = result.manualBrightnessPercent;
             if (_brightnessMode != result.values.brightnessMode ||
@@ -80,7 +121,13 @@ void InputController::onEvent(const Event& event)
                 _displayEngine.applyBrightnessMode(_brightnessMode, _manualPercent);
             }
             _applyDisplaySettings();
-            _settingsView.receive(result, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
+            if (aux)
+            {
+                _settingsView.synchronizeBrightnessMode(result.values.brightnessMode);
+                _auxSettingsTransaction = AuxSettingsTransaction::None;
+            }
+            else
+                _settingsView.receive(result, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
         }
         return;
     }
@@ -105,10 +152,24 @@ void InputController::onEvent(const Event& event)
              (button.action == ButtonAction::ShortPress || button.action == ButtonAction::LongPress))
         press.active = false;
 
+    const bool aux = button.id == ButtonId::Aux;
+    const bool toggleDisplayOnly = aux && startsGesture && !_displayEngine.isDisplayEnabled();
     const bool wokeDisplay = activity && _displayEngine.registerButtonActivity();
 
+    if (aux)
+    {
+        if (!synchronizeAuxConfig() || button.auxGeneration != _auxGeneration)
+            return;
+        if (_settingsMailbox.isSystemBusy())
+        {
+            _gestures.invalidate(ButtonId::Aux);
+            return;
+        }
+    }
+
     const bool consumePress = button.id == ButtonId::Set && _displayEngine.isOverlayActive();
-    dispatchGestures(_gestures.recognize(button, generation, consumePress, startsGesture && wokeDisplay),
+    const bool wakeOnly = startsGesture && wokeDisplay && !toggleDisplayOnly;
+    dispatchGestures(_gestures.recognize(button, generation, consumePress, wakeOnly, toggleDisplayOnly),
                      generation, &button);
 }
 
@@ -123,27 +184,41 @@ void InputController::dispatchGestures(const InputGestures::Result& result, uint
         const auto& button = result.events[index];
         const bool immediate = physical && button.action == physical->action &&
             button.pressId == physical->pressId;
-        if (immediate || !_displayEngine.isPresenceBlanked())
-            dispatchGesture(button);
+        const bool restricted = result.toggleDisplayOnly[index];
+        if (immediate || (restricted && !_displayEngine.isDisplayEnabled()) || !_displayEngine.isPresenceBlanked())
+            dispatchGesture(button, restricted);
     }
     synchronizeGestureContext();
 }
 
-void InputController::dispatchGesture(const ButtonEvent& button)
+void InputController::dispatchGesture(const ButtonEvent& button, bool toggleDisplayOnly)
 {
+    if (button.id == ButtonId::Aux)
+    {
+        if (const auto* assignment = admitAuxAction(button, toggleDisplayOnly))
+            dispatchAuxAction(*assignment);
+        return;
+    }
+
     const bool modalActive = _displayEngine.isModalViewActive();
     const bool settingsActive = _displayEngine.isModalViewActive(_settingsView);
-    switch (inputAction(button, modalActive, settingsActive, _displayEngine.isProvisioningViewActive()))
+    const bool temporaryActive = _displayEngine.temporaryViewActive();
+    switch (inputAction(button, modalActive, settingsActive,
+                        _displayEngine.isProvisioningViewActive(), temporaryActive))
     {
         case InputAction::AdvanceView:
             _displayEngine.advanceToNextView();
             break;
 
+        case InputAction::DismissTemporaryView:
+            _displayEngine.dismissTemporaryView();
+            break;
+
         case InputAction::OpenSettings:
         case InputAction::ToggleSettings:
-            if (_displayEngine.isModalViewActive(_settingsView))
+            if (settingsActive)
                 _displayEngine.dismissModalView();
-            else if (!_displayEngine.isModalViewActive())
+            else if (!modalActive || (temporaryActive && _displayEngine.dismissTemporaryView()))
                 _displayEngine.activateModalView(_settingsView, ModalExitBehavior::ResumeSequence);
             break;
 
@@ -184,11 +259,114 @@ void InputController::dispatchGesture(const ButtonEvent& button)
     }
 }
 
+const AuxActionAssignment* InputController::admitAuxAction(const ButtonEvent& button, bool toggleDisplayOnly) const
+{
+    if (!_auxConfigReady || button.auxGeneration != _auxGeneration ||
+        (_displayEngine.isModalViewActive() && !_displayEngine.temporaryViewActive()))
+        return nullptr;
+
+    const AuxActionAssignment* assignment;
+    switch (button.action)
+    {
+        case ButtonAction::ShortPress: assignment = &_auxConfig.shortPress; break;
+        case ButtonAction::LongPress: assignment = &_auxConfig.longPress; break;
+        case ButtonAction::DoublePress: assignment = &_auxConfig.doublePress; break;
+        default: return nullptr;
+    }
+    if (assignment->action == AuxAction::None)
+        return nullptr;
+    if ((toggleDisplayOnly || !_displayEngine.isDisplayEnabled()) && assignment->action != AuxAction::ToggleDisplay)
+        return nullptr;
+    if (_settingsMailbox.isSystemBusy())
+        return nullptr;
+
+    return _configurationManager.matchesAuxGeneration(button.auxGeneration) ? assignment : nullptr;
+}
+
+void InputController::dispatchAuxAction(const AuxActionAssignment& assignment)
+{
+    switch (assignment.action)
+    {
+        case AuxAction::NextView:
+        case AuxAction::PreviousView:
+            if (_displayEngine.temporaryViewActive() && !_displayEngine.dismissTemporaryView())
+                break;
+            if (assignment.action == AuxAction::NextView)
+                _displayEngine.advanceToNextView();
+            else
+                _displayEngine.advanceToPreviousView();
+            break;
+        case AuxAction::SelectView:
+            _displayEngine.activateTemporaryView(assignment.viewId);
+            break;
+        case AuxAction::ToggleDisplay:
+            _displayEngine.toggleDisplay();
+            break;
+        case AuxAction::ToggleAutomaticCycling:
+            _displayEngine.toggleAutomaticCycling();
+            break;
+        case AuxAction::ToggleBrightnessMode:
+            toggleBrightnessMode();
+            break;
+        case AuxAction::IncreaseBrightness:
+            adjustBrightness(true);
+            break;
+        case AuxAction::DecreaseBrightness:
+            adjustBrightness(false);
+            break;
+        case AuxAction::ToggleBackgroundEffects:
+            _displayEngine.toggleBackgroundEffects();
+            break;
+        case AuxAction::RefreshWeather:
+            _weatherService.requestRefresh();
+            break;
+        case AuxAction::Restart:
+            requestRestart();
+            break;
+        case AuxAction::None:
+        default:
+            break;
+    }
+}
+
 void InputController::interactWithMenu(MenuCommand command, bool repeated)
 {
     const uint64_t nowMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
     if (_settingsView.interact(command, nowMs, repeated) == MenuResult::Exit)
         _displayEngine.dismissModalView();
+}
+
+bool InputController::toggleBrightnessMode()
+{
+    const auto next = _brightnessMode == BrightnessMode::Manual ? BrightnessMode::Automatic : BrightnessMode::Manual;
+    return submitAuxSettingsRequest({
+        0,
+        {SettingProperty::BrightnessMode, ChoiceValue{static_cast<uint8_t>(_brightnessMode)},
+         ChoiceValue{static_cast<uint8_t>(next)}}
+    });
+}
+
+bool InputController::requestRestart()
+{
+    return submitAuxSettingsRequest({0, {}, SystemOperation::Restart});
+}
+
+bool InputController::submitAuxSettingsRequest(SettingsRequest request)
+{
+    if (_auxSettingsTransaction != AuxSettingsTransaction::None)
+        return false;
+
+    request.id = _auxSettingsRequestId + 1;
+    if (request.id == 0)
+        request.id = 1;
+    request.producer = SettingsProducer::Aux;
+    if (!_settingsMailbox.submit(request))
+        return false;
+
+    _auxSettingsRequestId = request.id;
+    _auxSettingsTransaction = request.operation == SystemOperation::Restart ?
+        AuxSettingsTransaction::Restart : AuxSettingsTransaction::BrightnessMode;
+    return true;
 }
 
 void InputController::adjustBrightness(bool increase)

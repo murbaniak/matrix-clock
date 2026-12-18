@@ -14,6 +14,7 @@ struct DisplaySequenceEntry
 };
 
 enum class SequenceSelection : uint8_t { Manual, Automatic };
+enum class SequenceDirection : uint8_t { Forward, Backward };
 
 class DisplaySequence
 {
@@ -34,6 +35,10 @@ public:
     bool findNextAvailableEntry(
         size_t startIndex, SequenceSelection selection, size_t& resultIndex,
         const View* excluded = nullptr
+    ) const;
+    bool findAvailableEntry(
+        size_t startIndex, SequenceSelection selection, SequenceDirection direction,
+        size_t& resultIndex, const View* excluded = nullptr
     ) const;
 
     // Configuration has already been validated against this registry.

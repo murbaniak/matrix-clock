@@ -44,6 +44,15 @@ bool WeatherService::takeResolution(Resolution& resolution)
     return _resolutionQueue && xQueueReceive(_resolutionQueue, &resolution, 0) == pdTRUE;
 }
 
+bool WeatherService::requestRefresh()
+{
+    auto expected = RefreshRequest::Idle;
+    if (_refreshRequest.compare_exchange_strong(expected, RefreshRequest::Pending))
+        return true;
+
+    return expected == RefreshRequest::Pending || expected == RefreshRequest::Retrieving;
+}
+
 void WeatherService::reportHealth() const
 {
     constexpr const char* states[] =
@@ -126,6 +135,10 @@ void WeatherService::run()
         if (!_configuration.copyWeatherConfig(_config, request, _epoch, _revision, &durableGeneration))
             return;
 
+        if (wasEnabled != _config.enabled || _epoch != previousEpoch ||
+            (_config.enabled && _refreshRequest.load() == RefreshRequest::Disabled))
+            _refreshRequest.store(_config.enabled ? RefreshRequest::Idle : RefreshRequest::Disabled);
+
         if (request.generation != _generation || (_config.enabled && !wasEnabled && lookup == LookupState::Terminal))
         {
             lookup = LookupState::Pending;
@@ -175,9 +188,12 @@ void WeatherService::run()
         publishPending();
         _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
 
-        if (_config.enabled && durableGeneration && retrievalFinishedMs &&
-            now - retrievalFinishedMs >= (retrievalRetrying
-                ? std::max(_config.retryIntervalMs, retrievalRetryAfterMs) : _config.updateIntervalMs))
+        const auto refreshDelayMs = retrievalRetrying ? std::max(_config.retryIntervalMs, retrievalRetryAfterMs)
+                                                      : _config.updateIntervalMs;
+        const bool refreshDue = retrievalFinishedMs && now - retrievalFinishedMs >= refreshDelayMs;
+        const bool manualReady = (!retrievalRetrying || refreshDue) &&
+                                 _refreshRequest.load() == RefreshRequest::Pending;
+        if (_config.enabled && durableGeneration && (refreshDue || manualReady))
             refreshPending = true;
 
         const bool geocode = !_location.resolved && lookup == LookupState::Pending &&
@@ -249,6 +265,8 @@ void WeatherService::run()
                 }
                 else
                 {
+                    // The same retrieval consumes a pending request and covers requests made in flight.
+                    _refreshRequest.store(RefreshRequest::Retrieving);
                     refreshPending = false;
                     if (!_retrieved.load() && _state.load() != State::Retrying)
                         setState(State::Retrieving);
@@ -258,6 +276,7 @@ void WeatherService::run()
                     {
                         OperationHeapTrace heapTrace("weather.fetch");
                         const auto fetched = _provider.fetchCurrent(_location, _config.requestTimeoutMs, observation);
+                        _refreshRequest.store(RefreshRequest::Idle);
                         heapTrace.setResult(fetched.status == FetchStatus::Success ? "success" :
                             fetched.status == FetchStatus::Retry ? "retry" :
                             fetched.status == FetchStatus::InvalidResponse ? "invalid_response" : "failed");

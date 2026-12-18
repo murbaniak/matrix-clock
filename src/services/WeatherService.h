@@ -28,6 +28,7 @@ public:
           _scheduler(scheduler) {}
 
     bool begin();
+    bool requestRefresh();
     bool takeResolution(Resolution& resolution);
     void reportHealth() const;
     uint32_t stackHeadroom() const { return _stackFree.load(); }
@@ -37,6 +38,7 @@ private:
     {
         Disabled, Waiting, Resolving, Persisting, Unresolved, Retrieving, Ready, Retrying, Failed
     };
+    enum class RefreshRequest : uint32_t { Disabled, Idle, Pending, Retrieving };
 
     static constexpr uint32_t TaskStackBytes = 8192;
 
@@ -59,6 +61,7 @@ private:
     QueueHandle_t _resolutionQueue = nullptr;
 
     std::atomic<State> _state{State::Disabled};
+    std::atomic<RefreshRequest> _refreshRequest{RefreshRequest::Disabled};
     std::atomic<WeatherStatus> _status{WeatherStatus::Unavailable};
     std::atomic<bool> _resolved{false};
     std::atomic<bool> _retrieved{false};

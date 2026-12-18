@@ -34,8 +34,23 @@ the button ID and action. A full queue drops new button events without retry.
 task. Outside settings, SELECT short press advances through available views in sequence order,
 including manual-only entries, and restarts the manual timeout. SELECT long press or SET
 short press opens settings. A SET press that dismisses a brightness overlay consumes that
-gesture. PLUS and MINUS adjust brightness outside modals. AUX participates in
-generic button activity and display wake, with no assigned application action.
+gesture. PLUS and MINUS adjust brightness outside modals.
+
+AUX has independently configured short, long and double press assignments.
+Gesture admission checks the AUX configuration generation so stale input
+cannot execute against a replacement assignment. When double press is
+assigned, the first short press waits for the double-press window. A
+recognized double press suppresses the constituent short presses. An
+expired window releases the pending short press, while a long press consumes
+its release. Timeout processing accounts for already queued button events.
+
+Settings and provisioning take precedence over AUX commands. Presence wake
+participates in ordinary button activity, while explicit display disabling
+persists across presence changes until the display is explicitly enabled.
+Brightness-mode changes and restart use the existing transactional owner
+paths. On-demand weather refresh goes through the operation scheduler and
+the weather service owns the network work.
+[AUX action tokens and assignments](CONFIGURATION.md#aux-button)
 
 ## Physical settings menu
 
@@ -52,7 +67,7 @@ or the last navigation action.
 | Submenu | Items |
 | --- | --- |
 | Display | Brightness Mode, Manual View Timeout |
-| Views | Clock, Date, Indoor Temperature, Outdoor Temperature, Text |
+| Views | Mode for each normal view, including Humidity, Pressure, Copyright and Text |
 | Format | Time Format, Temperature Unit |
 | Sensors | Presence, Ambient Light, Temperature |
 | System | IP Address, Restart, Factory Reset, Exit |
@@ -94,6 +109,10 @@ Display edits brightness mode and the manual view timeout. Views uses enumeratio
 editors for one availability mode per normal view. Time switches between stationary
 numeric 24-hour and 12-hour presentation using the same layout and separator animation.
 System displays the local IPv4 snapshot maintained by the Wi-Fi task.
+
+The physical menu retains operational controls. Advanced appearance editors
+were removed. REST and the Web UI provide advanced configuration, and a
+physical AUX configuration menu is deferred.
 
 The Wi-Fi task owns the station link and provisioning lifecycle. It retains
 the active NVS credentials during verification and holds one temporary
@@ -160,7 +179,19 @@ clients remain future work.
 
 ## Display
 
-[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. The seven normal views are time, date, indoor and outdoor temperature, text, outdoor humidity and atmospheric pressure.
+[ViewRegistry](../src/display/ViewRegistry.cpp) resolves configured names. [DisplaySequence](../src/display/DisplaySequence.cpp) controls rotation while the display engine coordinates modal views. The eight normal views are Time, Date, Indoor Temperature, Outdoor Temperature, Humidity, Pressure, Copyright and Text.
+
+Forward and backward navigation traverse eligible normal views. AUX
+`selectView` temporarily presents any normal view, including one configured
+as Off or absent from the sequence. A static temporary presentation lasts
+five seconds. Scrolling completes at the end of a scroll cycle. The engine
+preserves and restores the underlying view and scroll state.
+
+Explicit display enablement, automatic cycling and background effects are
+runtime controls. These toggles leave persistent configuration and sequence
+membership intact. Copyright shares the TextView renderer and has its own
+mode, appearance and presentation. Its configuration-defined text is
+protected from REST and Web UI writes.
 
 Views draw through [Graphics](../src/graphics/Graphics.cpp) into a [FrameBuffer](../src/graphics/FrameBuffer.cpp) using the 5 × 7 font. The display controller coordinates brightness and output. The brightness controller interpolates changes, and the power limiter estimates current before [LedMatrixDriver](../src/display/LedMatrixDriver.cpp) sends pixels through NeoPixelBus. POST uses the graphics path before handing ownership to the display task. The display task continues to report frame rate, stack headroom, brightness and power limiting from its own state. The Basic startup report reads system, storage and service status without reading driver state.
 

@@ -52,6 +52,11 @@ public:
         return {backgroundColor()};
     }
 
+    void setCompletionPolicy(HorizontalScroller::CompletionPolicy policy)
+    {
+        _scroller.setCompletionPolicy(policy);
+    }
+
     virtual void onEnter(uint64_t nowMs)
     {
         _scroller.activate(nowMs, true);

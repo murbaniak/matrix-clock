@@ -105,6 +105,21 @@ input types, documented constraints and clear feedback. Use the server's
 structured error message without assuming per-field errors.
 [Merge Patch and persistence](REST_API.md#configuration-updates)
 
+### AUX and Copyright
+
+**Display → General → AUX Button** shows independent Short press, Long
+press and Double press selectors. Each offers all 12 actions. The target
+selector appears only for Select view and lists Time, Date, Indoor
+Temperature, Outdoor Temperature, Humidity, Pressure, Copyright and Text
+in that order, regardless of view mode or sequence membership.
+
+The editor reads the canonical configuration. Apply sends only changed
+gesture assignments, each as one `{action, viewId}` pair. Select view
+requires a target. Other actions clear the target. Reload and Discard
+repopulate the draft, and the existing asynchronous PATCH, ETag, polling
+and location-only revision handling apply. Older firmware without AUX
+hides the section. Copyright text is read-only in the view editor.
+
 ## Appearance controls
 
 Reuse a shared appearance form for normal views and overlays. Accept
@@ -122,13 +137,14 @@ scrolling or matrix graphics. Appearance and scrolling content apply live. [RGBW
 
 ## Sequence and curve editors
 
-Keep sequence rows separate from the seven registered view definitions
-(`time`, `date`, `indoor`, `outdoor`, `text`, `humidity`, `pressure`). Provide add, remove
+Keep sequence rows separate from the eight registered view definitions
+(`time`, `date`, `indoor`, `outdoor`, `text`, `humidity`, `pressure`, `copyright`). Provide add, remove
 and accessible up/down controls with per-row `id` and `durationMs`.
-Schema 22 accepts 1–34 ordered rows and repeated IDs. Duration is an
+Schema 24 accepts 1–34 ordered rows and repeated IDs. Duration is an
 unsigned 32-bit millisecond integer. There is no per-entry enable flag.
 Zero duration leaves an eligible row selectable manually and skips it in
-automatic sequencing. OFF suppresses selection. MANUAL skips automatic
+automatic sequencing. OFF suppresses sequence navigation. AUX can
+temporarily select an Off view. MANUAL skips automatic
 selection and can appear through a fallback when unlisted. At least one
 view must be available and each AUTO view needs a positive-duration slot.
 Changing an absent view to AUTO may append a default row, subject to

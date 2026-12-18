@@ -474,6 +474,21 @@ stored settings. Empty TextView provides background-only display. Step
 37.3 renders solid backgrounds and reserves animation configuration.
 Step 37.4 owns animation algorithms, speed semantics and lifecycle.
 
+## Step 39.4 AUX, Copyright and firmware identity
+
+- Treat each gesture as an independent assignment and reject stale input
+  by configuration generation. Keep weather refresh, brightness mode and
+  restart on their existing scheduler or transaction paths.
+- Keep temporary views and runtime display, cycling and background toggles
+  outside persistent view policy. Preserve the underlying presentation
+  state when showing a temporary view.
+- Reuse TextView for Copyright and allow normal view editing around its
+  protected text. Keep legacy migration defaults separate from current
+  factory defaults. Defer a physical AUX configuration menu.
+- Keep firmware identity in the root `VERSION` file and compile it into
+  the existing reported version string. Retain POST, runtime diagnostics,
+  optional heap tracing and host tests after removing embedded test levels.
+
 ## Step 39.3 weather forecast and migration
 
 Use the observation timestamp plus three hours. Interpolate only when

@@ -1,7 +1,8 @@
 # Project status
 
-Step 39.4.5 remains open. Wokwi compilation and smoke tests DC11–DC21
-passed for the [diagnostic cleanup](#step-3945a8-diagnostic-cleanup).
+Step 39.4 and its completed substeps are closed. Functional acceptance and
+final integrated Wokwi acceptance passed, including the reported firmware
+version and percentage glyph. See the [closure record](#step-394-final-acceptance).
 
 Step 39.3 is implemented and [open for manual acceptance](DEVELOPMENT.md#step-393-weather-acceptance). See the verification record at the end of this file.
 
@@ -5430,5 +5431,27 @@ remain available and default to disabled.
 
 Wokwi compilation and smoke tests DC11–DC21 passed. The Production build
 and enabled optional tracing paths remain unverified. Independent host
-tests were not executed. Minimum heap remains below the provisional target,
-and schema 23 implementation remains unfinished.
+tests were not executed for this diagnostic cleanup record.
+
+### Step 39.4 final acceptance
+
+Step 39.4 functional acceptance and final integrated Wokwi acceptance
+passed. The firmware version and updated percentage glyph were accepted.
+The integrated scope included AUX configuration and runtime actions,
+temporary display navigation, Copyright, schema 24, the physical menu,
+the Web UI and REST contract, and the Wokwi diagram.
+
+| Final integrated Wokwi snapshot | Measurement |
+| --- | ---: |
+| Free heap | 81,916 bytes |
+| Minimum free heap | 15,300 bytes |
+| Largest free block | 73,716 bytes |
+| Display stack headroom | 1,148 bytes |
+| Weather stack headroom | 3,020 bytes |
+| HTTP stack headroom | 2,664 bytes |
+| LittleFS used | 90,112 / 131,072 bytes |
+
+These measurements describe one integrated snapshot. Sustained production
+stress testing, physical resource and timing validation, and commissioning
+remain in Step 32. Optional tracing and independent host test results are
+outside this acceptance record.

@@ -79,7 +79,7 @@ paths:
           "$ref": "#/components/responses/Error409"
   "/config":
     get:
-      summary: "Read coherent non-secret schema 22 configuration"
+      summary: "Read coherent non-secret schema 24 configuration"
       operationId: "getConfig"
       responses:
         "200":
@@ -470,10 +470,10 @@ components:
       additionalProperties: false
     Configuration:
       type: "object"
-      required: ["schemaVersion","device","services","sensors","display"]
+      required: ["schemaVersion","device","services","sensors","display","aux"]
       properties:
         schemaVersion:
-          const: 22
+          const: 24
         device:
           type: "object"
         services:
@@ -482,13 +482,64 @@ components:
           type: "object"
         display:
           type: "object"
+          required: ["views"]
+          properties:
+            views:
+              type: "object"
+              required: ["copyright"]
+              properties:
+                copyright:
+                  type: "object"
+                  required: ["text"]
+                  properties:
+                    text:
+                      type: "string"
+                      readOnly: true
+                      description: "Protected Copyright text, limited to 255 UTF-8 bytes."
+        aux:
+          type: "object"
+          additionalProperties: false
+          required: ["shortPress","longPress","doublePress"]
+          properties:
+            shortPress: {$ref: "#/components/schemas/AuxAssignment"}
+            longPress: {$ref: "#/components/schemas/AuxAssignment"}
+            doublePress: {$ref: "#/components/schemas/AuxAssignment"}
       additionalProperties: false
-      description: "The existing configuration serializer is authoritative for nested schema 22 properties. See CONFIGURATION.md. No credentials are serialized."
+      description: "The configuration serializer is authoritative for nested schema 24 properties. See CONFIGURATION.md. No credentials are serialized."
+    AuxAssignmentPatch:
+      type: "object"
+      additionalProperties: false
+      description: "The merged assignment must have a normal view ID for selectView and an empty viewId for all other actions."
+      properties:
+        action:
+          enum: ["none", "nextView", "previousView", "selectView", "toggleDisplay", "toggleAutomaticCycling", "toggleBrightnessMode", "increaseBrightness", "decreaseBrightness", "toggleBackgroundEffects", "refreshWeather", "restart"]
+        viewId:
+          enum: ["", "time", "date", "indoor", "outdoor", "humidity", "pressure", "copyright", "text"]
+    AuxAssignment:
+      allOf:
+        - $ref: "#/components/schemas/AuxAssignmentPatch"
+        - required: ["action","viewId"]
+          if:
+            properties:
+              action: {const: "selectView"}
+          then:
+            properties:
+              viewId: {not: {const: ""}}
+          else:
+            properties:
+              viewId: {const: ""}
     ConfigurationPatch:
       type: "object"
       additionalProperties: false
-      description: "Schema 22 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
+      description: "Schema 24 merge patch. Omit unchanged members. Replace arrays in full. REST_API.md#configuration-patch-properties lists all writable leaves, value constraints and apply timing."
       properties:
+        aux:
+          type: "object"
+          additionalProperties: false
+          properties:
+            shortPress: {$ref: "#/components/schemas/AuxAssignmentPatch"}
+            longPress: {$ref: "#/components/schemas/AuxAssignmentPatch"}
+            doublePress: {$ref: "#/components/schemas/AuxAssignmentPatch"}
         device:
           type: "object"
           additionalProperties: false
@@ -530,7 +581,7 @@ components:
                 required: ["id", "durationMs"]
                 properties:
                   id:
-                    enum: ["time", "date", "indoor", "outdoor", "text", "humidity", "pressure"]
+                    enum: ["time", "date", "indoor", "outdoor", "text", "humidity", "pressure", "copyright"]
                   durationMs:
                     type: "integer"
                     minimum: 0
@@ -584,6 +635,9 @@ components:
                   $ref: "#/components/schemas/NormalViewPatch"
                   unevaluatedProperties: false
                 pressure:
+                  $ref: "#/components/schemas/NormalViewPatch"
+                  unevaluatedProperties: false
+                copyright:
                   $ref: "#/components/schemas/NormalViewPatch"
                   unevaluatedProperties: false
                 text:

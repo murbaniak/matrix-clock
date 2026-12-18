@@ -13,6 +13,9 @@ enum class PresentationStatus : uint8_t { Unevaluated, Static, Scrolling };
 class HorizontalScroller
 {
 public:
+    enum class CompletionPolicy : uint8_t { Existing, Temporary };
+
+    void setCompletionPolicy(CompletionPolicy policy) { _completionPolicy = policy; }
     void activate(uint64_t nowMs, bool trackCompletion = false);
     void beginPresentationFrame()
     {
@@ -33,7 +36,7 @@ public:
                              bool classifyScrolling = true);
 
 private:
-    enum class Sample : uint8_t { Static, Waiting, Endpoint, LoopOrigin };
+    enum class Sample : uint8_t { Static, Waiting, Endpoint, LoopOrigin, Turnaround };
 
     ContentPresentationConfig _config;
     Sample _frame = Sample::Static;
@@ -49,4 +52,6 @@ private:
     bool _activated = false;
     PresentationStatus _presentationStatus = PresentationStatus::Unevaluated;
     bool _frameRequiresScrolling = false;
+    CompletionPolicy _completionPolicy = CompletionPolicy::Existing;
+    bool _pingPongReturning = false;
 };

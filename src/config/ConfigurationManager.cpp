@@ -1,5 +1,3 @@
-#include "BackgroundMenuSettings.h"
-#include "TemperatureForegroundMenu.h"
 #include "../diagnostics/StartupHeapTrace.h"
 #include "ConfigurationSerializer.h"
 #include <Arduino.h>
@@ -38,6 +36,18 @@ namespace
                u.retryIntervalMs == v.retryIntervalMs && u.requestTimeoutMs == v.requestTimeoutMs &&
                u.staleTimeoutMs == v.staleTimeoutMs;
     }
+    bool sameAuxAssignment(const AuxActionAssignment& a, const AuxActionAssignment& b)
+    {
+        return a.action == b.action && std::strncmp(a.viewId, b.viewId, sizeof(a.viewId)) == 0;
+    }
+
+    bool sameAux(const AuxButtonConfig& a, const AuxButtonConfig& b)
+    {
+        return sameAuxAssignment(a.shortPress, b.shortPress) &&
+               sameAuxAssignment(a.longPress, b.longPress) &&
+               sameAuxAssignment(a.doublePress, b.doublePress);
+    }
+
     bool sameDuration(const ViewDurationConfig& a, const ViewDurationConfig& b)
     {
         return a.policy == b.policy && a.minimumDurationMs == b.minimumDurationMs &&
@@ -57,6 +67,7 @@ namespace
                a.text.appearance == b.text.appearance && sameDuration(a.text.duration, b.text.duration) &&
                std::strcmp(a.text.text, b.text.text) == 0 &&
                a.copyright.appearance == b.copyright.appearance &&
+               std::strcmp(a.copyright.text, b.copyright.text) == 0 &&
                sameDuration(a.copyright.duration, b.copyright.duration);
     }
 
@@ -297,14 +308,18 @@ bool ConfigurationManager::begin(
 
     _savedSettings = EditableSettings::from(_config);
     _savedServices = _config.services;
+    _savedAux = _config.aux;
     _startupWiFi = _config.services.wifi;
     _savedDisplay = _config.display;
     _savedLocation = _config.device.location;
     _savedLocationKnown = _hasPersistedConfig;
     _locationTimeoutMs = _config.services.weather.requestTimeoutMs;
     _saveFailed = !_hasPersistedConfig;
+    portENTER_CRITICAL(&_snapshotLock);
     _revision = 1;
+    _auxGeneration = 1;
     _initialized = true;
+    portEXIT_CRITICAL(&_snapshotLock);
 
     return true;
 }
@@ -393,6 +408,42 @@ bool ConfigurationManager::copyDisplayConfig(DisplayConfig& display, uint32_t& r
     }
     portEXIT_CRITICAL(&_snapshotLock);
     return changed;
+}
+
+bool ConfigurationManager::copyAuxConfig(AuxButtonConfig& aux, uint32_t& generation) const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const bool ready = _initialized && !_resetLocked;
+    if (ready)
+    {
+        aux = _config.aux;
+        generation = _auxGeneration;
+    }
+    portEXIT_CRITICAL(&_snapshotLock);
+    return ready;
+}
+
+uint32_t ConfigurationManager::auxGeneration() const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const auto generation = _auxGeneration;
+    portEXIT_CRITICAL(&_snapshotLock);
+    return generation;
+}
+
+bool ConfigurationManager::matchesAuxGeneration(uint32_t generation) const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const bool matches = _initialized && !_resetLocked && _auxGeneration == generation;
+    portEXIT_CRITICAL(&_snapshotLock);
+    return matches;
+}
+
+void ConfigurationManager::replaceActiveConfigLocked(const ApplicationConfig& config)
+{
+    if (_initialized && !sameAux(config.aux, _config.aux))
+        ++_auxGeneration;
+    _config = config;
 }
 
 bool ConfigurationManager::copyDateTimeConfig(DateTimeConfig& config, uint32_t& revision) const
@@ -500,6 +551,8 @@ ConfigurationManager::replaceConfiguration(
     const auto& display = candidate.display;
     const auto& activeDisplay = _config.display;
     const bool pending = _settingsSave.pending();
+    const bool deferAux = pending && sameAux(candidate.aux, _config.aux) &&
+                          !sameAux(candidate.aux, _savedAux);
     const bool deferViews = pending && sameViewPresentation(display.views, activeDisplay.views) &&
                             !sameViewPresentation(display.views, _savedDisplay.views);
     const bool deferAppearance = pending && display.appearance == activeDisplay.appearance &&
@@ -514,7 +567,8 @@ ConfigurationManager::replaceConfiguration(
                                !sameLocation(candidate.device.location, _savedLocation);
     const bool deferManual = pending && display.brightness.manualPercent == activeDisplay.brightness.manualPercent &&
                              _savedDisplay.brightness.manualPercent != display.brightness.manualPercent;
-    const bool deferExtended = deferViews || deferAppearance || deferOverlays || deferSequence || deferCurve || deferLocation;
+    const bool deferExtended = deferAux || deferViews || deferAppearance || deferOverlays ||
+                               deferSequence || deferCurve || deferLocation;
     if (_settingsSave.pending())
     {
         const auto active = editableSettings();
@@ -580,6 +634,8 @@ ConfigurationManager::replaceConfiguration(
             persisted.apply(*saveCandidate);
             if (deferServices)
                 saveCandidate->services = _savedServices;
+            if (deferAux)
+                saveCandidate->aux = _savedAux;
             if (deferViews)
                 restoreStartupViews(saveCandidate->display.views, _savedDisplay.views);
             if (deferAppearance)
@@ -633,10 +689,11 @@ ConfigurationManager::replaceConfiguration(
         nextLocation.latitude != current.latitude || nextLocation.longitude != current.longitude)
         ++_locationGeneration;
     _locationTimeoutMs = candidate.services.weather.requestTimeoutMs;
-    _config = candidate;
+    replaceActiveConfigLocked(candidate);
     const auto& saved = saveCandidate ? *saveCandidate : candidate;
     _savedSettings = EditableSettings::from(saved);
     _savedServices = saved.services;
+    _savedAux = saved.aux;
     _savedDisplay = saved.display;
     _savedLocation = saved.device.location;
     _savedLocationKnown = _configurationStorage != nullptr;
@@ -752,45 +809,6 @@ ConfigurationUpdateResult ConfigurationManager::applySetting(
     if (status != ConfigurationUpdateResult::Success)
         return status;
 
-    size_t target;
-    unsigned foregroundField;
-    if (TemperatureForegroundMenu::decode(change.property, target, foregroundField))
-    {
-        if (_config.display.appearance.foregroundEnabled ||
-            TemperatureForegroundMenu::view(_config.display, target).appearance.globalForeground)
-            return ConfigurationUpdateResult::ValidationFailed;
-        auto foreground = TemperatureForegroundMenu::read(_config.display, target);
-        if (foreground.get(foregroundField) != change.original)
-            return ConfigurationUpdateResult::RevisionConflict;
-        if (!foreground.set(foregroundField, change.proposed))
-            return ConfigurationUpdateResult::ValidationFailed;
-        auto candidate = std::unique_ptr<ApplicationConfig>(new (std::nothrow) ApplicationConfig(_config));
-        if (!candidate)
-            return ConfigurationUpdateResult::ResourceUnavailable;
-        TemperatureForegroundMenu::apply(candidate->display, target, foreground);
-        const auto values = EditableSettings::from(*candidate);
-        uint8_t mask = 0;
-        return acceptSettings(values, _config.services, nowMs, registry, mask, std::move(candidate));
-    }
-    BackgroundMenuSettings::Field field;
-    if (BackgroundMenuSettings::decode(change.property, target, field))
-    {
-        if (target && (_config.display.appearance.backgroundEnabled ||
-                       _config.display.views.appearances()[target - 1]->globalBackground))
-            return ConfigurationUpdateResult::ValidationFailed;
-        auto background = BackgroundMenuSettings::read(_config.display, target);
-        if (background.get(field) != change.original)
-            return ConfigurationUpdateResult::RevisionConflict;
-        if (!background.set(field, change.proposed))
-            return ConfigurationUpdateResult::ValidationFailed;
-        auto candidate = std::unique_ptr<ApplicationConfig>(new (std::nothrow) ApplicationConfig(_config));
-        if (!candidate)
-            return ConfigurationUpdateResult::ResourceUnavailable;
-        BackgroundMenuSettings::apply(candidate->display, target, background);
-        const auto values = EditableSettings::from(*candidate);
-        uint8_t mask = 0;
-        return acceptSettings(values, _config.services, nowMs, registry, mask, std::move(candidate));
-    }
     auto values = editableSettings();
     if (values.get(change.property) != change.original)
         return ConfigurationUpdateResult::RevisionConflict;
@@ -838,6 +856,10 @@ namespace
         "display.views.outdoor.foregroundMode", "display.views.outdoor.temperatureGradient",
         VIEW_PATHS("display.views.humidity"), VIEW_PATHS("display.views.pressure"),
         VIEW_PATHS("display.views.text"), "display.views.text.text",
+        VIEW_PATHS("display.views.copyright"),
+        "aux.shortPress.action", "aux.shortPress.viewId",
+        "aux.longPress.action", "aux.longPress.viewId",
+        "aux.doublePress.action", "aux.doublePress.viewId",
         APPEARANCE_PATHS("display.overlays.brightness"), "display.overlays.brightness.durationMs",
         APPEARANCE_PATHS("display.overlays.settings"), "display.overlays.settings.inactivityTimeoutMs",
         "display.overlays.settings.editingForegroundColor",
@@ -1040,16 +1062,7 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     const auto old = editableSettings();
     const bool patch = static_cast<bool>(patchCandidate);
     const auto& currentDisplay = _config.display;
-    const auto& nextDisplay = patch ? patchCandidate->display : currentDisplay;
-    const bool liveChanged = !(values == old) ||
-        nextDisplay.brightness.manualPercent != currentDisplay.brightness.manualPercent;
-    const bool curveChanged = !nextDisplay.brightness.sameAutomaticPolicy(currentDisplay.brightness);
-    const bool sequenceChanged = !sameSequence(nextDisplay.sequence, currentDisplay.sequence);
-    const bool locationChanged = patch && !sameLocationInputs(patchCandidate->device.location, _config.device.location);
-    const bool displayChanged = sequenceChanged || !sameViewPresentation(nextDisplay.views, currentDisplay.views) ||
-                                !sameOverlays(nextDisplay.overlays, currentDisplay.overlays) ||
-                                !(nextDisplay.appearance == currentDisplay.appearance);
-    if (!liveChanged && !curveChanged && !displayChanged && !locationChanged && sameServices(services, _config.services))
+    if (!patch && values == old && sameServices(services, _config.services))
         return ConfigurationUpdateResult::Success;
 
     auto candidate = std::move(patchCandidate);
@@ -1070,10 +1083,10 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     }
     uint8_t inserted = 0;
     auto& sequence = candidate->display.sequence;
-    const auto copyrightIndex = normalViewIndex("copyright");
+    const bool sequenceReplaced = patch && !sameSequence(sequence, currentDisplay.sequence);
     for (size_t view = 0; view < NormalViewCount; ++view)
     {
-        if (view == copyrightIndex || values.viewModes[view] == old.viewModes[view] ||
+        if (values.viewModes[view] == old.viewModes[view] ||
             values.viewModes[view] != ViewMode::Auto)
             continue;
         if (!replaceSequence && !hasSequenceEntry(sequence, view))
@@ -1092,15 +1105,29 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
         return ConfigurationUpdateResult::ValidationFailed;
     }
 
+    const auto& nextDisplay = candidate->display;
+    const bool liveChanged = !(values == old) ||
+        nextDisplay.brightness.manualPercent != currentDisplay.brightness.manualPercent;
+    const bool curveChanged = !nextDisplay.brightness.sameAutomaticPolicy(currentDisplay.brightness);
+    const bool locationChanged = patch && !sameLocationInputs(candidate->device.location, _config.device.location);
+    const bool displayChanged = !sameSequence(sequence, currentDisplay.sequence) ||
+                                !sameViewPresentation(nextDisplay.views, currentDisplay.views) ||
+                                !sameOverlays(nextDisplay.overlays, currentDisplay.overlays) ||
+                                !(nextDisplay.appearance == currentDisplay.appearance);
+    const bool auxChanged = patch && !sameAux(candidate->aux, _config.aux);
+    if (patch && !liveChanged && !curveChanged && !displayChanged && !locationChanged &&
+        !auxChanged && sameServices(candidate->services, _config.services))
+        return ConfigurationUpdateResult::Success;
+
     portENTER_CRITICAL(&_snapshotLock);
     if (locationChanged || _config.services.weather.enabled != candidate->services.weather.enabled)
         ++_weatherEpoch;
     _locationTimeoutMs = candidate->services.weather.requestTimeoutMs;
-    _config = *candidate;
+    replaceActiveConfigLocked(*candidate);
     ++_revision;
     appendedViews = inserted;
     _pendingSequenceAppends |= inserted;
-    if (sequenceChanged)
+    if (sequenceReplaced)
     {
         _sequenceReplacementPending = !sameSequence(_config.display.sequence, _savedDisplay.sequence);
         _pendingSequenceAppends = 0;
@@ -1110,6 +1137,7 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
     if (liveChanged || displayChanged || curveChanged)
         _runtime = ConfigurationRuntime::PendingHandoff;
     if (_hasPersistedConfig && !_pendingSequenceAppends && values == _savedSettings &&
+        sameAux(_config.aux, _savedAux) &&
         sameServices(_config.services, _savedServices) && sameViewPresentation(_config.display.views, _savedDisplay.views) &&
         sameOverlays(_config.display.overlays, _savedDisplay.overlays) &&
         _config.display.appearance == _savedDisplay.appearance &&
@@ -1182,13 +1210,14 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     }
 
     portENTER_CRITICAL(&_snapshotLock);
-    _config = *candidate;
+    replaceActiveConfigLocked(*candidate);
     if (locationChanged)
         ++_locationGeneration;
     if (brightnessChanged || locationChanged)
         ++_revision;
     _savedSettings = editableSettings();
     _savedServices = _config.services;
+    _savedAux = _config.aux;
     _savedDisplay = _config.display;
     _savedLocation = _config.device.location;
     _savedLocationKnown = _configurationStorage != nullptr;
@@ -1292,9 +1321,10 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
     }
 
     portENTER_CRITICAL(&_snapshotLock);
-    _config = *defaults;
+    replaceActiveConfigLocked(*defaults);
     _savedSettings = editableSettings();
     _savedServices = _config.services;
+    _savedAux = _config.aux;
     _savedDisplay = _config.display;
     _savedLocation = _config.device.location;
     _savedLocationKnown = true;

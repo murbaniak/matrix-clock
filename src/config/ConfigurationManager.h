@@ -57,6 +57,9 @@ public:
         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
     bool copyDateTimeConfig(DateTimeConfig& config, uint32_t& revision) const;
     bool copyDisplayConfig(DisplayConfig& display, uint32_t& revision) const;
+    bool copyAuxConfig(AuxButtonConfig& aux, uint32_t& generation) const;
+    uint32_t auxGeneration() const;
+    bool matchesAuxGeneration(uint32_t generation) const;
     bool copySnapshot(ConfigurationSnapshot& snapshot) const;
     ConfigurationUpdateResult applyEdit(const ConfigurationEdit& edit, const ConfigurationRevision& expected,
                                         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
@@ -126,6 +129,8 @@ public:
     );
 
 private:
+    // Caller holds _snapshotLock.
+    void replaceActiveConfigLocked(const ApplicationConfig& config);
     ConfigurationUpdateResult acceptSettings(const EditableSettings& values, const ServicesConfig& services,
         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews,
         std::unique_ptr<ApplicationConfig> patchCandidate = {}, bool replaceSequence = false);
@@ -146,6 +151,7 @@ private:
     bool _sequenceReplacementPending = false;
     EditableSettings _savedSettings;
     ServicesConfig _savedServices;
+    AuxButtonConfig _savedAux;
     WiFiConfig _startupWiFi;
     ConfigurationBootId _bootId{};
     ConfigurationRuntime _runtime = ConfigurationRuntime::NoLiveChange;
@@ -158,6 +164,7 @@ private:
     bool _wifiCredentialsMissing = false;
 
     uint32_t _revision = 0;
+    uint32_t _auxGeneration = 0;
     uint64_t _locationGeneration = 1;
     uint32_t _weatherEpoch = 1;
     uint32_t _locationTimeoutMs = WeatherConfig{}.requestTimeoutMs;

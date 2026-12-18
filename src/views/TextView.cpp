@@ -3,20 +3,33 @@
 #include "../graphics/Graphics.h"
 #include "../graphics/FrameBuffer.h"
 
+TextView::TextView() : TextView(TextAccess::ReadWrite)
+{
+}
+
+TextView::TextView(TextAccess access) : _textAccess(access)
+{
+}
+
 void TextView::configure(
     const TextViewConfig& config, uint64_t nowMs)
 {
-    if (!(_config.appearance.presentation == config.appearance.presentation) ||
-        (!_fixedText && std::strcmp(_config.text, config.text) != 0))
-        _scroller.activate(nowMs, true);
-    _config = config;
+    applyConfiguration(_textAccess == TextAccess::ReadWrite ? config.text : _config.text,
+                       config.appearance, config.mode, config.duration, nowMs);
 }
 
-void TextView::configureAppearance(const NormalViewAppearanceConfig& appearance, uint64_t nowMs)
+void TextView::applyConfiguration(const char (&text)[ConfigurationLimits::MaxTextLength + 1],
+                                  const NormalViewAppearanceConfig& appearance, ViewMode mode,
+                                  const ViewDurationConfig& duration, uint64_t nowMs)
 {
-    if (!(_config.appearance.presentation == appearance.presentation))
+    const bool textChanged = std::strcmp(_config.text, text) != 0;
+    if (textChanged || !(_config.appearance.presentation == appearance.presentation))
         _scroller.activate(nowMs, true);
+    if (textChanged)
+        std::memcpy(_config.text, text, sizeof(_config.text));
     _config.appearance = appearance;
+    _config.mode = mode;
+    _config.duration = duration;
 }
 
 const char* TextView::name() const
@@ -26,5 +39,5 @@ const char* TextView::name() const
 
 void TextView::render(Graphics& graphics, uint64_t nowMs)
 {
-    drawContent(graphics, _fixedText ? _fixedText : _config.text, 1, nowMs);
+    drawContent(graphics, _config.text, 1, nowMs);
 }

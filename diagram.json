@@ -8,7 +8,7 @@
       "type": "wokwi-led-matrix",
       "id": "matrix",
       "top": -320,
-      "left": -300,
+      "left": -40,
       "attrs": {
         "rows": "9",
         "cols": "27",
@@ -23,20 +23,19 @@
       "left": 120,
       "attrs": {}
     },
-    {"type":"wokwi-potentiometer","id":"ambientLevel","top":30,"left":235,"attrs":{"value":"512"}},
-    {"type":"wokwi-slide-switch","id":"ambientFault","top":132,"left":235,"attrs":{"value":"","bounce":"0"}},
-    {"type":"wokwi-slide-switch","id":"presenceLevel","top":210,"left":235,"attrs":{"value":"1","bounce":"0","label":"PRESENCE"}},
-    {"type":"wokwi-slide-switch","id":"presenceFault","top":275,"left":235,"attrs":{"value":"","bounce":"0","label":"RADAR FAULT"}},
-    {"type":"wokwi-potentiometer","id":"temperatureLevel","top":30,"left":370,"attrs":{"value":"512"}},
-    {"type":"wokwi-slide-switch","id":"temperatureFault","top":132,"left":370,"attrs":{"value":"","bounce":"0"}},
+    {"type":"wokwi-potentiometer","id":"ambientLevel","top":30,"left":295,"attrs":{"value":"512"}},
+    {"type":"wokwi-slide-switch","id":"ambientFault","top":150,"left":295,"attrs":{"value":"","bounce":"0"}},
+    {"type":"wokwi-slide-switch","id":"presenceLevel","top":39,"left":565,"attrs":{"value":"1","bounce":"0"}},
+    {"type":"wokwi-slide-switch","id":"presenceFault","top":150,"left":565,"attrs":{"value":"","bounce":"0"}},
+    {"type":"wokwi-potentiometer","id":"temperatureLevel","top":30,"left":430,"attrs":{"value":"512"}},
+    {"type":"wokwi-slide-switch","id":"temperatureFault","top":150,"left":430,"attrs":{"value":"","bounce":"0"}},
     {
       "type": "wokwi-pushbutton",
       "id": "btnSelect",
       "top": 0,
       "left": -100,
       "attrs": {
-        "MatrixColor": "blue",
-        "label": "SELECT"
+        "color": "blue"
       }
     },
     {
@@ -45,8 +44,7 @@
       "top": 70,
       "left": -100,
       "attrs": {
-        "MatrixColor": "green",
-        "label": "+"
+        "color": "green"
       }
     },
     {
@@ -55,8 +53,7 @@
       "top": 140,
       "left": -100,
       "attrs": {
-        "MatrixColor": "red",
-        "label": "-"
+        "color": "red"
       }
     },
     {
@@ -65,8 +62,7 @@
       "top": 210,
       "left": -100,
       "attrs": {
-        "MatrixColor": "yellow",
-        "label": "SET"
+        "color": "yellow"
       }
     },
     {
@@ -75,45 +71,55 @@
       "top": 280,
       "left": -100,
       "attrs": {
-        "MatrixColor": "white",
-        "label": "AUX"
+        "color": "orange"
       }
-    }
+    },
+    {"type":"wokwi-text","id":"labelAmbientLevel","top":5,"left":295,"attrs":{"text":"LIGHT LEVEL"}},
+    {"type":"wokwi-text","id":"labelTemperatureLevel","top":5,"left":430,"attrs":{"text":"INDOOR TEMP"}},
+    {"type":"wokwi-text","id":"labelPresenceLevel","top":5,"left":565,"attrs":{"text":"PRESENCE"}},
+    {"type":"wokwi-text","id":"labelAmbientFault","top":130,"left":295,"attrs":{"text":"LIGHT FAULT"}},
+    {"type":"wokwi-text","id":"labelTemperatureFault","top":130,"left":430,"attrs":{"text":"TEMP FAULT"}},
+    {"type":"wokwi-text","id":"labelPresenceFault","top":130,"left":565,"attrs":{"text":"RADAR FAULT"}},
+    {"type":"wokwi-text","id":"labelSelect","top":-18,"left":-100,"attrs":{"text":"SELECT"}},
+    {"type":"wokwi-text","id":"labelPlus","top":52,"left":-100,"attrs":{"text":"+"}},
+    {"type":"wokwi-text","id":"labelMinus","top":122,"left":-100,"attrs":{"text":"-"}},
+    {"type":"wokwi-text","id":"labelSet","top":192,"left":-100,"attrs":{"text":"SET"}},
+    {"type":"wokwi-text","id":"labelAux","top":262,"left":-100,"attrs":{"text":"AUX"}}
   ],
   "connections": [
-    ["ambientLevel:SIG","esp:D34","green",[]],
-    ["ambientLevel:VCC","esp:3V3","red",[]],
-    ["ambientLevel:GND","esp:GND.1","black",[]],
-    ["ambientFault:1","esp:GND.1","black",[]],
-    ["ambientFault:2","esp:D35","blue",[]],
-    ["ambientFault:3","esp:3V3","red",[]],
-    ["presenceLevel:1","esp:GND.1","black",[]],
-    ["presenceLevel:2","esp:D18","green",[]],
-    ["presenceLevel:3","esp:3V3","red",[]],
-    ["presenceFault:1","esp:GND.1","black",[]],
-    ["presenceFault:2","esp:D19","blue",[]],
-    ["presenceFault:3","esp:3V3","red",[]],
-    ["temperatureLevel:SIG","esp:VP","green",[]],
-    ["temperatureLevel:VCC","esp:3V3","red",[]],
-    ["temperatureLevel:GND","esp:GND.1","black",[]],
-    ["temperatureFault:1","esp:GND.1","black",[]],
-    ["temperatureFault:2","esp:D27","blue",[]],
-    ["temperatureFault:3","esp:3V3","red",[]],
-    ["esp:D23", "matrix:DIN", "green", []],
-    ["esp:VIN", "matrix:VDD", "red", []],
-    ["esp:GND.1", "matrix:VSS", "black", []],
+    ["ambientLevel:SIG","esp:D34","green",["v12","h36","v111","h-257","v-147"]],
+    ["ambientLevel:VCC","esp:3V3","red",["v12","h-25","v118","h-58","v-63"]],
+    ["ambientLevel:GND","esp:GND.1","black",["v12","h-33","v125","h-203","v-70"]],
+    ["ambientFault:1","esp:GND.1","black",["v53","h-223","v-77"]],
+    ["ambientFault:2","esp:D35","blue",["v60","h-239","v-165"]],
+    ["ambientFault:3","esp:3V3","red",["v67","h-109","v-91"]],
+    ["presenceLevel:1","esp:GND.1","black",["v12","h-28","v155","h-477","v-98"]],
+    ["presenceLevel:2","esp:D18","green",["v12","h-32","v162","h-343","v-166"]],
+    ["presenceLevel:3","esp:3V3","red",["v12","h30","v169","h-421","v-112"]],
+    ["presenceFault:1","esp:GND.1","black",["v95","h-511","v-119"]],
+    ["presenceFault:2","esp:D19","blue",["v102","h-387","v-197"]],
+    ["presenceFault:3","esp:3V3","red",["v109","h-403","v-133"]],
+    ["temperatureLevel:SIG","esp:VP","green",["v12","h38","v195","h-430","v-252"]],
+    ["temperatureLevel:VCC","esp:3V3","red",["v12","h-27","v202","h-227","v-147"]],
+    ["temperatureLevel:GND","esp:GND.1","black",["v12","h-35","v209","h-372","v-154"]],
+    ["temperatureFault:1","esp:GND.1","black",["v137","h-394","v-161"]],
+    ["temperatureFault:2","esp:D27","blue",["v144","h-410","v-199"]],
+    ["temperatureFault:3","esp:3V3","red",["v151","h-280","v-175"]],
+    ["esp:D23", "matrix:DIN", "green", ["h22","v-124","h-38"]],
+    ["esp:VIN", "matrix:VDD", "red", ["h-18","v-246","h-77"]],
+    ["esp:GND.1", "matrix:VSS", "black", ["h-26","v-252","h-79"]],
 
-    ["esp:D32", "btnSelect:1.r", "blue", []],
-    ["esp:D33", "btnPlus:1.r", "green", []],
-    ["esp:D26", "btnMinus:1.r", "orange", []],
-    ["esp:D14", "btnSet:1.r", "yellow", []],
-    ["esp:D13", "btnAux:1.r", "gray", []],
+    ["esp:D32", "btnSelect:1.r", "blue", ["h-26"]],
+    ["esp:D33", "btnPlus:1.r", "green", ["h-40"]],
+    ["esp:D26", "btnMinus:1.r", "orange", ["h-54"]],
+    ["esp:D14", "btnSet:1.r", "yellow", ["h-68"]],
+    ["esp:D13", "btnAux:1.r", "gray", ["h-82"]],
 
-    ["btnSelect:2.l", "esp:GND.2", "black", []],
-    ["btnPlus:2.l", "esp:GND.2", "black", []],
-    ["btnMinus:2.l", "esp:GND.2", "black", []],
-    ["btnSet:2.l", "esp:GND.2", "black", []],
-    ["btnAux:2.l", "esp:GND.2", "black", []],
+    ["btnSelect:2.l","esp:GND.2","black",["h-62","v356","h362","v-158"]],
+    ["btnPlus:2.l","esp:GND.2","black",["h-54","v278","h354","v-150"]],
+    ["btnMinus:2.l","esp:GND.2","black",["h-46","v200","h346","v-142"]],
+    ["btnSet:2.l","esp:GND.2","black",["h-38","v122","h338","v-134"]],
+    ["btnAux:2.l","esp:GND.2","black",["h-30","v44","h330","v-126"]],
 
     ["esp:TX0", "$serialMonitor:RX", "", []],
     ["esp:RX0", "$serialMonitor:TX", "", []]

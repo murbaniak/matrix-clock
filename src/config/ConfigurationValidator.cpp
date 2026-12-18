@@ -6,6 +6,20 @@
 #include "ConfigurationValidator.h"
 #include "../display/ViewRegistry.h"
 
+namespace
+{
+    constexpr struct
+    {
+        AuxActionAssignment AuxButtonConfig::* assignment;
+        const char* actionPath;
+        const char* viewIdPath;
+    } AuxGestures[] = {
+        {&AuxButtonConfig::shortPress, "aux.shortPress.action", "aux.shortPress.viewId"},
+        {&AuxButtonConfig::longPress, "aux.longPress.action", "aux.longPress.viewId"},
+        {&AuxButtonConfig::doublePress, "aux.doublePress.action", "aux.doublePress.viewId"}
+    };
+}
+
 bool validCoordinates(double latitude, double longitude)
 {
     return std::isfinite(latitude) && latitude >= -90 && latitude <= 90 &&
@@ -92,6 +106,29 @@ bool ConfigurationValidator::validate(
                         "Unsupported temperature unit");
     validateDisplay(config.display, result);
 
+    for (const auto& gesture : AuxGestures)
+    {
+        const auto& assignment = config.aux.*gesture.assignment;
+        // AuxAction defines a contiguous range from None through Restart.
+        if (assignment.action > AuxAction::Restart)
+        {
+            result.addError(ValidationErrorCode::InvalidEnumValue, gesture.actionPath, "Unsupported AUX action");
+            continue;
+        }
+
+        const bool selectsView = assignment.action == AuxAction::SelectView;
+        if (!validateString(assignment.viewId, sizeof(assignment.viewId), selectsView,
+                            gesture.viewIdPath, result))
+            continue;
+
+        if (selectsView && normalViewIndex(assignment.viewId) == NormalViewCount)
+            result.addError(ValidationErrorCode::UnknownReference, gesture.viewIdPath,
+                            "Expected a normal view ID");
+        if (!selectsView && assignment.viewId[0] != '\0')
+            result.addError(ValidationErrorCode::ConflictingValues, gesture.viewIdPath,
+                            "View ID must be empty for this AUX action");
+    }
+
     return result.isValid();
 }
 
@@ -112,6 +149,19 @@ bool ConfigurationValidator::validate(
         viewRegistry,
         result
     );
+
+    for (const auto& gesture : AuxGestures)
+    {
+        const auto& assignment = config.aux.*gesture.assignment;
+        if (assignment.action == AuxAction::SelectView &&
+            std::memchr(assignment.viewId, '\0', sizeof(assignment.viewId)) != nullptr &&
+            normalViewIndex(assignment.viewId) < NormalViewCount &&
+            viewRegistry.findView(assignment.viewId) == nullptr)
+        {
+            result.addError(ValidationErrorCode::UnknownReference, gesture.viewIdPath,
+                            "AUX target view is not registered");
+        }
+    }
 
     const auto modes = config.display.views.modes();
     bool available = false;
@@ -678,35 +728,30 @@ void ConfigurationValidator::validateViews(
     // Every byte value is valid for appearance channels and brightness.
     // The JSON reader checks those bounds before narrowing.
     validateTextView(
-        config.text,
+        config.text.text,
+        sizeof(config.text.text),
+        "display.views.text.text",
+        result
+    );
+    validateTextView(
+        config.copyright.text,
+        sizeof(config.copyright.text),
+        "display.views.copyright.text",
         result
     );
 }
 
 void ConfigurationValidator::validateTextView(
-    const TextViewConfig& config,
+    const char* text,
+    size_t capacity,
+    const char* path,
     ValidationResult& result
 )
 {
-    if (validateString(
-            config.text,
-            sizeof(config.text),
-            false,
-            "display.views.text.text",
-            result))
+    if (validateString(text, capacity, false, path, result) && !isValidUtf8(text, capacity))
     {
-        if (!isValidUtf8(
-                config.text,
-                sizeof(config.text)))
-        {
-            result.addError(
-                ValidationErrorCode::InvalidString,
-                "display.views.text.text",
-                "Text must contain valid UTF-8"
-            );
-        }
+        result.addError(ValidationErrorCode::InvalidString, path, "Text must contain valid UTF-8");
     }
-
 }
 
 bool ConfigurationValidator::isValidUtf8(

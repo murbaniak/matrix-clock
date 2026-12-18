@@ -99,7 +99,9 @@ private:
 
 
     static void validateTextView(
-        const TextViewConfig& config,
+        const char* text,
+        size_t capacity,
+        const char* path,
         ValidationResult& result
     );
 

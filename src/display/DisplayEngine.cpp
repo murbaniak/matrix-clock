@@ -15,6 +15,8 @@
 namespace
 {
     constexpr uint32_t TargetFps = 30;
+    constexpr uint32_t TemporaryStaticDurationMs = 5000;
+    constexpr size_t SequenceSlotCount = DisplaySequence::MaxEntries + NormalViewCount;
 
     constexpr uint32_t TaskStackBytes = 4096;
 
@@ -228,6 +230,11 @@ View* DisplayEngine::getActiveView() const
         return _modalView;
     }
 
+    return getUnderlyingView();
+}
+
+View* DisplayEngine::getUnderlyingView() const
+{
     const DisplaySequenceEntry* entry =
         _displaySequence.getEntry(
             _activeSequenceIndex
@@ -236,6 +243,86 @@ View* DisplayEngine::getActiveView() const
     return entry != nullptr
         ? entry->view
         : nullptr;
+}
+
+bool DisplayEngine::temporaryViewActive() const
+{
+    return isModalViewActive() && _temporaryModal;
+}
+
+bool DisplayEngine::activateTemporaryView(const char* id)
+{
+    if (!isDisplayTaskContext() || !id || normalViewIndex(id) == NormalViewCount)
+        return false;
+
+    const bool replacing = temporaryViewActive();
+    if (isModalViewActive() && !replacing)
+        return false;
+
+    View* target = _viewRegistry.findView(id);
+    if (!target)
+        return false;
+    if (replacing && target == _modalView)
+        return true;
+    if (target == (replacing ? _temporaryUnderlyingView : getUnderlyingView()))
+        return !replacing || dismissTemporaryView();
+
+    const uint64_t nowMs = monotonicMs();
+    if (replacing)
+        exitModalTarget(nowMs);
+    else
+    {
+        resumeNormalAfterPause(_overlay.dismiss(nowMs));
+        _temporaryUnderlyingView = getUnderlyingView();
+        _suspendedMode = _mode;
+        _modalExit = ModalExitBehavior::ResumeSequence;
+        // Include any blank interval already owed to the underlying view.
+        _modalStartedMs = _displayBlanked ? _displayBlankedAt : nowMs;
+    }
+    // The new target owns only the remainder of an ongoing blank interval.
+    if (_displayBlanked)
+        _displayBlankedAt = nowMs;
+
+    _mode = DisplayMode::Modal;
+    _temporaryModal = true;
+    _modalView = target;
+    _temporaryStatus = PresentationStatus::Unevaluated;
+    _temporaryStatusStartedMs = nowMs;
+    ++_modalGeneration;
+    target->setCompletionPolicy(HorizontalScroller::CompletionPolicy::Temporary);
+    target->activateBackground(nowMs);
+    target->onEnter(nowMs);
+    return true;
+}
+
+bool DisplayEngine::dismissTemporaryView()
+{
+    return isDisplayTaskContext() && temporaryViewActive() && dismissModalView();
+}
+
+void DisplayEngine::exitModalTarget(uint64_t nowMs)
+{
+    _modalView->onExit(nowMs);
+    if (_temporaryModal)
+        _modalView->setCompletionPolicy(HorizontalScroller::CompletionPolicy::Existing);
+}
+
+void DisplayEngine::updateTemporaryCompletion(uint64_t nowMs)
+{
+    if (!temporaryViewActive() || _displayBlanked)
+        return;
+
+    const auto status = _modalView->presentationStatus();
+    if (status != _temporaryStatus)
+    {
+        _temporaryStatus = status;
+        _temporaryStatusStartedMs = nowMs;
+    }
+
+    if ((status == PresentationStatus::Static &&
+         nowMs - _temporaryStatusStartedMs >= TemporaryStaticDurationMs) ||
+        (status == PresentationStatus::Scrolling && _modalView->presentationComplete()))
+        dismissTemporaryView();
 }
 
 bool DisplayEngine::activateModalView(
@@ -277,7 +364,7 @@ bool DisplayEngine::activateModalView(View& view, ModalExitBehavior exit)
 
     if (_mode == DisplayMode::Modal)
     {
-        if (_modalView == &view)
+        if (!temporaryViewActive() && _modalView == &view)
         {
             // Already active. Nothing to do.
 
@@ -295,7 +382,8 @@ bool DisplayEngine::activateModalView(View& view, ModalExitBehavior exit)
     const uint64_t nowMs =
         monotonicMs();
 
-    resumePresenceBlanking(nowMs);
+    // End the normal view's blank interval before handing visibility to the legacy modal.
+    resumeDisplayBlanking(nowMs);
     resumeNormalAfterPause(_overlay.dismiss(nowMs));
 
     if (exit == ModalExitBehavior::RestartSequence)
@@ -343,16 +431,20 @@ bool DisplayEngine::dismissModalView()
     const uint64_t nowMs =
         monotonicMs();
 
-    _modalView->onExit(nowMs);
+    exitModalTarget(nowMs);
 
     Serial.printf(
         "[DISPLAY] Modal dismissed: %s\r\n",
         _modalView->name()
     );
 
+    const bool temporary = temporaryViewActive();
     _modalView = nullptr;
+    _temporaryModal = false;
     ++_modalGeneration;
-    if (_modalExit == ModalExitBehavior::ResumeSequence)
+    if (temporary)
+        restoreTemporaryUnderlying(nowMs);
+    else if (_modalExit == ModalExitBehavior::ResumeSequence)
     {
         _mode = _suspendedMode;
         const uint64_t pausedMs = nowMs - _modalStartedMs;
@@ -364,13 +456,63 @@ bool DisplayEngine::dismissModalView()
         _mode = DisplayMode::Sequence;
         startAvailableView(nowMs);
     }
+    applyPendingAutomaticCycling(nowMs);
 
     return true;
+}
+
+void DisplayEngine::restoreTemporaryUnderlying(uint64_t nowMs)
+{
+    _mode = _suspendedMode;
+    View* underlying = _temporaryUnderlyingView;
+    _temporaryUnderlyingView = nullptr;
+    // The suspension accounts through dismissal; normal blanking owns the rest.
+    if (_displayBlanked)
+        _displayBlankedAt = nowMs;
+
+    if (underlying && getUnderlyingView() == underlying && underlying->mode() != ViewMode::Off)
+    {
+        resumeNormalAfterPause(nowMs - _modalStartedMs);
+        return;
+    }
+
+    if (underlying)
+        underlying->onExit(nowMs);
+    _activeSequenceIndex = SequenceSlotCount;
+    startAvailableView(nowMs);
 }
 
 // --------------------------------------------------
 // Automatic view cycling
 // --------------------------------------------------
+
+bool DisplayEngine::toggleAutomaticCycling()
+{
+    if (!isDisplayTaskContext() || (isModalViewActive() && !temporaryViewActive()))
+        return false;
+
+    _automaticCyclingEnabled = !_automaticCyclingEnabled;
+    _automaticCyclingPending = _automaticCyclingEnabled;
+    if (!_automaticCyclingEnabled || isModalViewActive())
+        return true;
+
+    applyPendingAutomaticCycling(normalPresentationTime());
+    return true;
+}
+
+void DisplayEngine::applyPendingAutomaticCycling(uint64_t nowMs)
+{
+    if (!_automaticCyclingPending || isModalViewActive())
+        return;
+
+    size_t index = 0;
+    if (!_displaySequence.findNextAvailableEntry(_activeSequenceIndex, SequenceSelection::Automatic, index))
+        return;
+
+    _automaticCyclingPending = false;
+    _mode = DisplayMode::Sequence;
+    selectSequenceEntry(index, nowMs);
+}
 
 void DisplayEngine::updateActiveView(
     uint64_t nowMs
@@ -384,6 +526,8 @@ void DisplayEngine::updateActiveView(
     }
 
     reconcileAvailability(nowMs);
+    if (!_automaticCyclingEnabled || _automaticCyclingPending)
+        return;
 
     const auto* current = _displaySequence.getEntry(_activeSequenceIndex);
     if (!current || !current->view)
@@ -424,15 +568,29 @@ bool DisplayEngine::configureManualViewTimeout(uint32_t timeoutMs)
 
 bool DisplayEngine::advanceToNextView(bool requireUnobstructed)
 {
-    if (!isDisplayTaskContext() || isModalViewActive() || _presenceBlanked ||
+    return advanceManualView(SequenceDirection::Forward, requireUnobstructed);
+}
+
+bool DisplayEngine::advanceToPreviousView(bool requireUnobstructed)
+{
+    return advanceManualView(SequenceDirection::Backward, requireUnobstructed);
+}
+
+bool DisplayEngine::advanceManualView(SequenceDirection direction, bool requireUnobstructed)
+{
+    if (!isDisplayTaskContext() || isModalViewActive() || _displayBlanked || _displayDisabled ||
         (requireUnobstructed && _overlay.active()))
         return false;
 
     dismissOverlay();
+    const View* current = getActiveView();
+    size_t startIndex = _activeSequenceIndex + 1;
+    if (direction == SequenceDirection::Backward)
+        startIndex = current && _activeSequenceIndex > 0 ? _activeSequenceIndex - 1 : SequenceSlotCount - 1;
+
     size_t nextIndex = 0;
-    if (_displaySequence.findNextAvailableEntry(
-            _activeSequenceIndex + 1, SequenceSelection::Manual, nextIndex,
-            requireUnobstructed ? getActiveView() : nullptr))
+    if (_displaySequence.findAvailableEntry(startIndex, SequenceSelection::Manual, direction,
+                                            nextIndex, requireUnobstructed ? current : nullptr))
     {
         _mode = DisplayMode::Manual;
         selectSequenceEntry(nextIndex, monotonicMs());
@@ -471,7 +629,14 @@ uint64_t DisplayEngine::normalPresentationTime() const
         return _modalStartedMs;
     if (_overlay.active())
         return _overlay.startedAt();
-    return _presenceBlanked ? _presenceBlankedAt : monotonicMs();
+    return _displayBlanked ? _displayBlankedAt : monotonicMs();
+}
+
+uint64_t DisplayEngine::configurationPresentationTime(const View& view, uint64_t normalTime) const
+{
+    if (temporaryViewActive() && _modalView == &view)
+        return _displayBlanked ? _displayBlankedAt : monotonicMs();
+    return normalTime;
 }
 
 void DisplayEngine::replaceSequence(const DisplaySequenceConfig& sequence, const ViewModes& modes)
@@ -497,16 +662,42 @@ void DisplayEngine::replaceSequence(const DisplaySequenceConfig& sequence, const
     auto* previous = old ? old->view : nullptr;
     setViewAvailability(modes);
     auto& normalMode = _mode == DisplayMode::Modal ? _suspendedMode : _mode;
-    const auto selection = normalMode == DisplayMode::Manual ?
+    const auto selection = normalMode == DisplayMode::Manual || _automaticCyclingPending ?
         SequenceSelection::Manual : SequenceSelection::Automatic;
     size_t next = 0;
     if (_displaySequence.replace(sequence, _activeSequenceIndex, selection, next))
     {
         _activeSequenceIndex = next;
+        applyPendingAutomaticCycling(normalPresentationTime());
         return;
     }
 
-    if (!_displaySequence.findNextAvailableEntry(_activeSequenceIndex, selection, next))
+    if (temporaryViewActive())
+    {
+        // Sequence mode can be displaying a Manual fallback when no Auto entry is eligible.
+        auto restorationSelection = selection;
+        if (selection == SequenceSelection::Automatic && _temporaryUnderlyingView &&
+            _temporaryUnderlyingView->mode() == ViewMode::Manual &&
+            !_displaySequence.findNextAvailableEntry(0, SequenceSelection::Automatic, next))
+            restorationSelection = SequenceSelection::Manual;
+
+        // Track the suspended instance even if its original occurrence was removed.
+        _activeSequenceIndex = SequenceSlotCount;
+        for (size_t index = 0; _temporaryUnderlyingView && index < SequenceSlotCount; ++index)
+        {
+            const auto* entry = _displaySequence.getEntry(index);
+            if (entry && entry->view == _temporaryUnderlyingView &&
+                _displaySequence.findNextAvailableEntry(index, restorationSelection, next) && next == index)
+            {
+                _activeSequenceIndex = index;
+                break;
+            }
+        }
+        return;
+    }
+
+    const auto replacementSelection = _automaticCyclingPending ? SequenceSelection::Automatic : selection;
+    if (!_displaySequence.findNextAvailableEntry(_activeSequenceIndex, replacementSelection, next))
         _displaySequence.findNextAvailableEntry(_activeSequenceIndex, SequenceSelection::Manual, next);
 
     if (_mode == DisplayMode::Modal && _modalExit == ModalExitBehavior::RestartSequence)
@@ -518,6 +709,7 @@ void DisplayEngine::replaceSequence(const DisplaySequenceConfig& sequence, const
     if (previous)
         previous->onExit(nowMs);
     activateView(next, nowMs);
+    applyPendingAutomaticCycling(nowMs);
 }
 
 void DisplayEngine::startAvailableView(uint64_t nowMs)
@@ -531,6 +723,9 @@ void DisplayEngine::startAvailableView(uint64_t nowMs)
 
 void DisplayEngine::reconcileAvailability(uint64_t nowMs)
 {
+    if (temporaryViewActive())
+        return;
+
     auto* current = getActiveView();
     if (current && current->mode() != ViewMode::Off)
         return;
@@ -685,11 +880,11 @@ void DisplayEngine::submitBrightnessPolicy(const BrightnessConfig& config, uint3
 void DisplayEngine::showOverlay(const ContentRun* runs, size_t count,
                                 const ViewAppearanceConfig& appearance, uint32_t durationMs)
 {
-    if (!isDisplayTaskContext() || isModalViewActive())
+    if (!isDisplayTaskContext() || isModalViewActive() || _displayDisabled)
         return;
     const auto nowMs = monotonicMs();
     if (_overlay.show(_graphics, runs, count, appearance, durationMs, nowMs))
-        resumePresenceBlanking(nowMs);
+        resumeDisplayBlanking(nowMs);
 }
 
 void DisplayEngine::updateBrightnessOverlay(const BrightnessOverlayConfig& config)
@@ -704,12 +899,45 @@ void DisplayEngine::dismissOverlay()
         resumeNormalAfterPause(_overlay.dismiss(monotonicMs()));
 }
 
-bool DisplayEngine::resumePresenceBlanking(uint64_t nowMs)
+bool DisplayEngine::toggleDisplay()
 {
-    if (!_presenceBlanked)
+    if (!isDisplayTaskContext())
         return false;
-    _presenceBlanked = false;
-    resumeNormalAfterPause(nowMs - _presenceBlankedAt);
+
+    _displayDisabled = !_displayDisabled;
+    if (_displayDisabled)
+        dismissOverlay();
+    return true;
+}
+
+bool DisplayEngine::toggleBackgroundEffects()
+{
+    if (!isDisplayTaskContext() || (isModalViewActive() && !temporaryViewActive()))
+        return false;
+
+    _backgroundEffectsEnabled = !_backgroundEffectsEnabled;
+    _previousFrameValid = false;
+    return true;
+}
+
+bool DisplayEngine::explicitDisableApplies() const
+{
+    return _displayDisabled && (!isModalViewActive() || temporaryViewActive());
+}
+
+bool DisplayEngine::resumeDisplayBlanking(uint64_t nowMs)
+{
+    if (!_displayBlanked)
+        return false;
+    _displayBlanked = false;
+    const auto pausedMs = nowMs - _displayBlankedAt;
+    if (temporaryViewActive())
+    {
+        _temporaryStatusStartedMs += pausedMs;
+        _modalView->resumeAfterPause(pausedMs);
+    }
+    else
+        resumeNormalAfterPause(pausedMs);
     _previousFrameValid = false;
     Serial.println("[PRESENCE-DISPLAY] presentation resumed");
     return true;
@@ -722,7 +950,9 @@ bool DisplayEngine::registerButtonActivity()
     const auto nowMs = monotonicMs();
     // A presence snapshot earlier in this dispatch can end OFF before the frame resumes.
     const bool wasOff = _presence.noteActivity(nowMs);
-    if (!resumePresenceBlanking(nowMs))
+    if (explicitDisableApplies() || _presence.outputState() == PresenceController::State::Off)
+        return wasOff;
+    if (!resumeDisplayBlanking(nowMs))
         return false;
     _presenceResumed = true;
     return wasOff;
@@ -884,7 +1114,7 @@ void DisplayEngine::run()
     for (;;)
     {
         updateProvisioningView();
-        if (_modalView && _modalView->modalExpired(monotonicMs()))
+        if (_modalView && !temporaryViewActive() && _modalView->modalExpired(monotonicMs()))
             dismissModalView();
 
         portENTER_CRITICAL(&_brightnessPolicyLock);
@@ -949,17 +1179,19 @@ void DisplayEngine::run()
         if (_overlay.expired(nowMs))
             resumeNormalAfterPause(_overlay.dismiss(nowMs));
 
-        _presence.setInteractionOverride(isModalViewActive() || _overlay.active(), nowMs);
+        _presence.setInteractionOverride((isModalViewActive() && !temporaryViewActive()) ||
+                                         _overlay.active(), nowMs);
         _presence.update(nowMs);
         const auto output = _presence.outputState();
-        const auto restricted = _presence.restrictBrightness(currentBrightness, output);
+        const bool blankOutput = explicitDisableApplies() || output == PresenceController::State::Off;
+        const uint8_t restricted = blankOutput ? 0 : _presence.restrictBrightness(currentBrightness, output);
         _driver.setBrightness(restricted);
-        if (output == PresenceController::State::Off)
+        if (blankOutput)
         {
-            if (!_presenceBlanked)
+            if (!_displayBlanked)
             {
-                _presenceBlanked = true;
-                _presenceBlankedAt = nowMs;
+                _displayBlanked = true;
+                _displayBlankedAt = nowMs;
                 _driver.clear();
                 ++transmittedFrames;
                 Serial.println("[PRESENCE-DISPLAY] presentation suspended");
@@ -967,7 +1199,7 @@ void DisplayEngine::run()
         }
         else
         {
-            if (resumePresenceBlanking(nowMs) || _presenceResumed)
+            if (resumeDisplayBlanking(nowMs) || _presenceResumed)
                 reconcileAvailability(nowMs);
             else
                 updateActiveView(nowMs);
@@ -981,7 +1213,8 @@ void DisplayEngine::run()
                 if (activeView)
                 {
                     auto background = activeView->backgroundFrame(nowMs);
-                    if (!restricted)
+                    if (!restricted || (!_backgroundEffectsEnabled &&
+                                        (!isModalViewActive() || temporaryViewActive())))
                         background.animation = nullptr;
                     BackgroundRenderer::render(_frameBuffer, background);
                 }
@@ -1001,6 +1234,7 @@ void DisplayEngine::run()
                 _lastTransmissionMs = monotonicMs();
                 ++transmittedFrames;
             }
+            updateTemporaryCompletion(nowMs);
         }
 
 #if MATRIX_CLOCK_HTTP
@@ -1020,7 +1254,7 @@ void DisplayEngine::run()
             }
             runtime.mode = static_cast<uint8_t>(_mode);
             runtime.presence = static_cast<uint8_t>(output);
-            runtime.outputBrightness = output == PresenceController::State::Off ? 0 : _driver.getEffectiveBrightness();
+            runtime.outputBrightness = blankOutput ? 0 : _driver.getEffectiveBrightness();
             runtime.automatic = !manual;
             runtime.overlay = _overlay.active();
             runtime.ready = true;

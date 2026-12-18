@@ -6,6 +6,7 @@
 #include "BoardConfig.h"
 #include "ButtonState.h"
 #include "../app/AppEvents.h"
+#include "../config/ConfigurationManager.h"
 #include "../events/EventQueue.h"
 
 namespace
@@ -77,6 +78,7 @@ void ButtonService::run()
 {
     ButtonState states[ButtonCount];
     uint32_t pressIds[ButtonCount]{};
+    uint32_t auxGeneration = 0;
     const uint64_t initialTime = monotonicMs();
     for (size_t i = 0; i < ButtonCount; ++i)
         states[i].reset(digitalRead(Buttons[i].pin) == LOW, initialTime);
@@ -93,11 +95,16 @@ void ButtonService::run()
             if (!states[i].update(digitalRead(button.pin) == LOW, now, button.autoRepeat, action))
                 continue;
 
+            const bool aux = button.id == ButtonId::Aux;
             if (action == ButtonAction::Pressed)
+            {
                 ++pressIds[i];
+                if (aux)
+                    auxGeneration = _configurationManager.auxGeneration();
+            }
 
             const auto result = _queue.publish(AppEvents::createButtonInput(
-                {button.id, action, static_cast<uint32_t>(now), pressIds[i]}));
+                {button.id, action, static_cast<uint32_t>(now), pressIds[i], aux ? auxGeneration : 0}));
             if (action == ButtonAction::Pressed && result != PublishResult::Enqueued)
                 states[i].cancelGesture();
 

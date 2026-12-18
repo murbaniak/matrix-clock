@@ -425,6 +425,9 @@ and Ambient Light retain their order, followed by Temperature.
 
 ## Diagnostics
 
+The embedded Basic, Extended and Full diagnostic test framework was removed
+in Step 39.4. Independent host tests remain available.
+
 Standard application execution is unconditional. PowerOnSelfTest runs at
 startup. Serial operational health reporting, `/api/v1/diagnostics`, heap
 and task stack monitoring, and `ConfigurationHeapDiagnostics` remain
@@ -437,6 +440,11 @@ tests remain available under the [validation policy](#validation-policy).
 
 ### Wokwi runtime checks
 
+The diagram uses standalone labels and five buttons: Select blue, Plus
+green, Minus red, Set yellow and AUX orange. The ambient light and indoor
+temperature columns contain level potentiometers and fault switches. The
+radar column contains presence and radar fault switches.
+
 After rebuilding firmware for an authorized check, close the simulator tab
 and launch **Wokwi: Start Simulator** in VS Code. A reset in an existing tab
 can continue running the previously loaded firmware.
@@ -444,6 +452,17 @@ can continue running the previously loaded firmware.
 For targeted checks, capture the relevant startup or runtime evidence. Useful startup
 evidence includes POST, the configuration profile and revision, `[HEALTH]`, and the configured
 display sequence.
+
+### Firmware identity
+
+The root `VERSION` file is the single version source and currently contains
+`step-39.4`. Both firmware profiles run `scripts/firmware_version.py` before
+building. It validates the token and sets the quoted
+`MATRIX_FIRMWARE_VERSION` compiler definition. Changing the token changes
+the compiler command for the next build. Firmware reports it with the
+existing build date and time suffix using compile-time literals and no
+runtime filesystem access. Step 39.4 also updated the five-pixel-wide 5×7
+percentage glyph.
 
 ## Weather validation
 

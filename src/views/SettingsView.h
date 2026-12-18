@@ -1,8 +1,7 @@
 #pragma once
 
 #include "View.h"
-#include "../config/BackgroundMenuSettings.h"
-#include "../config/TemperatureForegroundMenu.h"
+#include "../config/SettingsTransaction.h"
 #include "../events/EventListener.h"
 #include "../services/AmbientLightMeasurement.h"
 #include "../services/IndoorTemperatureMeasurement.h"
@@ -18,7 +17,6 @@ class SettingsView : public View, public EventListener
 {
 public:
     const char* name() const override { return "Settings"; }
-    void applyAppearanceSettings(const DisplayConfig& display);
     void applyConfig(const SettingsMenuConfig& config) { _config = config; }
     void configure(const SettingsMenuConfig& config, EditableSettings values = {},
                    SettingsMailbox* mailbox = nullptr);
@@ -31,6 +29,7 @@ public:
     bool modalExpired(uint64_t nowMs) const override;
     MenuResult interact(MenuCommand command, uint64_t nowMs, bool repeated = false);
     void receive(const SettingsResult& result, uint64_t nowMs);
+    void synchronizeBrightnessMode(BrightnessMode mode) { _values.brightnessMode = mode; }
     uint32_t editorGeneration() const { return _editorGeneration; }
 
 protected:
@@ -46,9 +45,6 @@ private:
     void confirmEdit(uint64_t nowMs);
     bool submit(SettingsRequest request, uint64_t nowMs);
 
-    std::array<BackgroundMenuSettings::Values, BackgroundMenuSettings::TargetCount> _backgroundSettings;
-    std::array<TemperatureForegroundMenu::Values, 2> _temperatureForeground;
-    EditorBinding _thresholdEditor{};
     SettingsMenuConfig _config;
     MenuNavigation _navigation;
     ValueEditor _editor;

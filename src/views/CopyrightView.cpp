@@ -1,18 +1,12 @@
 #include "CopyrightView.h"
 
-namespace
-{
-    constexpr char CopyrightText[] = "MATRIX CLOCK | \xC2\xA9 2026 Maciej Urbaniak";
-}
-
-CopyrightView::CopyrightView() : TextView(CopyrightText)
+CopyrightView::CopyrightView() : TextView(TextAccess::ReadOnly)
 {
 }
 
 void CopyrightView::configure(const CopyrightViewConfig& config, uint64_t nowMs)
 {
-    configureAppearance(config.appearance, nowMs);
-    _duration = config.duration;
+    applyConfiguration(config.text, config.appearance, config.mode, config.duration, nowMs);
 }
 
 const char* CopyrightView::name() const

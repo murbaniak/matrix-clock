@@ -17,6 +17,9 @@ const viewNames = new Map([
   ['outdoor', 'Outdoor temperature'], ['text', 'Text'],
   ['humidity', 'Outdoor humidity'], ['pressure', 'Atmospheric pressure']
 ]);
+const configuredViews = schemaVersion => schemaVersion >= 23
+  ? [...viewNames, ['copyright', 'Copyright']] : [...viewNames];
+const maxViewTextBytes = 255;
 const statusText = {
   connecting: 'Connecting',
   connected: 'Connected',
@@ -160,6 +163,75 @@ const validSample = (sample, valueIsValid) => sample && sampleStates.includes(sa
 const numericSample = (sample, key) => validSample(sample,
   (reading, valid) => valid ? isNumber(reading[key]) : reading[key] === null);
 
+const hasExactFields = (value, ...fields) => value !== null && typeof value === 'object' &&
+  !Array.isArray(value) && Object.keys(value).length === fields.length &&
+  fields.every(field => Object.hasOwn(value, field));
+const auxActions = new Map([
+  ['none', 'None'], ['nextView', 'Next view'], ['previousView', 'Previous view'],
+  ['selectView', 'Select view'], ['toggleDisplay', 'Toggle display'],
+  ['toggleAutomaticCycling', 'Toggle automatic cycling'], ['toggleBrightnessMode', 'Toggle brightness mode'],
+  ['increaseBrightness', 'Increase brightness'], ['decreaseBrightness', 'Decrease brightness'],
+  ['toggleBackgroundEffects', 'Toggle background effects'], ['refreshWeather', 'Refresh weather'],
+  ['restart', 'Restart']
+]);
+const auxGestures = [
+  ['shortPress', 'Short press'], ['longPress', 'Long press'], ['doublePress', 'Double press']
+];
+const auxViews = new Map([
+  ['time', 'Time'], ['date', 'Date'], ['indoor', 'Indoor Temperature'],
+  ['outdoor', 'Outdoor Temperature'], ['humidity', 'Humidity'], ['pressure', 'Pressure'],
+  ['copyright', 'Copyright'], ['text', 'Text']
+]);
+const validAuxAssignment = assignment => hasExactFields(assignment, 'action', 'viewId') &&
+  auxActions.has(assignment.action) &&
+  (assignment.action === 'selectView'
+    ? auxViews.has(assignment.viewId)
+    : assignment.viewId === '');
+const uint = (value, max = 0xffffffff) => isCount(value) && value <= max;
+
+const validViewText = value => typeof value === 'string' &&
+  !/[\u0000\uD800-\uDFFF]/u.test(value) &&
+  new TextEncoder().encode(value).length <= maxViewTextBytes;
+
+function validCopyright(view, schemaVersion) {
+  const fields = ['appearance', 'mode', 'durationPolicy', 'minimumDurationMs', 'maximumDurationMs'];
+  if (schemaVersion >= 24) fields.push('text');
+  if (!hasExactFields(view, ...fields) ||
+      (schemaVersion >= 24 && !validViewText(view.text)) ||
+      !['auto', 'manual', 'off'].includes(view.mode) ||
+      !['timed', 'content', 'extended'].includes(view.durationPolicy) ||
+      !uint(view.minimumDurationMs) || !uint(view.maximumDurationMs) ||
+      view.maximumDurationMs === 0 || view.minimumDurationMs > view.maximumDurationMs)
+    return false;
+
+  const appearance = view.appearance;
+  if (!hasExactFields(appearance, 'foreground', 'background', 'alignment', 'overflow', 'scrollMode',
+      'scrollSpeed', 'scrollStartDelayMs', 'scrollEndDelayMs', 'scrollGapPixels'))
+    return false;
+
+  const { foreground, background } = appearance;
+  const paint = value => typeof value.color === 'string' && uint(value.brightness, 255);
+  return hasExactFields(foreground, 'global', 'color', 'brightness') &&
+    typeof foreground.global === 'boolean' && paint(foreground) &&
+    hasExactFields(background, 'global', 'type', 'solid', 'animation') &&
+    typeof background.global === 'boolean' && ['solid', 'animated'].includes(background.type) &&
+    hasExactFields(background.solid, 'color', 'brightness') && paint(background.solid) &&
+    hasExactFields(background.animation, 'effect', 'primaryColor', 'secondaryColor', 'brightness', 'speed') &&
+    ['effect', 'primaryColor', 'secondaryColor'].every(key => typeof background.animation[key] === 'string') &&
+    uint(background.animation.brightness, 255) && uint(background.animation.speed, 0xffff) &&
+    ['left', 'center', 'right'].includes(appearance.alignment) && ['clip', 'scroll'].includes(appearance.overflow) &&
+    ['once', 'loop', 'bounce'].includes(appearance.scrollMode) && uint(appearance.scrollSpeed, 0xffff) &&
+    uint(appearance.scrollStartDelayMs) && uint(appearance.scrollEndDelayMs) && uint(appearance.scrollGapPixels, 0xffff);
+}
+
+function validConfigWithAux(body) {
+  return hasExactFields(body, 'schemaVersion', 'device', 'services', 'sensors', 'display', 'aux') &&
+    hasExactFields(body.aux, ...auxGestures.map(([id]) => id)) &&
+    Object.values(body.aux).every(validAuxAssignment) &&
+    hasExactFields(body.display?.views, ...viewNames.keys(), 'copyright') &&
+    validCopyright(body.display.views.copyright, body.schemaVersion);
+}
+
 function decode(route, response) {
   const { body, headers } = response;
   switch (route) {
@@ -175,11 +247,12 @@ function decode(route, response) {
       const persistence = headers.get('X-Config-Persistence');
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
-      if (body.schemaVersion === 22 && ['hPa', 'inHg'].includes(body.display?.pressureUnit) && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
+      if ((body.schemaVersion === 22 || ([23, 24].includes(body.schemaVersion) && validConfigWithAux(body))) &&
+          ['hPa', 'inHg'].includes(body.display?.pressureUnit) && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
           Array.isArray(body.display.brightness?.curve) &&
           Array.isArray(body.display.sequence) && body.display.views && body.display.overlays && body.display.appearance &&
-          body.sensors && body.device?.location && Array.isArray(body.services.dateTime?.ntpServers) &&
+          body.sensors && body.device?.location && Array.isArray(body.services?.dateTime?.ntpServers) &&
           body.services.weather)
         return { body, tag: tag[0], boot: tag[1], unit, persistence, restart: restart === 'true' };
       break;
@@ -778,8 +851,9 @@ function fields(editor, parent, prefix, definitions) {
       editor.readers.set(path, colorControl(grid, title, value));
     } else {
       const input = control(grid, title, value, options);
-      editor.readers.set(path, () => typeof value === 'boolean' && Array.isArray(options)
-        ? input.value === 'true' : inputValue(input));
+      if (!input.readOnly)
+        editor.readers.set(path, () => typeof value === 'boolean' && Array.isArray(options)
+          ? input.value === 'true' : inputValue(input));
     }
   }
   return grid;
@@ -1026,6 +1100,7 @@ function arrayEditor(editor, parent, curve) {
     width: 440, height: 145, role: 'img', 'aria-label': 'Automatic brightness curve, logarithmic lux axis'
   });
   let rows = structuredClone(at(editor.base.body, path));
+  const sequenceViews = curve ? [] : configuredViews(editor.base.body.schemaVersion);
   if (curve) {
     const header = element('tr');
     for (const title of ['Illumination (lx)', 'Brightness (%)', 'Actions'])
@@ -1066,7 +1141,7 @@ function arrayEditor(editor, parent, curve) {
       const cells = curve ? ['td', 'td', 'td'].map(tag => element(tag)) : [item, item, item];
       const n = index + 1;
       const first = curve ? control(cells[0], '', row.lux, range(0, 3.4028235e38, 'any'))
-        : control(cells[0], 'View', row.id, [...viewNames]);
+        : control(cells[0], 'View', row.id, sequenceViews);
       const second = control(cells[1], curve ? '' : 'Duration (s)', curve ? row.brightnessPercent : row.durationMs,
         curve ? range(0, 100) : seconds());
       if (curve) {
@@ -1128,6 +1203,33 @@ function sections(parent, title, choices, selected, onSelect, navigation = false
   return panels;
 }
 
+function auxFields(editor, parent) {
+  const { aux, schemaVersion } = editor.base.body;
+  if (schemaVersion < 23 || !aux) return;
+
+  const box = group(parent, 'AUX Button');
+  const actionOptions = [...auxActions];
+  const viewOptions = [['', 'Choose a view'], ...auxViews];
+  for (const [id, title] of auxGestures) {
+    const grid = element('div', '', { class: 'edit-grid split-grid' });
+    box.append(grid);
+    const assignment = aux[id];
+    const action = control(grid, title, assignment.action, actionOptions);
+    const view = control(grid, title + ' target view', assignment.viewId, viewOptions);
+    view.required = true;
+    const updateView = () => {
+      const selectsView = action.value === 'selectView';
+      view.parentElement.hidden = view.disabled = !selectsView;
+      if (!selectsView) view.value = '';
+    };
+    action.addEventListener('input', updateView);
+    updateView();
+    editor.readers.set('aux.' + id, () => ({
+      ...assignment, action: action.value, viewId: action.value === 'selectView' ? view.value : ''
+    }));
+  }
+}
+
 function displayFields(editor, parent) {
   const tabs = ['general', 'brightness', 'appearance', 'sequence', 'views', 'overlays'];
   editor.appearanceUpdates = [];
@@ -1147,6 +1249,7 @@ function displayFields(editor, parent) {
   fields(editor, group(general, 'Display behavior'), 'display', [
     ['manualViewTimeoutMs', 'Manual view timeout (s)', seconds(1)]
   ]);
+  auxFields(editor, general);
   const brightness = group(panels.get('brightness'), 'Global brightness');
   fields(editor, brightness, 'display.brightness', [
     ['mode', 'Brightness mode', ['automatic', 'manual']],
@@ -1158,7 +1261,8 @@ function displayFields(editor, parent) {
   brightness.append(editor.effective);
   arrayEditor(editor, panels.get('brightness'), true);
   arrayEditor(editor, panels.get('sequence'), false);
-  const viewOptions = [...viewNames].filter(([id]) => id !== 'text');
+  const normalViews = configuredViews(editor.base.body.schemaVersion);
+  const viewOptions = normalViews.filter(([id]) => id !== 'text');
   viewOptions.push(['text', viewNames.get('text')]);
   const views = sections(panels.get('views'), 'View editor', viewOptions,
     editor.view, id => { editor.view = id; });
@@ -1167,9 +1271,11 @@ function displayFields(editor, parent) {
     date: [], humidity: [], pressure: [],
     indoor: [['showIcon', 'Show icon', toggle]],
     outdoor: [['showIcon', 'Show icon', toggle]],
-    text: [['text', 'Text', line(255)]]
+    text: [['text', 'Text', line(maxViewTextBytes)]],
+    copyright: editor.base.body.schemaVersion >= 24
+      ? [['text', 'Text', { ...line(maxViewTextBytes), readonly: '' }]] : []
   };
-  for (const [id, name] of viewNames) {
+  for (const [id, name] of normalViews) {
     const prefix = 'display.views.' + id;
     const view = group(views.get(id), name);
     fields(editor, view, prefix, [['mode', 'View mode', modes], ...specifics[id]]);
@@ -1311,7 +1417,7 @@ function groupValidation(editor, patch) {
     errors.curve = 'Lux must increase and brightness must not decrease.';
   if (display?.sequence || display?.views) {
     let available = false;
-    for (const [id, name] of viewNames) {
+    for (const [id, name] of configuredViews(editor.base.body.schemaVersion)) {
       const path = 'display.views.' + id;
       const gradientPath = path + '.temperatureGradient';
       const gradient = at(patch, gradientPath);
@@ -1321,6 +1427,9 @@ function groupValidation(editor, patch) {
         errors[gradientPath] = 'Use five temperatures in strictly increasing order within the allowed range.';
       const mode = lookup(path + '.mode');
       available ||= mode !== 'off';
+      if (id === 'text' && Object.hasOwn(display.views?.text ?? {}, 'text') &&
+          !validViewText(display.views.text.text))
+        errors[id] = 'Enter valid text using up to ' + maxViewTextBytes + ' UTF-8 bytes.';
       if (lookup(path + '.minimumDurationMs') > lookup(path + '.maximumDurationMs'))
         errors[id] = name + ': minimum duration exceeds maximum.';
       const rows = lookup('display.sequence').filter(row => row.id === id);
@@ -1419,6 +1528,7 @@ function observeConfig(config, edit, reloads = [], manual = false, sameBootRecov
       editor.reconcileRevision = false;
       if (applied) editor.notice = 'Configuration accepted.';
       if (reload || applied || !editor.base ||
+          (editor === editors.display && editor.base.body.schemaVersion !== config.body.schemaVersion) ||
           [...editor.readers.keys(), 'display.brightness.automaticCorrectionPercent']
             .some(path => !same(at(editor.base.body, path), at(config.body, path)))) {
         populate(editor, config);

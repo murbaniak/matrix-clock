@@ -8,7 +8,14 @@ public:
     struct Result
     {
         ButtonEvent events[2]{};
+        bool toggleDisplayOnly[2]{};
         uint8_t count = 0;
+
+        void append(const ButtonEvent& event, bool restricted = false)
+        {
+            events[count] = event;
+            toggleDisplayOnly[count++] = restricted;
+        }
     };
 
     bool tracks(ButtonId id) const
@@ -26,10 +33,15 @@ public:
         auto& gesture = _gestures[index];
         if (button.action == ButtonAction::Pressed)
         {
+            if (button.id == ButtonId::Aux)
+                _auxPressGeneration = button.auxGeneration;
             gesture.generation = generation;
             gesture.route = pressRoute(consumePress, wakeOnly);
             return !wakeOnly;
         }
+
+        if (button.id == ButtonId::Aux && button.auxGeneration != _auxPressGeneration)
+            return false;
 
         const bool accepted = gesture.route == Route::Actionable &&
             gesture.generation == generation;
@@ -46,6 +58,13 @@ public:
             _gestures[index] = {};
             _gestures[index].doublePressEnabled = enabled;
         }
+    }
+
+    void invalidate(ButtonId id)
+    {
+        const auto index = static_cast<uint8_t>(id);
+        if (index < ButtonCount)
+            clear(_gestures[index]);
     }
 
     void invalidate()
@@ -65,7 +84,7 @@ public:
     }
 
     Result recognize(const ButtonEvent& button, uint64_t generation, bool consumePress,
-                     bool wakeOnly = false)
+                     bool wakeOnly = false, bool toggleDisplayOnly = false)
     {
         Result result;
         const auto index = static_cast<uint8_t>(button.id);
@@ -73,30 +92,40 @@ public:
             return result;
 
         auto& gesture = _gestures[index];
+        const bool aux = button.id == ButtonId::Aux;
         expire(gesture, button.sampleTimeMs, generation, result);
         if (button.action == ButtonAction::Pressed)
         {
             const Route route = pressRoute(consumePress, wakeOnly);
             const bool actionable = route == Route::Actionable;
-            if (gesture.hasPending &&
-                (gesture.reserved || (actionable && button.pressId != gesture.pending.pressId + uint32_t{1})))
-                releasePending(gesture, result);
+            if (gesture.hasPending)
+            {
+                const bool consecutive = button.pressId == gesture.pending.pressId + uint32_t{1};
+                const bool compatible = !aux || (button.auxGeneration == gesture.pending.auxGeneration &&
+                                                 toggleDisplayOnly == gesture.pendingToggleDisplayOnly);
+                if (gesture.reserved || (actionable && (!consecutive || !compatible)))
+                    releasePending(gesture, result);
+            }
 
             gesture.reserved = gesture.hasPending && actionable;
+            if (aux)
+                _auxPressGeneration = button.auxGeneration;
             gesture.pressId = button.pressId;
             gesture.pressSampleMs = button.sampleTimeMs;
             gesture.generation = generation;
-            gesture.route = route;
+            gesture.route = actionable && aux && toggleDisplayOnly ? Route::ToggleDisplayOnly : route;
             if (!wakeOnly)
-                result.events[result.count++] = button;
+                result.append(button, gesture.route == Route::ToggleDisplayOnly);
             return result;
         }
 
         if (gesture.route == Route::None || gesture.pressId != button.pressId ||
+            (aux && button.auxGeneration != _auxPressGeneration) ||
             button.action == ButtonAction::DoublePress)
             return result;
 
-        const bool actionable = gesture.route == Route::Actionable;
+        const bool restricted = gesture.route == Route::ToggleDisplayOnly;
+        const bool actionable = gesture.route == Route::Actionable || restricted;
         if (button.action != ButtonAction::Repeat)
             gesture.route = Route::None;
         if (!actionable)
@@ -107,8 +136,8 @@ public:
             if (button.action == ButtonAction::ShortPress)
             {
                 gesture.hasPending = gesture.reserved = false;
-                result.events[result.count++] =
-                    {button.id, ButtonAction::DoublePress, button.sampleTimeMs, button.pressId};
+                result.append({button.id, ButtonAction::DoublePress, button.sampleTimeMs, button.pressId,
+                               aux ? _auxPressGeneration : 0}, restricted);
                 return result;
             }
             releasePending(gesture, result);
@@ -117,10 +146,11 @@ public:
         if (gesture.doublePressEnabled && button.action == ButtonAction::ShortPress)
         {
             gesture.pending = button;
+            gesture.pendingToggleDisplayOnly = restricted;
             gesture.hasPending = true;
         }
         else
-            result.events[result.count++] = button;
+            result.append(button, restricted);
         return result;
     }
 
@@ -129,7 +159,7 @@ private:
     static constexpr uint32_t PairWindowMs = 350;
     // Allow the 3000 ms hold threshold plus sampling and debounce margin.
     static constexpr uint32_t ReservationTimeoutMs = 3250;
-    enum class Route : uint8_t { None, Suppressed, Actionable };
+    enum class Route : uint8_t { None, Suppressed, Actionable, ToggleDisplayOnly };
 
     static Route pressRoute(bool consumePress, bool wakeOnly)
     {
@@ -146,6 +176,7 @@ private:
         bool doublePressEnabled = false;
         bool hasPending = false;
         bool reserved = false;
+        bool pendingToggleDisplayOnly = false;
     };
 
     static void clear(Gesture& gesture)
@@ -157,7 +188,7 @@ private:
 
     static void releasePending(Gesture& gesture, Result& result)
     {
-        result.events[result.count++] = gesture.pending;
+        result.append(gesture.pending, gesture.pendingToggleDisplayOnly);
         gesture.hasPending = gesture.reserved = false;
     }
 
@@ -184,4 +215,5 @@ private:
     }
 
     Gesture _gestures[ButtonCount]{};
+    uint32_t _auxPressGeneration = 0;
 };

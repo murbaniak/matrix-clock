@@ -5,9 +5,10 @@ void HorizontalScroller::activate(uint64_t nowMs, bool trackCompletion)
     _initialized = false;
     _activated = true;
     _startMs = nowMs;
-    _trackCompletion = trackCompletion;
+    _trackCompletion = trackCompletion || _completionPolicy == CompletionPolicy::Temporary;
     _complete = false;
     _endpointPresented = false;
+    _pingPongReturning = false;
     _presentationStatus = PresentationStatus::Unevaluated;
     beginPresentationFrame();
 }
@@ -16,6 +17,11 @@ void HorizontalScroller::framePresented(uint64_t nowMs)
 {
     _presentationStatus = _frameRequiresScrolling ? PresentationStatus::Scrolling
                                                   : PresentationStatus::Static;
+    if (_completionPolicy == CompletionPolicy::Temporary && !_frameRequiresScrolling)
+    {
+        _complete = false;
+        return;
+    }
     if (!_trackCompletion || _complete)
         return;
     switch (_frame)
@@ -27,6 +33,7 @@ void HorizontalScroller::framePresented(uint64_t nowMs)
             break;
         case Sample::Endpoint:
         case Sample::LoopOrigin:
+        case Sample::Turnaround:
             if (!_endpointPresented)
             {
                 _endpointPresented = true;
@@ -41,8 +48,15 @@ void HorizontalScroller::framePresented(uint64_t nowMs)
                     _startMs = nowMs - _config.scrollStartDelayMs;
                 }
             }
-            else
+            else if (_frame == Sample::Endpoint)
                 _complete = nowMs - _endpointMs >= _config.scrollEndDelayMs;
+            else if (nowMs - _endpointMs >= _config.scrollEndDelayMs)
+            {
+                // The return leg starts immediately after the endpoint dwell.
+                _startMs = nowMs - _config.scrollStartDelayMs;
+                _endpointPresented = false;
+                _pingPongReturning = true;
+            }
             break;
     }
 }
@@ -51,12 +65,24 @@ ContentPosition HorizontalScroller::position(
     int32_t width, int16_t viewportWidth, uint64_t contentKey,
     const ContentPresentationConfig& config, uint64_t nowMs, bool classifyScrolling)
 {
-    if (!_initialized || _contentKey != contentKey || _width != width ||
-        _viewportWidth != viewportWidth || !(_config == config))
+    const bool temporary = _completionPolicy == CompletionPolicy::Temporary;
+    const int32_t extra = width - viewportWidth;
+    const bool scrolling = classifyScrolling && viewportWidth > 0 && extra > 0 &&
+        config.overflow == ContentOverflow::Scroll && config.scrollSpeed > 0;
+    const bool layoutChanged = !_initialized || _width != width ||
+        _viewportWidth != viewportWidth || !(_config == config);
+    const bool startScrolling = temporary && scrolling &&
+        (layoutChanged || (_presentationStatus != PresentationStatus::Scrolling && !_frameRequiresScrolling));
+    if (layoutChanged || (!temporary && _contentKey != contentKey) || startScrolling)
     {
         _endpointPresented = false;
-        if (!_activated)
+        if (!_activated || startScrolling)
             _startMs = nowMs;
+        if (startScrolling)
+        {
+            _complete = false;
+            _pingPongReturning = false;
+        }
         _activated = false;
         _initialized = true;
         _contentKey = contentKey;
@@ -65,9 +91,7 @@ ContentPosition HorizontalScroller::position(
         _config = config;
     }
 
-    const int32_t extra = width - viewportWidth;
-    if (classifyScrolling && viewportWidth > 0 && extra > 0 && config.overflow == ContentOverflow::Scroll &&
-        config.scrollSpeed > 0)
+    if (scrolling)
         _frameRequiresScrolling = true;
 
     if (extra <= 0 || config.overflow == ContentOverflow::Clip)
@@ -85,12 +109,12 @@ ContentPosition HorizontalScroller::position(
 
     const uint64_t elapsed = nowMs - _startMs;
     const uint16_t speed = config.scrollSpeed;
-    if (speed == 0 || elapsed < config.scrollStartDelayMs)
-        return {0};
-
     const auto traversalMs = [speed](uint64_t pixels) {
         return (pixels * 1000 + speed - 1) / speed;
     };
+    if (speed == 0 || elapsed < config.scrollStartDelayMs)
+        return {0};
+
     const uint64_t travel = elapsed - config.scrollStartDelayMs;
     if (config.scrollMode == ScrollMode::Loop)
     {
@@ -131,6 +155,19 @@ ContentPosition HorizontalScroller::position(
             return {-static_cast<int32_t>(travel * speed / 1000)};
         _frame = Sample::Endpoint;
         return {-extra};
+    }
+
+    if (temporary && scrolling)
+    {
+        if (_complete)
+            return {0};
+        if (travel < travelMs)
+        {
+            const auto pixels = static_cast<int32_t>(travel * speed / 1000);
+            return {_pingPongReturning ? -extra + pixels : -pixels};
+        }
+        _frame = _pingPongReturning ? Sample::LoopOrigin : Sample::Turnaround;
+        return {_pingPongReturning ? 0 : -extra};
     }
 
     const uint64_t cycle = static_cast<uint64_t>(config.scrollStartDelayMs) +

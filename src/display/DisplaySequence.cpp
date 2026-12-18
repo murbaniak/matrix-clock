@@ -51,11 +51,20 @@ bool DisplaySequence::findNextAvailableEntry(
     size_t& resultIndex, const View* excluded
 ) const
 {
+    return findAvailableEntry(startIndex, selection, SequenceDirection::Forward, resultIndex, excluded);
+}
+
+bool DisplaySequence::findAvailableEntry(
+    size_t startIndex, SequenceSelection selection, SequenceDirection direction,
+    size_t& resultIndex, const View* excluded
+) const
+{
     // Fallback indices stay stable when an actual entry is appended.
     const size_t count = MaxEntries + NormalViewCount;
+    const size_t step = direction == SequenceDirection::Forward ? 1 : count - 1;
     size_t index = startIndex % count;
 
-    for (size_t i = 0; i < count; ++i, index = (index + 1) % count)
+    for (size_t i = 0; i < count; ++i, index = (index + step) % count)
     {
         const auto* entry = getEntry(index);
         if (!entry || !entry->view || entry->view == excluded || entry->view->mode() == ViewMode::Off ||
@@ -181,14 +190,8 @@ void DisplaySequence::clear()
 
 void DisplaySequence::refreshManualFallbacks()
 {
-    const auto copyrightIndex = normalViewIndex("copyright");
     for (size_t i = 0; i < NormalViewCount; ++i)
     {
-        if (i == copyrightIndex)
-        {
-            _manualFallbacks[i] = {};
-            continue;
-        }
         auto* view = _registry.findView(NormalViewIds[i]);
         bool present = false;
         for (size_t j = 0; j < _count; ++j)

@@ -416,13 +416,13 @@ are proposed for Version 1.0. Inclusion in Version 1.0 requires scope approval.
 Shared humidity rendering and humidity-dependent foreground colours remain
 optional design considerations.
 
-### Step 39.4.5
+### Step 39.4 closure
 
-The [diagnostic cleanup](PROJECT_STATUS.md#step-3945a8-diagnostic-cleanup)
-passed Wokwi compilation and smoke tests DC11–DC21. Step 39.4.5 remains open.
-Production compilation and enabled optional tracing paths remain unverified,
-and independent host tests have yet to run. Minimum heap remains below the
-provisional target, and schema 23 implementation is unfinished.
+Step 39.4 and its completed substeps, including the diagnostic cleanup,
+are closed. Functional and final integrated Wokwi acceptance passed.
+The physical AUX configuration menu remains deferred. The next active
+milestone is Step 32 hardware assembly, commissioning and validation.
+[Step 39.4 acceptance](PROJECT_STATUS.md#step-394-final-acceptance)
 
 ### Firmware maintenance and administration
 
@@ -440,15 +440,23 @@ distribution is outside the current scope.
   persistent data while ensuring firmware, web assets and schema compatibility.
   Routine updates should preserve user data when replacing assets.
 - **BOW-10 · Firmware version and build information.** Expose consistent
-  firmware version, build identity and applicable schema in existing interfaces.
+  structured firmware version and build metadata in existing interfaces.
+  Add a firmware version suffix to the Copyright view.
 - **BOW-11 · Configuration export and import.** Design backup and restore with
-  schema compatibility, validation, credential exclusion, atomic application
-  and recovery from invalid imports.
+  portable user configuration, validation, schema migration, atomic restore
+  and recovery from invalid imports. Export the latest accepted configuration,
+  including changes awaiting deferred persistence. Exclude Wi-Fi and
+  authentication credentials and protected Copyright text. Preserve destination
+  Copyright text even when a manually modified backup supplies that field.
+  Keep user-facing import separate from trusted internal configuration loading.
 - **BOW-12 · Update failure recovery and rollback.** Verify integrity and cover
   failed-update recovery, application slot selection, configuration migration
   and web asset compatibility.
-- **BOW-16 · Configurable AUX functionality.** Proposal. Assignments, gestures
-  and safeguards remain open.
+- **BOW-16 · Configurable AUX functionality.** Closed in Step 39.4.
+  A physical AUX configuration menu remains deferred.
+
+Review Wokwi label presentation in Step 40 alongside authenticated firmware
+and web asset updates and portable Backup & Restore.
 
 ### External integrations
 

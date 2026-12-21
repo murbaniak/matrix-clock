@@ -7,12 +7,12 @@
 #include <esp_http_server.h>
 #include <esp_mac.h>
 #include <esp_netif.h>
-#include <esp_random.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
 #include <esp_wifi_ap_get_sta_list.h>
 #include <lwip/sockets.h>
 #include <mbedtls/platform_util.h>
+#include <cstddef>
 
 namespace
 {
@@ -47,6 +47,33 @@ namespace
         ifreq device{};
         return interface && esp_netif_get_netif_impl_name(interface, device.ifr_name) == ESP_OK &&
                setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &device, sizeof(device)) == 0;
+    }
+
+    bool normalizeEndpoint(const sockaddr_storage& address, socklen_t size, uint32_t& networkAddress)
+    {
+        if (size >= offsetof(sockaddr_storage, ss_family) + sizeof(address.ss_family))
+        {
+            if (address.ss_family == AF_INET && size == sizeof(sockaddr_in))
+            {
+                sockaddr_in ipv4;
+                std::memcpy(&ipv4, &address, sizeof(ipv4));
+                networkAddress = ipv4.sin_addr.s_addr;
+                return true;
+            }
+            else if (address.ss_family == AF_INET6 && size == sizeof(sockaddr_in6))
+            {
+                sockaddr_in6 ipv6;
+                std::memcpy(&ipv6, &address, sizeof(ipv6));
+                constexpr uint8_t MappedPrefix[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+                if (std::memcmp(ipv6.sin6_addr.s6_addr, MappedPrefix, sizeof(MappedPrefix)) == 0)
+                {
+                    std::memcpy(&networkAddress, ipv6.sin6_addr.s6_addr + sizeof(MappedPrefix),
+                                sizeof(networkAddress));
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     bool headerEquals(httpd_req_t* request, const char* name, const char* expected)
@@ -90,11 +117,10 @@ bool ProvisioningPortal::start(WiFiService& service)
     if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK || !WiFi.mode(WIFI_STA))
         return false;
     std::snprintf(access.ssid, sizeof(access.ssid), "MatrixClock-%02X%02X", mac[4], mac[5]);
-    constexpr char Alphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-    uint8_t random[12];
-    esp_fill_random(random, sizeof(random));
-    for (size_t i = 0; i < sizeof(random); ++i)
-        access.password[i] = Alphabet[random[i] & 31];
+    // TODO(Step32): Remove temporary commissioning password before closing physical commissioning.
+    constexpr char CommissioningPassword[] = "Matrix123";
+    static_assert(sizeof(CommissioningPassword) <= sizeof(access.password));
+    std::memcpy(access.password, CommissioningPassword, sizeof(CommissioningPassword));
 
     if (!WiFi.mode(WIFI_AP_STA) ||
         !WiFi.softAP(access.ssid, access.password, 1, false, 2, false, WIFI_AUTH_WPA2_PSK, WIFI_CIPHER_TYPE_CCMP) ||
@@ -180,8 +206,12 @@ void ProvisioningPortal::clearScan()
     const std::lock_guard<std::mutex> lock(_lock);
     if (_scan == Scan::Running)
     {
-        esp_wifi_scan_stop();
+        const auto stopResult = esp_wifi_scan_stop();
+        Serial.printf("[WIFI DEBUG] t_us=%lld Scan stop (clear) rc=%d\n",
+                      static_cast<long long>(esp_timer_get_time()), int(stopResult));
         WiFi.scanDelete();
+        Serial.printf("[WIFI DEBUG] t_us=%lld scanDelete complete (clear)\n",
+                      static_cast<long long>(esp_timer_get_time()));
     }
     _scan = Scan::Idle;
     _count = 0;
@@ -225,16 +255,32 @@ bool ProvisioningPortal::poll(bool canScan, bool candidatePending)
     if (_scan == Scan::Requested)
     {
         _scan = Scan::Failed;
-        if (canScan && !candidatePending && WiFi.scanNetworks(true, false, false, 120) == WIFI_SCAN_RUNNING)
-            _scan = Scan::Running;
+        if (canScan && !candidatePending)
+        {
+            const auto started = esp_timer_get_time();
+            const int result = WiFi.scanNetworks(true, false, false, 120);
+            if (result == WIFI_SCAN_RUNNING)
+                _scan = Scan::Running;
+            Serial.printf("[WIFI DEBUG] t_us=%lld Scan initiation rc=%d\n",
+                          static_cast<long long>(started), result);
+        }
+        else
+            Serial.printf("[WIFI DEBUG] t_us=%lld Scan skipped allowed=%d candidate_pending=%d\n",
+                          static_cast<long long>(esp_timer_get_time()), canScan, candidatePending);
     }
     if (_scan != Scan::Running)
         return true;
     const int count = WiFi.scanComplete();
     if (count == WIFI_SCAN_RUNNING)
         return false;
+    Serial.printf("[WIFI DEBUG] t_us=%lld Scan completion result=%d\n",
+                  static_cast<long long>(esp_timer_get_time()), count);
     if (count < 0)
-        esp_wifi_scan_stop();
+    {
+        const auto stopResult = esp_wifi_scan_stop();
+        Serial.printf("[WIFI DEBUG] t_us=%lld Scan stop (failed scan) rc=%d\n",
+                      static_cast<long long>(esp_timer_get_time()), int(stopResult));
+    }
     _count = 0;
     for (int i = 0; i < count && i <= UINT8_MAX && _count < MaxNetworks; ++i)
     {
@@ -248,6 +294,8 @@ bool ProvisioningPortal::poll(bool canScan, bool candidatePending)
     }
     _scan = count < 0 ? Scan::Failed : Scan::Ready;
     WiFi.scanDelete();
+    Serial.printf("[WIFI DEBUG] t_us=%lld scanDelete complete scan_ready=%d\n",
+                  static_cast<long long>(esp_timer_get_time()), _scan == Scan::Ready);
     return true;
 }
 
@@ -297,7 +345,7 @@ int ProvisioningPortal::handle(httpd_req* request)
 
 int ProvisioningPortal::dispatch(httpd_req* request)
 {
-    sockaddr_in local{}, peer{};
+    sockaddr_storage local{}, peer{};
     socklen_t localSize = sizeof(local), peerSize = sizeof(peer);
     const auto fd = httpd_req_to_sockfd(request);
     using Phase = WiFiService::Provisioning;
@@ -307,11 +355,17 @@ int ProvisioningPortal::dispatch(httpd_req* request)
         if (!_access.address || phase == Phase::Inactive || phase == Phase::Requested)
             return reply(request, "403 Forbidden", "Provisioning inactive");
     }
+    uint32_t localNetworkAddress, peerNetworkAddress;
     if (getsockname(fd, reinterpret_cast<sockaddr*>(&local), &localSize) != 0 ||
         getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &peerSize) != 0 ||
-        local.sin_family != AF_INET || peer.sin_family != AF_INET ||
-        !ProvisioningInput::acceptsPeer(ntohl(local.sin_addr.s_addr), ntohl(peer.sin_addr.s_addr),
-                                       associated(peer.sin_addr.s_addr)))
+        !normalizeEndpoint(local, localSize, localNetworkAddress) ||
+        !normalizeEndpoint(peer, peerSize, peerNetworkAddress))
+        return reply(request, "403 Forbidden", "Provisioning interface required");
+
+    const bool peerAssociated = associated(peerNetworkAddress);
+    const auto localAddress = ntohl(localNetworkAddress);
+    const auto peerAddress = ntohl(peerNetworkAddress);
+    if (!ProvisioningInput::acceptsPeer(localAddress, peerAddress, peerAssociated))
         return reply(request, "403 Forbidden", "Provisioning interface required");
 
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
@@ -399,6 +453,12 @@ int ProvisioningPortal::dispatch(httpd_req* request)
         !ProvisioningInput::copy(input.body + 1, ssidSize, input.body + 1 + ssidSize,
                                  received - 1 - ssidSize, input.candidate))
         return reply(request, "400 Bad Request", "SSID must be 1–32 bytes and password at most 64 bytes");
-    return _service->submitCandidate(input.candidate) ? reply(request, "202 Accepted", "Verification started") :
-                                                       reply(request, "409 Conflict", "Connection in progress");
+    if (!_service->submitCandidate(input.candidate))
+        return reply(request, "409 Conflict", "Connection in progress");
+    const auto sendStarted = esp_timer_get_time();
+    const auto result = reply(request, "202 Accepted", "Verification started");
+    const auto sendCompleted = esp_timer_get_time();
+    Serial.printf("[WIFI DEBUG] t_us=%lld HTTP 202 send start, t_us=%lld send complete rc=%d\n",
+                  static_cast<long long>(sendStarted), static_cast<long long>(sendCompleted), int(result));
+    return result;
 }

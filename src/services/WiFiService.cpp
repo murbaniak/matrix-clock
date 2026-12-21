@@ -4,7 +4,9 @@
 #include "../config/ConfigurationManager.h"
 
 #include <cstring>
+#include <esp_system.h>
 #include <esp_timer.h>
+#include <esp_wifi.h>
 
 namespace
 {
@@ -12,6 +14,81 @@ namespace
     {
         using Phase = WiFiService::Provisioning;
         return state != Phase::Inactive && state != Phase::Succeeded;
+    }
+
+    void logRegulatoryDomain(const char* stage)
+    {
+        wifi_country_t country{};
+        const auto countryResult = esp_wifi_get_country(&country);
+        uint8_t primary = 0;
+        wifi_second_chan_t secondary = WIFI_SECOND_CHAN_NONE;
+        const auto channelResult = esp_wifi_get_channel(&primary, &secondary);
+
+        Serial.printf("[WIFI DEBUG] Regulatory %s idf=%s country_rc=%d channel_rc=%d\n",
+                      stage, esp_get_idf_version(), int(countryResult), int(channelResult));
+        if (countryResult == ESP_OK)
+        {
+            const char* policy = "UNKNOWN";
+            if (country.policy == WIFI_COUNTRY_POLICY_AUTO)
+                policy = "AUTO";
+            else if (country.policy == WIFI_COUNTRY_POLICY_MANUAL)
+                policy = "MANUAL";
+            Serial.printf("[WIFI DEBUG] Regulatory country=%.3s first_channel=%u channel_count=%u policy=%s\n",
+                          country.cc, unsigned(country.schan), unsigned(country.nchan), policy);
+        }
+        if (channelResult == ESP_OK)
+        {
+            const char* position = "UNKNOWN";
+            if (secondary == WIFI_SECOND_CHAN_NONE)
+                position = "NONE";
+            else if (secondary == WIFI_SECOND_CHAN_ABOVE)
+                position = "ABOVE";
+            else if (secondary == WIFI_SECOND_CHAN_BELOW)
+                position = "BELOW";
+            Serial.printf("[WIFI DEBUG] Regulatory primary_channel=%u secondary=%s\n",
+                          unsigned(primary), position);
+        }
+    }
+
+    void logStationEvent(WiFiEvent_t event, WiFiEventInfo_t info)
+    {
+        // Runs on the Arduino event task and only reads the event payload.
+        switch (event)
+        {
+            case ARDUINO_EVENT_WIFI_SCAN_DONE:
+                Serial.printf("[WIFI DEBUG] t_us=%lld Driver scan done status=%u count=%u\n",
+                              static_cast<long long>(esp_timer_get_time()),
+                              unsigned(info.wifi_scan_done.status), unsigned(info.wifi_scan_done.number));
+                break;
+            case ARDUINO_EVENT_WIFI_STA_START:
+                Serial.println("[WIFI DEBUG] STA_START");
+                break;
+            case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+                Serial.printf("[WIFI DEBUG] STA_CONNECTED channel=%u auth=%u\n",
+                              unsigned(info.wifi_sta_connected.channel),
+                              unsigned(info.wifi_sta_connected.authmode));
+                break;
+            case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+                Serial.printf("[WIFI DEBUG] STA_DISCONNECTED reason=%u\n",
+                              unsigned(info.wifi_sta_disconnected.reason));
+                break;
+            case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+                Serial.println("[WIFI DEBUG] STA_GOT_IP");
+                break;
+            case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+                Serial.println("[WIFI DEBUG] STA_LOST_IP");
+                break;
+            case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
+                Serial.printf("[WIFI DEBUG] t_us=%lld SoftAP client connected\n",
+                              static_cast<long long>(esp_timer_get_time()));
+                break;
+            case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
+                Serial.printf("[WIFI DEBUG] t_us=%lld SoftAP client disconnected\n",
+                              static_cast<long long>(esp_timer_get_time()));
+                break;
+            default:
+                break;
+        }
     }
 }
 
@@ -131,6 +208,8 @@ bool WiFiService::submitCandidate(const WiFiCredentials& candidate)
     std::strcpy(_candidate.password, candidate.password);
     _candidatePending = true;
     _lastProvisioningActivityMs = monotonicMs();
+    Serial.printf("[WIFI DEBUG] t_us=%lld Candidate queued ssid_bytes=%u password_bytes=%u\n",
+                  static_cast<long long>(esp_timer_get_time()), unsigned(ssidLength), unsigned(passwordLength));
     return true;
 }
 
@@ -281,6 +360,11 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
     if (_cancelRequested || (phase != Provisioning::Requested &&
         nowMs >= _lastProvisioningActivityMs && nowMs - _lastProvisioningActivityMs >= ProvisioningTimeoutMs))
     {
+        if (phase == Provisioning::Verifying)
+            Serial.printf("[WIFI DEBUG] t_us=%lld Verification %s elapsed_ms=%llu\n",
+                          static_cast<long long>(esp_timer_get_time()),
+                          _cancelRequested ? "cancelled" : "session expired",
+                          static_cast<unsigned long long>(nowMs - _stateStartMs));
         WiFi.disconnect(false, true);
         discardCandidate();
         _cancelRequested = false;
@@ -327,16 +411,35 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
         case Provisioning::Active:
             if (_candidatePending && scanReady && status != WL_CONNECTED)
             {
+                const auto modeBefore = WiFi.getMode();
                 STARTUP_HEAP_ONCE("wifi.candidate.begin.before");
-                WiFi.begin(_candidate.ssid, _candidate.password);
+                logRegulatoryDomain("before candidate begin");
+                const auto beginStarted = esp_timer_get_time();
+                const auto beginResult = WiFi.begin(_candidate.ssid, _candidate.password);
                 STARTUP_HEAP_ONCE("wifi.candidate.begin.after");
+                const auto modeAfter = WiFi.getMode();
                 _candidatePending = false;
+                const auto dequeued = esp_timer_get_time();
+                _candidateLastStatus = status;
                 changeState(State::Connecting);
                 _provisioning = Provisioning::Verifying;
+                Serial.printf("[WIFI DEBUG] t_us=%lld Candidate begin scan_ready=%d rc=%d "
+                              "mode_before=%d mode_after=%d status_before=%d t_us=%lld dequeued\n",
+                              static_cast<long long>(beginStarted), scanReady, int(beginResult),
+                              int(modeBefore), int(modeAfter), int(status), static_cast<long long>(dequeued));
+                Serial.printf("[WIFI DEBUG] Verification start_ms=%llu deadline_ms=%llu\n",
+                              static_cast<unsigned long long>(_stateStartMs),
+                              static_cast<unsigned long long>(_stateStartMs + _config.connectionTimeoutMs));
             }
             break;
 
         case Provisioning::Verifying:
+            if (status != _candidateLastStatus)
+            {
+                Serial.printf("[WIFI DEBUG] Candidate status %d -> %d\n",
+                              int(_candidateLastStatus), int(status));
+                _candidateLastStatus = status;
+            }
             if (status == WL_CONNECTED && WiFi.localIP() != IPAddress() && WiFi.SSID() == _candidate.ssid)
             {
                 const auto ip = WiFi.localIP();
@@ -345,11 +448,23 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
                     address = (address << 8) | ip[i];
                 STARTUP_HEAP_ONCE("wifi.candidate.ip.ready");
                 _verifiedAddress = address;
+                const auto elapsed = nowMs - _stateStartMs;
                 changeState(State::Connected);
                 _provisioning = Provisioning::Verified;
+                Serial.printf("[WIFI DEBUG] t_us=%lld Verification succeeded elapsed_ms=%llu\n",
+                              static_cast<long long>(esp_timer_get_time()),
+                              static_cast<unsigned long long>(elapsed));
+                logRegulatoryDomain("candidate verified");
             }
             else if (nowMs - _stateStartMs >= _config.connectionTimeoutMs)
             {
+                const auto finalStatus = WiFi.status();
+                const bool hasIp = WiFi.localIP() != IPAddress();
+                Serial.printf("[WIFI DEBUG] t_us=%lld Verification timed out elapsed_ms=%llu status=%d ip_available=%d\n",
+                              static_cast<long long>(esp_timer_get_time()),
+                              static_cast<unsigned long long>(nowMs - _stateStartMs),
+                              int(finalStatus), hasIp);
+                logRegulatoryDomain("candidate timeout");
                 WiFi.disconnect(false, true);
                 discardCandidate();
                 _candidateFailure = CandidateFailure::Connection;
@@ -373,12 +488,15 @@ void WiFiService::update(uint64_t nowMs)
     if (accepting && !_stationMode.load() && !_headlessSession && !_portal.running())
     {
         _portalOpen = true;
+        logRegulatoryDomain("before provisioning SoftAP startup");
         if (!_portal.start(*this))
         {
             Serial.println("[WIFI] Provisioning interface unavailable");
             _portalOpen = _portal.running();
             cancelProvisioning();
         }
+        else if (!_config.enabled)
+            logRegulatoryDomain("after portal initialized driver");
     }
     if (_portal.running() && provisioningInProgress(phase))
         scanReady = _portal.poll(accepting, candidateQueued());
@@ -452,6 +570,7 @@ void WiFiService::update(uint64_t nowMs)
                 changeState(State::Connected);
 
                 Serial.println("[WIFI] Connected");
+                logRegulatoryDomain("STA connected");
 
                 Serial.printf(
                     "[WIFI] IP address: %s\r\n",
@@ -540,6 +659,7 @@ void WiFiService::run()
 
     STARTUP_HEAP_POINT("wifi.driver.before");
     WiFi.persistent(false);
+    WiFi.onEvent(logStationEvent);
 
     if (_config.enabled)
         WiFi.mode(WIFI_STA);
@@ -548,6 +668,7 @@ void WiFiService::run()
 
     WiFi.setAutoReconnect(false);
     STARTUP_HEAP_POINT("wifi.driver.after");
+    logRegulatoryDomain("driver startup");
 
     changeState(State::Disconnected);
 
@@ -562,10 +683,27 @@ void WiFiService::run()
     TickType_t lastWakeTime =
         xTaskGetTickCount();
 
+    uint8_t lastPrimaryChannel = 0;
+    wifi_second_chan_t lastSecondaryChannel = WIFI_SECOND_CHAN_NONE;
     for (;;)
     {
         const auto now = monotonicMs();
         update(now);
+        if (provisioningInProgress(provisioning()) || _portalOpen.load())
+        {
+            uint8_t primary = 0;
+            wifi_second_chan_t secondary = WIFI_SECOND_CHAN_NONE;
+            if (esp_wifi_get_channel(&primary, &secondary) == ESP_OK &&
+                (primary != lastPrimaryChannel || secondary != lastSecondaryChannel))
+            {
+                lastPrimaryChannel = primary;
+                lastSecondaryChannel = secondary;
+                Serial.printf("[WIFI DEBUG] t_us=%lld Radio channel primary=%u secondary=%d\n",
+                              static_cast<long long>(esp_timer_get_time()), unsigned(primary), int(secondary));
+            }
+        }
+        else
+            lastPrimaryChannel = 0;
 #if MATRIX_CLOCK_HTTP
         restDevelopmentServer.updateNetwork(localAddress(), now);
 #endif

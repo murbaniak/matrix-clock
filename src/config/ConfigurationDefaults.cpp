@@ -62,8 +62,6 @@ void ConfigurationDefaults::apply(
     for (auto* foreground : {&views.indoor.foreground, &views.outdoor.foreground})
     {
         foreground->temperatureDependent = false;
-        for (auto& anchor : foreground->anchors)
-            anchor.color = MatrixColors::White;
     }
 
     config.aux.shortPress.action = AuxAction::SelectView;

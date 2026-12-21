@@ -115,6 +115,7 @@ private:
     State _state = State::Disconnected;
 
     uint64_t _stateStartMs = 0;
+    wl_status_t _candidateLastStatus = WL_IDLE_STATUS;
 
     TaskHandle_t _taskHandle = nullptr;
 

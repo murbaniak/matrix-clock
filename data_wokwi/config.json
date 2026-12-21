@@ -253,11 +253,11 @@
       "indoor": {
         "foregroundMode": "fixed",
         "temperatureGradient": [
-          {"thresholdCelsius": 10, "color": "white"},
-          {"thresholdCelsius": 16, "color": "white"},
-          {"thresholdCelsius": 21, "color": "white"},
-          {"thresholdCelsius": 25, "color": "white"},
-          {"thresholdCelsius": 30, "color": "white"}
+          {"thresholdCelsius": 10, "color": "blue"},
+          {"thresholdCelsius": 16, "color": "cyan"},
+          {"thresholdCelsius": 21, "color": "lime"},
+          {"thresholdCelsius": 25, "color": "yellow"},
+          {"thresholdCelsius": 30, "color": "red"}
         ],
         "mode": "auto",
         "durationPolicy": "timed",
@@ -297,11 +297,11 @@
       "outdoor": {
         "foregroundMode": "fixed",
         "temperatureGradient": [
-          {"thresholdCelsius": -10, "color": "white"},
-          {"thresholdCelsius": 5, "color": "white"},
-          {"thresholdCelsius": 22, "color": "white"},
-          {"thresholdCelsius": 28, "color": "white"},
-          {"thresholdCelsius": 35, "color": "white"}
+          {"thresholdCelsius": -10, "color": "blue"},
+          {"thresholdCelsius": 5, "color": "cyan"},
+          {"thresholdCelsius": 22, "color": "lime"},
+          {"thresholdCelsius": 28, "color": "yellow"},
+          {"thresholdCelsius": 35, "color": "red"}
         ],
         "mode": "auto",
         "durationPolicy": "timed",

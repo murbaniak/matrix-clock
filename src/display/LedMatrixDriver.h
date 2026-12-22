@@ -1,8 +1,8 @@
 #pragma once
 
 #include <Arduino.h>
-#include <NeoPixelBus.h>
 
+#include "RmtTxBackend.h"
 #include "BoardConfig.h"
 #include "../graphics/FrameBuffer.h"
 #include "../graphics/MatrixColor.h"
@@ -11,13 +11,17 @@
 class LedMatrixDriver
 {
 public:
+    enum class SubmissionResult : uint8_t { Accepted, Unchanged, Busy, Failed };
+
     LedMatrixDriver();
 
-    void begin();
+    bool begin();
 
-    void show(const FrameBuffer& frameBuffer);
+    bool isTransmissionComplete() const;
 
-    void clear();
+    SubmissionResult show(const FrameBuffer& frameBuffer, bool force = false);
+
+    SubmissionResult clear(bool force = false);
 
     void setBrightness(uint8_t brightness);
 
@@ -30,23 +34,15 @@ public:
 private:
 
 #ifdef WOKWI_SIMULATION
-
-    using PixelFeature = NeoGrbFeature;
-    using PixelColor   = RgbColor;
-
+    static constexpr size_t PixelBytes = 3;
 #else
-
-    using PixelFeature = NeoGrbwFeature;
-    using PixelColor   = RgbwColor;
-
+    static constexpr size_t PixelBytes = 4;
 #endif
+    static constexpr size_t PayloadBytes = BoardConfig::PIXEL_COUNT * PixelBytes;
+    mutable RmtTxBackend _backend;
 
-    using LedStrip = NeoPixelBus<
-        PixelFeature,
-        NeoEsp32Rmt0800KbpsMethod
-    >;
-
-    LedStrip _strip;
+    static void serializePixel(uint8_t* destination, const MatrixColor& color);
+    SubmissionResult submitPrepared(bool force, bool& attempted);
 
     uint8_t _brightness;
 
@@ -56,9 +52,5 @@ private:
     uint16_t physicalIndex(
         uint8_t x,
         uint8_t y
-    ) const;
-
-    PixelColor convertColor(
-        const MatrixColor& color
     ) const;
 };

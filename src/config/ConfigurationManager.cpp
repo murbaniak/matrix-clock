@@ -497,7 +497,8 @@ ConfigurationManager::replaceConfiguration(
     const ApplicationConfig& requested,
     uint32_t expectedRevision,
     const ViewRegistry& viewRegistry,
-    ValidationResult& result
+    ValidationResult& result,
+    const FlashWriteGuard* protection
 )
 {
     result.clear();
@@ -670,7 +671,7 @@ ConfigurationManager::replaceConfiguration(
     if (_configurationStorage != nullptr)
     {
         const auto storageResult = _configurationStorage->saveConfiguration(
-            saveCandidate ? *saveCandidate : candidate, viewRegistry, result);
+            saveCandidate ? *saveCandidate : candidate, viewRegistry, result, protection);
         if (storageResult != ConfigurationStorageResult::Success)
         {
             Serial.printf("[CONFIG] Configuration persistence failed, result: %u\r\n",
@@ -774,7 +775,7 @@ ConfigurationUpdateResult ConfigurationManager::commitResolvedLocation(
 }
 
 ConfigurationUpdateResult ConfigurationManager::commitBrightness(
-    const BrightnessChange& change, const ViewRegistry& registry)
+    const BrightnessChange& change, const ViewRegistry& registry, const FlashWriteGuard* protection)
 {
     const auto status = checkUpdate(_revision);
     if (status != ConfigurationUpdateResult::Success)
@@ -794,7 +795,7 @@ ConfigurationUpdateResult ConfigurationManager::commitBrightness(
 
     candidate->display.brightness.manualPercent = manual;
     candidate->display.brightness.automaticCorrectionPercent = automatic;
-    return replaceConfiguration(*candidate, _revision, registry, *validation);
+    return replaceConfiguration(*candidate, _revision, registry, *validation, protection);
 }
 
 EditableSettings ConfigurationManager::editableSettings() const
@@ -1157,7 +1158,7 @@ ConfigurationUpdateResult ConfigurationManager::acceptSettings(
 
 ConfigurationUpdateResult ConfigurationManager::persistSettings(
     uint64_t nowMs, const ViewRegistry& registry, const BrightnessChange& brightness,
-    const LocationConfig* resolved, uint64_t lookupGeneration)
+    const LocationConfig* resolved, uint64_t lookupGeneration, const FlashWriteGuard* protection)
 {
     if (resolved && !matchesResolution(*resolved, lookupGeneration))
         return ConfigurationUpdateResult::RevisionConflict;
@@ -1200,7 +1201,7 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
     if ((resolved && !_configurationStorage) ||
         !ConfigurationValidator::validate(*candidate, registry, *validation) ||
         (_configurationStorage && _configurationStorage->saveConfiguration(
-            *candidate, registry, *validation) != ConfigurationStorageResult::Success))
+            *candidate, registry, *validation, protection) != ConfigurationStorageResult::Success))
     {
         portENTER_CRITICAL(&_snapshotLock);
         _settingsSave.schedule(nowMs);
@@ -1231,7 +1232,8 @@ ConfigurationUpdateResult ConfigurationManager::persistSettings(
 }
 
 ConfigurationUpdateResult ConfigurationManager::flushForRestart(
-    uint64_t nowMs, const ViewRegistry& registry, const BrightnessChange& brightness)
+    uint64_t nowMs, const ViewRegistry& registry, const BrightnessChange& brightness,
+    const FlashWriteGuard& protection)
 {
     if (_resetLocked)
         return ConfigurationUpdateResult::ResetPending;
@@ -1240,13 +1242,14 @@ ConfigurationUpdateResult ConfigurationManager::flushForRestart(
         portENTER_CRITICAL(&_snapshotLock);
         _settingsSave.schedule(nowMs - ConfigurationSaveDelayMs);
         portEXIT_CRITICAL(&_snapshotLock);
-        return persistSettings(nowMs, registry, brightness);
+        return persistSettings(nowMs, registry, brightness, nullptr, 0, &protection);
     }
-    return commitBrightness(brightness, registry);
+    return commitBrightness(brightness, registry, &protection);
 }
 
 ConfigurationUpdateResult ConfigurationManager::factoryReset(
-    const ViewRegistry& registry, ValidationResult& validation, bool prepareOnly)
+    const ViewRegistry& registry, ValidationResult& validation, bool prepareOnly,
+    const FlashWriteGuard* protection)
 {
     using Result = ConfigurationUpdateResult;
     if (!_credentialStorage)
@@ -1278,7 +1281,7 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
     if (!ConfigurationValidator::validate(*defaults, registry, validation))
         return fail();
 
-    if (marker == ResetMarker::Clear && !_credentialStorage->setResetMarker(true))
+    if (marker == ResetMarker::Clear && !_credentialStorage->setResetMarker(true, protection))
     {
         const bool pending = _credentialStorage->resetMarker() != ResetMarker::Clear;
         portENTER_CRITICAL(&_snapshotLock);
@@ -1299,22 +1302,23 @@ ConfigurationUpdateResult ConfigurationManager::factoryReset(
     _pendingSequenceAppends = 0;
     _settingsSave.clear();
     portEXIT_CRITICAL(&_snapshotLock);
-    const auto stored = _configurationStorage->restoreFactoryConfiguration(*defaults, registry, validation);
+    const auto stored = _configurationStorage->restoreFactoryConfiguration(
+        *defaults, registry, validation, protection);
     if (stored != ConfigurationStorageResult::Success)
     {
         Serial.printf("[RESET] Default configuration write failed (%u)\r\n", static_cast<unsigned>(stored));
         return Result::ResetPending;
     }
 
-    if (_credentialStorage->clearWiFiCredentials() != CredentialStorageResult::Success ||
-        _credentialStorage->clearAdministratorCredentials() != CredentialStorageResult::Success)
+    if (_credentialStorage->clearWiFiCredentials(protection) != CredentialStorageResult::Success ||
+        _credentialStorage->clearAdministratorCredentials(protection) != CredentialStorageResult::Success)
     {
         Serial.println("[RESET] Credential removal failed");
         return Result::ResetPending;
     }
     WiFiCredentials cleared{};
     if (_credentialStorage->loadWiFiCredentials(cleared) != CredentialStorageResult::CredentialsNotFound ||
-        !_credentialStorage->setResetMarker(false))
+        !_credentialStorage->setResetMarker(false, protection))
     {
         Serial.println("[RESET] Could not verify credential removal or clear reset marker");
         return Result::ResetPending;
@@ -1365,7 +1369,7 @@ ConfigurationUpdateResult ConfigurationManager::checkUpdate(
 
 ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
     const WiFiCredentials& candidate,
-    uint32_t expectedRevision)
+    uint32_t expectedRevision, const FlashWriteGuard* protection)
 {
     const auto status = checkUpdate(expectedRevision);
     if (status != ConfigurationUpdateResult::Success)
@@ -1390,7 +1394,7 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
     if (_credentialStorage != nullptr)
     {
         const auto result =
-            _credentialStorage->saveWiFiCredentials(normalized);
+            _credentialStorage->saveWiFiCredentials(normalized, protection);
 
         if (result != CredentialStorageResult::Success)
         {

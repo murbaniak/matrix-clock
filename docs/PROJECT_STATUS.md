@@ -1,5 +1,8 @@
 # Project status
 
+The D32 software stabilization cycle is complete through D32-01.6.7.13.8.
+See the [D32 defect and acceptance record](#d32-software-stabilization).
+
 Step 39.4 and its completed substeps are closed. Functional acceptance and
 final integrated Wokwi acceptance passed, including the reported firmware
 version and percentage glyph. See the [closure record](#step-394-final-acceptance).
@@ -9,8 +12,10 @@ Step 39.3 is implemented and [open for manual acceptance](DEVELOPMENT.md#step-39
 Steps 33–37 and 38.1–38.3 are complete within their accepted software and
 Wokwi scopes. Step 38.4 and parent Step 38 are complete. The
 [software candidate](RELEASE_CANDIDATE.md) is accepted for commissioning.
-Hardware has arrived and assembly is in progress. Step 32 retains its full
-physical acceptance scope and is next.
+Step 32 remains open for final hardware assembly, peripherals, electrical
+validation, sustained resource testing and the D32-05 investigation.
+Retain diagnostics through final hardware commissioning. Step 40 is the next
+[software milestone](ROADMAP.md#firmware-maintenance-and-administration).
 
 During the earlier temporary execution order, Step 33 moved ahead of Step 32
 while hardware delivery was pending. The [REST design](REST_API.md) and
@@ -5345,9 +5350,9 @@ passed (12/12). Step 39.2 and BOW-02 are complete.
 The sequence editor usability issue remains open for a separate design
 decision. Removing an Automatic-mode view from the sequence blocks Apply
 until its mode is changed. Current validation is consistent with the
-configuration contract. Step 32 commissioning remains open, including the RMT
-persistence corruption investigation and the separate historical pre-POST
-restart stall.
+configuration contract. Step 32 commissioning remains open. See the
+[D32 defect and acceptance record](#d32-software-stabilization) for the
+later LED transmission and restart recovery evidence.
 
 ### Step 39.3 outdoor humidity and atmospheric pressure
 
@@ -5432,6 +5437,35 @@ remain available and default to disabled.
 Wokwi compilation and smoke tests DC11–DC21 passed. The Production build
 and enabled optional tracing paths remain unverified. Independent host
 tests were not executed for this diagnostic cleanup record.
+
+### D32 software stabilization
+
+| Defect | Disposition |
+| --- | --- |
+| D32-01 | CLOSED — LED corruption during flash operations. The accepted implementation uses modern RMT TX and coordinated flash protection. |
+| D32-02 | CLOSED — Default colour palette restored. |
+| D32-03 | CLOSED — Not a defect. |
+| D32-04 | CLOSED — Web UI configuration synchronization. |
+| D32-05 | OPEN, deferred — Transient minimum free heap of 6,792 bytes against the unchanged 8,192-byte threshold. |
+
+The root causes of the original RMT corruption and the low-heap observation
+remain unproven. Temporary Wokwi logic analyzer instrumentation was removed.
+
+Standard Wokwi and native builds passed. User-executed Wokwi migration smoke
+tests, configuration-preserving native deployment and startup smoke tests
+passed. User-executed native regression results follow.
+
+| Check | Result | Observations |
+| --- | --- | --- |
+| NR-01 Display integrity | PASS | None |
+| NR-02 Weather synchronization | PASS | None |
+| NR-03 Apply and Discard | PASS | None |
+| NR-04 Temperature conversion | PASS | None |
+| NR-05 Inactive gradient | PASS | None |
+| NR-06 Restart recovery | PASS | None |
+
+The forced deferred-reconciliation timeout path was not explicitly verified.
+Native deployment negative paths and rollback were not exercised.
 
 ### Step 39.4 final acceptance
 

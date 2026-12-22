@@ -13,6 +13,7 @@
 #include "ProvisioningPortal.h"
 
 class ConfigurationManager;
+class FlashWriteCoordinator;
 
 class WiFiService
 {
@@ -64,7 +65,7 @@ public:
     bool copyProvisioningAccess(ProvisioningAccess& access) const { return _portal.copyAccess(access); }
     uint32_t provisionedAddress() const { return _verifiedAddress.load(); }
     uint32_t provisioningSuccessId() const { return _provisioningSuccessId.load(); }
-    void commitVerifiedCandidate(ConfigurationManager& manager);
+    void commitVerifiedCandidate(ConfigurationManager& manager, FlashWriteCoordinator& flashWriteCoordinator);
 
     uint32_t localAddress() const { return _localAddress.load(std::memory_order_relaxed); }
 

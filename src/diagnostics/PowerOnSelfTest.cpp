@@ -1,5 +1,6 @@
 
 #include <Arduino.h>
+#include <esp_timer.h>
 
 #include "PowerOnSelfTest.h"
 
@@ -16,39 +17,81 @@ PowerOnSelfTest::PowerOnSelfTest(
 {
 }
 
-void PowerOnSelfTest::show()
+bool PowerOnSelfTest::waitForTransmission(int64_t deadlineUs) const
 {
-    _driver.show(_frameBuffer);
+    while (esp_timer_get_time() < deadlineUs)
+    {
+        if (_driver.isTransmissionComplete())
+            return esp_timer_get_time() < deadlineUs;
+        vTaskDelay(1);
+    }
+    return false;
 }
 
-void PowerOnSelfTest::testMatrixColorChannels()
+bool PowerOnSelfTest::sendFrame(const char* stage, bool clear)
+{
+    using Result = LedMatrixDriver::SubmissionResult;
+    const int64_t deadlineUs = esp_timer_get_time() + TransmissionTimeoutUs;
+    const char* reason = "transmitter did not become ready within 250 ms";
+    while (waitForTransmission(deadlineUs))
+    {
+        const auto result = clear ? _driver.clear(true) : _driver.show(_frameBuffer, true);
+        if (result == Result::Busy)
+        {
+            reason = "submission still busy at the 250 ms deadline";
+            vTaskDelay(1);
+            continue;
+        }
+        if (result == Result::Accepted)
+        {
+            if (waitForTransmission(deadlineUs))
+                return true;
+            reason = "transmission completion not confirmed within 250 ms";
+        }
+        else
+        {
+            reason = result == Result::Unchanged ? "required physical refresh was skipped"
+                                                 : "transmission submission failed";
+        }
+        break;
+    }
+    Serial.printf("[POST] ERROR: %s: %s\r\n", stage, reason);
+    return false;
+}
+
+bool PowerOnSelfTest::testMatrixColorChannels()
 {
     Serial.println("[POST] Testing RED");
 
     _graphics.clear(MatrixColors::Red);
-    show();
+    if (!sendFrame("RED"))
+        return false;
     delay(_config.MatrixColorDurationMs);
 
     Serial.println("[POST] Testing GREEN");
 
     _graphics.clear(MatrixColors::Green);
-    show();
+    if (!sendFrame("GREEN"))
+        return false;
     delay(_config.MatrixColorDurationMs);
 
     Serial.println("[POST] Testing BLUE");
 
     _graphics.clear(MatrixColors::Blue);
-    show();
+    if (!sendFrame("BLUE"))
+        return false;
     delay(_config.MatrixColorDurationMs);
 
     Serial.println("[POST] Testing WHITE");
 
     _graphics.clear(MatrixColors::White);
-    show();
+    if (!sendFrame("WHITE"))
+        return false;
     delay(_config.MatrixColorDurationMs);
+    return true;
 }
 
-void PowerOnSelfTest::testCornerPixels()
+bool PowerOnSelfTest::testCornerPixels()
 {
     Serial.println("[POST] Testing matrix corners");
 
@@ -78,12 +121,13 @@ void PowerOnSelfTest::testCornerPixels()
         MatrixColors::White
     );
 
-    show();
-
+    if (!sendFrame("matrix corners"))
+        return false;
     delay(_config.cornerDurationMs);
+    return true;
 }
 
-void PowerOnSelfTest::testColumnSweep()
+bool PowerOnSelfTest::testColumnSweep()
 {
     Serial.println("[POST] Testing column mapping");
 
@@ -100,18 +144,19 @@ void PowerOnSelfTest::testColumnSweep()
             MatrixColors::White
         );
 
-        show();
-
+        if (!sendFrame("column mapping"))
+            return false;
         delay(_config.sweepStepMs);
     }
+    return true;
 }
 
-void PowerOnSelfTest::run()
+bool PowerOnSelfTest::run()
 {
     if (!_config.enabled)
     {
         Serial.println("[POST] Disabled");
-        return;
+        return true;
     }
 
     const uint32_t startedAt = millis();
@@ -143,26 +188,19 @@ void PowerOnSelfTest::run()
         static_cast<unsigned>(_config.brightness)
     );
 
-    if (_config.testMatrixColors)
+    bool success = (!_config.testMatrixColors || testMatrixColorChannels()) &&
+                   (!_config.testCorners || testCornerPixels()) &&
+                   (!_config.testSweep || testColumnSweep());
+    if (success)
     {
-        testMatrixColorChannels();
+        _graphics.clear();
+        success = sendFrame("final black frame", true);
     }
-
-    if (_config.testCorners)
-    {
-        testCornerPixels();
-    }
-
-    if (_config.testSweep)
-    {
-        testColumnSweep();
-    }
-
-    _graphics.clear();
-    show();
 
     // Restore normal application brightness.
     _driver.setBrightness(previousBrightness);
+    if (!success)
+        return false;
 
     Serial.printf(
         "[POST] Sequence completed in %lu ms\r\n",
@@ -174,4 +212,5 @@ void PowerOnSelfTest::run()
     Serial.println("[POST] Visual inspection required");
     Serial.println("============================");
     Serial.println();
+    return true;
 }

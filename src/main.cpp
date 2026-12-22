@@ -6,6 +6,7 @@
 #include <esp_heap_caps.h>
 #include "config/BrightnessChanges.h"
 #include "config/ConfigurationMailbox.h"
+#include "core/FlashWriteCoordinator.h"
 #include "core/OperationScheduler.h"
 #include <bootloader_random.h>
 #include <esp_random.h>
@@ -69,8 +70,9 @@
 // Event infrastructure
 // --------------------------------------------------
 
-ConfigurationStorage configurationStorage;
-CredentialStorage credentialStorage;
+static FlashWriteCoordinator flashWriteCoordinator;
+ConfigurationStorage configurationStorage(flashWriteCoordinator);
+CredentialStorage credentialStorage(flashWriteCoordinator);
 
 ConfigurationManager configurationManager(
     configurationStorage,
@@ -133,6 +135,7 @@ DisplayEngine displayEngine(
     frameBuffer,
     graphics,
     display,
+    flashWriteCoordinator,
     eventDispatcher,
     viewRegistry,
     displaySequence
@@ -215,7 +218,7 @@ void applyDisplaySettings()
 // Hardware initialization
 // --------------------------------------------------
 
-void initializeHardware()
+bool initializeHardware()
 {
     using namespace BoardConfig;
 
@@ -231,12 +234,15 @@ void initializeHardware()
     Serial.flush();
 #endif
     STARTUP_HEAP_POINT("led.begin");
-    display.begin();
+    const bool displayReady = display.begin();
     STARTUP_HEAP_POINT("led.end");
+    if (!displayReady)
+        return false;
 
     display.setBrightness(
         BoardConfig::LED_DEFAULT_BRIGHTNESS
     );
+    return true;
 }
 
 // --------------------------------------------------
@@ -568,6 +574,38 @@ bool initializeApplicationConfiguration()
 // Storage initialization
 // --------------------------------------------------
 
+static bool drainStartupLedTransmission()
+{
+    constexpr int64_t SettleUs = 1000;
+    const auto deadlineUs = esp_timer_get_time() + PowerOnSelfTest::TransmissionTimeoutUs;
+
+    while (esp_timer_get_time() < deadlineUs)
+    {
+        if (display.isTransmissionComplete())
+        {
+            const auto settledAtUs = esp_timer_get_time() + SettleUs;
+            if (settledAtUs >= deadlineUs)
+                return false;
+            while (esp_timer_get_time() < settledAtUs)
+                vTaskDelay(1);
+            return esp_timer_get_time() < deadlineUs &&
+                   display.isTransmissionComplete() &&
+                   esp_timer_get_time() < deadlineUs;
+        }
+        vTaskDelay(1);
+    }
+    return false;
+}
+
+[[noreturn]] static void abortLedStartup(const char* stage, const char* reason)
+{
+    Serial.printf("[STARTUP] ERROR: %s: %s; startup halted before storage initialization\r\n",
+                  stage, reason);
+    // Returning from setup would allow Arduino to enter the persistence loop.
+    for (;;)
+        vTaskDelay(pdMS_TO_TICKS(1000));
+}
+
 void initializeConfigurationStorage()
 {
     STARTUP_HEAP_POINT("littlefs.before");
@@ -625,7 +663,8 @@ void setup()
     Serial.println("========================");
 
     // Initialize hardware.
-    initializeHardware();
+    if (!initializeHardware())
+        abortLedStartup("LED initialization", "backend setup or initial black-frame submission failed");
 
     // POST runs synchronously before the display
     // task takes ownership of the graphics subsystem.
@@ -635,12 +674,18 @@ void setup()
     Serial.flush();
 #endif
     STARTUP_HEAP_POINT("post.before");
-    post.run();
+    const bool postSucceeded = post.run();
     STARTUP_HEAP_POINT("post.after");
+    if (!postSucceeded)
+        abortLedStartup("POST", "required LED transmission failed");
 #if defined(WOKWI_SIMULATION)
     Serial.println("[STARTUP] POST complete");
     Serial.flush();
 #endif
+
+    // Both POST paths converge here before storage can touch flash.
+    if (!drainStartupLedTransmission())
+        abortLedStartup("LED drain", "quiescence not confirmed after settling within 250 ms");
 
     // Initialize graphics.
 
@@ -676,7 +721,9 @@ void setup()
     if (!initializeApplicationConfiguration())
     {
         Serial.println("[APP] Configuration initialization failed");
-        return;
+        // Startup storage must not be used by the runtime loop without a display task.
+        for (;;)
+            vTaskDelay(pdMS_TO_TICKS(1000));
     }
 
     STARTUP_HEAP_POINT("configuration.and.services.after");
@@ -692,9 +739,12 @@ void setup()
             "[APP] ERROR: Display engine failed"
         );
 
-        return;
+        for (;;)
+            vTaskDelay(pdMS_TO_TICKS(1000));
     }
 
+    configurationStorage.enableRuntimeWriteProtection();
+    credentialStorage.enableRuntimeWriteProtection();
     STARTUP_HEAP_POINT("display.task.after");
     if (!buttonService.begin())
         Serial.println("[APP] ButtonService could not start");
@@ -747,11 +797,25 @@ void loop()
         return permit;
     };
 
-    const auto runFactoryReset = []()
+    // The caller keeps protection through result handling and any successful reboot.
+    const auto runSystemPersistence = [](bool factoryReset, uint64_t nowMs,
+                                         const BrightnessChange& brightness, FlashWriteGuard& protection)
     {
+        if (!factoryReset && configurationManager.resetLocked())
+            return ConfigurationUpdateResult::ResetPending;
+
+        protection = flashWriteCoordinator.acquire();
+        if (!protection)
+            return ConfigurationUpdateResult::PersistenceFailed;
+
+        if (!factoryReset)
+            return configurationManager.flushForRestart(nowMs, viewRegistry, brightness, protection);
+
         auto validation = std::unique_ptr<ValidationResult>(new (std::nothrow) ValidationResult{});
-        return validation ? configurationManager.factoryReset(viewRegistry, *validation)
-                          : ConfigurationUpdateResult::PersistenceFailed;
+        if (!validation)
+            return ConfigurationUpdateResult::PersistenceFailed;
+
+        return configurationManager.factoryReset(viewRegistry, *validation, false, &protection);
     };
     const auto reboot = []()
     {
@@ -800,8 +864,8 @@ void loop()
                     configurationMailbox.suspend();
                     const auto pendingBrightness = brightnessChanges.freeze();
                     const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
-                    const auto status = factoryReset ? runFactoryReset() :
-                        configurationManager.flushForRestart(now, viewRegistry, pendingBrightness);
+                    FlashWriteGuard rebootProtection;
+                    const auto status = runSystemPersistence(factoryReset, now, pendingBrightness, rebootProtection);
                     const bool resetPending = factoryReset && configurationManager.resetLocked();
                     if (factoryReset && (resetPending || status == Result::Success))
                         brightnessChanges.discard();
@@ -911,16 +975,11 @@ void loop()
             restDevelopmentServer.permit(false);
 #endif
             const auto pendingBrightness = brightnessChanges.freeze();
-            if (request.operation == SystemOperation::Restart)
-            {
-                status = configurationManager.flushForRestart(requestTime, viewRegistry, pendingBrightness);
-            }
-            else
-            {
-                status = runFactoryReset();
-                if (configurationManager.resetLocked() || status == ConfigurationUpdateResult::Success)
-                    brightnessChanges.discard();
-            }
+            FlashWriteGuard rebootProtection;
+            const bool factoryReset = request.operation != SystemOperation::Restart;
+            status = runSystemPersistence(factoryReset, requestTime, pendingBrightness, rebootProtection);
+            if (factoryReset && (configurationManager.resetLocked() || status == ConfigurationUpdateResult::Success))
+                brightnessChanges.discard();
 
             systemPermit.reset();
             if (status == ConfigurationUpdateResult::Success)
@@ -1055,7 +1114,7 @@ void loop()
     }
 
     if (!configurationManager.resetLocked())
-        wifiService.commitVerifiedCandidate(configurationManager);
+        wifiService.commitVerifiedCandidate(configurationManager, flashWriteCoordinator);
 
     static WeatherService::Resolution pendingLocation{};
     static uint64_t nextLocationSaveMs = 0;

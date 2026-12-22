@@ -5,6 +5,8 @@
 
 struct ApplicationConfig;
 
+class FlashWriteCoordinator;
+class FlashWriteGuard;
 class ValidationResult;
 class ViewRegistry;
 
@@ -32,7 +34,10 @@ enum class ConfigurationStorageResult : uint8_t
 class ConfigurationStorage
 {
 public:
-    ConfigurationStorage() = default;
+    explicit ConfigurationStorage(FlashWriteCoordinator& flashWriteCoordinator);
+
+    // Called by the application owner once the display task can service requests.
+    void enableRuntimeWriteProtection();
 
     bool begin();
 
@@ -51,11 +56,13 @@ public:
         uint16_t* sourceVersion = nullptr
     );
 
+    // A supplied guard must stay valid through the entire synchronous call.
     ConfigurationStorageResult save(
         const char* path,
         const ApplicationConfig& configuration,
         const ViewRegistry& registry,
-        ValidationResult& validation
+        ValidationResult& validation,
+        const FlashWriteGuard* protection = nullptr
     );
 
     ConfigurationStorageResult loadConfiguration(
@@ -68,14 +75,19 @@ public:
 
     ConfigurationStorageResult restoreFactoryConfiguration(
         const ApplicationConfig& configuration, const ViewRegistry& registry,
-        ValidationResult& validation);
+        ValidationResult& validation, const FlashWriteGuard* protection = nullptr);
 
     ConfigurationStorageResult saveConfiguration(
         const ApplicationConfig& configuration,
         const ViewRegistry& registry,
-        ValidationResult& validation
+        ValidationResult& validation,
+        const FlashWriteGuard* protection = nullptr
     );
 
 private:
+    bool protectWrite(FlashWriteGuard& acquired, const FlashWriteGuard* protection);
+
+    FlashWriteCoordinator& _flashWriteCoordinator;
+    bool _runtimeWriteProtection = false;
     bool _available = false;
 };

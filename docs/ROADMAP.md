@@ -148,8 +148,8 @@ Manual Wokwi acceptance passed, including the TextView scrolling corrections.
 
 **Step 37.4.1 — LED transmission and flash persistence diagnostics.** Complete.
 One Wokwi GPIO23 capture confirms overlength frames and nontrivial repeat
-patterns. Flash/RMT timing correlation and physical hardware verification
-remain open in [Step 32](HARDWARE.md#led-transmission-and-persistence).
+patterns. D32 closed the LED corruption defect after regression acceptance.
+Final physical commissioning remains in Step 32.
 
 **Step 37.5 — Integration and final validation.** Complete. All 12
 [manual integration scenarios](DEVELOPMENT.md#step-375-manual-integration-acceptance)
@@ -167,16 +167,14 @@ work in Wokwi while Step 32 waits for the physical bench.
 | 38.2 | Wi-Fi notification lifecycle and readability. Complete. WIFI-01 through WIFI-12 passed. |
 | 38.3 | Release input cleanup. Complete. Temporary AUX reboot removed and AUX-01 through AUX-10 passed. |
 | 38.4 | Complete. Software release candidate and documentation reconciliation accepted. Parent Step 38 is complete. |
-| 32 | Next execution milestone. Physical hardware integration and validation awaits assembly. |
+| 32 | Open for final hardware assembly, peripherals, electrical validation, sustained resource testing and D32-05 investigation. |
 | 39 | Necessary hardware-driven corrections (provisional). |
 
 Step 38 establishes the software release candidate. Step 32 supplies physical
 validation evidence, and Step 39 covers necessary hardware-driven corrections.
-Finalize the Version 1.0 scope after physical validation. Provisional later
-activities are Step 40 (firmware maintenance and administration), Step 41
-(product documentation) and Step 42 (final product integration and Version
-1.0 release). Numbering, implementation scope and release gates for Steps
-40–42 require approval.
+Finalize the Version 1.0 scope after physical validation. Step 40 is the
+next software milestone. Step 41 (product documentation) and Step 42
+(final product integration and Version 1.0 release) remain pending.
 
 Existing Step 32 findings and post-release items retain their scope.
 
@@ -420,15 +418,18 @@ optional design considerations.
 
 Step 39.4 and its completed substeps, including the diagnostic cleanup,
 are closed. Functional and final integrated Wokwi acceptance passed.
-The physical AUX configuration menu remains deferred. The next active
-milestone is Step 32 hardware assembly, commissioning and validation.
+The physical AUX configuration menu remains deferred. The D32 software
+cycle is complete. Step 32 commissioning continues with diagnostics retained
+until final hardware commissioning.
 [Step 39.4 acceptance](PROJECT_STATUS.md#step-394-final-acceptance)
 
 ### Firmware maintenance and administration
 
-BOW-07 through BOW-12 form a coordinated workstream requiring design approval.
-Local authenticated updates are the proposed starting point. Cloud-based
-distribution is outside the current scope.
+Step 40 is the next software milestone and covers structured version
+management, OTA updates, portable configuration Backup & Restore, security
+and recovery. Detailed architecture and sequencing remain to be finalized.
+BOW-07 through BOW-12 form the coordinated workstream. Local authenticated
+updates are the proposed starting point.
 
 - **BOW-07 · OTA firmware updates.** Review the existing implementation and
   design routine updates without serial access. The dual-slot layout establishes
@@ -498,8 +499,8 @@ sources. Maintain editable document sources alongside them.
 ### Technical debt and conditional improvements
 
 Keep [physical findings](HARDWARE.md#step-32-commissioning-order) separate from
-feature scope. RMT transmission correction, the historical pre-POST restart
-stall investigation, further heap and stack optimization,
+feature scope. The historical pre-POST restart stall investigation, D32-05
+and further measured heap and stack work,
 acquisition task liveness and recovery, BH1750 power-down and native storage
 corrections remain conditional on physical findings. Shared measurement expiry
 is complete. Future REST operations must preserve the configuration ownership

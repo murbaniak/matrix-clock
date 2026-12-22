@@ -1,6 +1,6 @@
 # Development
 
-Use PlatformIO with the Arduino ESP32 framework. The project declares NeoPixelBus, BH1750, ArduinoJson and Adafruit BME280 in [platformio.ini](../platformio.ini). The last recorded builds resolved Espressif32 8.0.0 and Arduino ESP32 3.3.12. The dependency declarations are unpinned, so record what resolves when reproducing a build.
+Use PlatformIO with the Arduino ESP32 framework. The project declares BH1750, ArduinoJson and Adafruit BME280 in [platformio.ini](../platformio.ini). The last recorded builds resolved Espressif32 8.0.0 and Arduino ESP32 3.3.12. The dependency declarations are unpinned, so record what resolves when reproducing a build.
 
 ```powershell
 pio run -e esp32dev
@@ -77,10 +77,11 @@ matching layout and active app slot, use a firmware-only update path.
 PlatformIO's serial firmware upload also installs boot components and OTA
 initialization and targets `app0`. Confirm that this is the intended boot
 state before using it on a previously deployed device. `uploadfs` replaces
-all LittleFS contents, including existing settings and their backup. Use it
-only for intentional filesystem installation or recovery, then restore
-settings through a supported configuration path. Keep credentials and
-backups outside Git.
+the entire LittleFS partition with the build image, including packaged
+defaults in place of the device's settings and backup. Reserve it for
+initial installation or intentional replacement. Use the
+[configuration-preserving workflow](#configuration-preserving-native-deployment)
+for routine Web UI asset updates. Keep credentials and backups outside Git.
 
 If a deployment fails, save serial output and check the port, flash capacity,
 partition table and image identities before retrying. Re-enter the serial
@@ -95,6 +96,43 @@ for an explicitly chosen recovery that can lose all persistent data.
 
 The layout reserves two OTA slots. Physical OTA update and rollback remain
 unverified, so serial is the commissioning and recovery path for this candidate.
+
+### Configuration-preserving native deployment
+
+Build the native LittleFS image before running
+[`prepare_native_deployment.ps1`](../scripts/prepare_native_deployment.ps1).
+Pass the device serial port as `-Port` and an external backup workspace as
+`-OutputRoot` (defaults to the per-user local application data directory
+under `MatrixClock\Deployments`). `-Environment` defaults to `esp32dev` and
+selects the PlatformIO image and printed firmware upload command.
+`-ExpectedSchema` defaults to 24. Specify the actual port explicitly.
+
+1. The script reads the device partition table and checks the `spiffs`
+   entry at `0x3D0000` for a size of 131,072 bytes. It saves the raw
+   LittleFS backup as `littlefs-backup.bin` in a unique run directory and
+   records its SHA-256. Keep that backup outside Git.
+2. It extracts the device and build images separately. It checks the schema
+   in the device's required `config.json`, optional `config.backup.json`,
+   and the build's `config.json`. It starts with the device's files and
+   replaces only `app.js.gz`, `index.html.gz`, `provision.html.gz` and
+   `styles.css.gz`. Both device configuration files are preserved byte for
+   byte when present.
+3. It builds `deployment.bin`, checks its size, re-extracts it to compare
+   inventory and file hashes, checks the original backup hash, and writes
+   `deployment-manifest.json`. Preparation performs no flash writes and
+   can leave the ESP32 in bootloader mode until reset.
+4. Review the manifest and target. Run the printed firmware upload command
+   if a compatible firmware update is needed, then explicitly run the
+   printed filesystem upload command to write `deployment.bin` at
+   `0x3D0000`. Reset if needed and verify startup, configuration and the Web
+   UI. Filesystem deployment leaves NVS credentials untouched.
+5. To roll back the filesystem, verify the original backup hash and
+   compatible partition layout, then explicitly run the printed filesystem
+   rollback command to restore `littlefs-backup.bin` at the same address.
+   Restore compatible firmware separately if needed.
+
+Normal preparation and deployment smoke tests passed. Negative paths and
+rollback remain unexercised.
 
 ### Migrating a physical device to Step 24.1
 

@@ -27,6 +27,13 @@ current asset cap. The current packaged footprint was validated separately.
 See the [current acceptance record](PROJECT_STATUS.md#step-39325-asynchronous-mutations-and-resource-serialization) and
 [flash layout](HARDWARE.md#flash-layout).
 
+LittleFS configuration transactions and NVS credential mutations use
+[coordinated flash protection](ARCHITECTURE.md#led-transmission-and-flash-coordination).
+Restart and factory reset also use this coordination. For Web UI asset
+updates on a configured device, use the
+[configuration-preserving deployment workflow](DEVELOPMENT.md#configuration-preserving-native-deployment)
+to retain the primary configuration and any existing backup.
+
 ## Credentials
 
 [CredentialStorage](../src/config/CredentialStorage.cpp) stores both the Wi-Fi

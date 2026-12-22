@@ -207,10 +207,10 @@ void ProvisioningPortal::clearScan()
     if (_scan == Scan::Running)
     {
         const auto stopResult = esp_wifi_scan_stop();
-        Serial.printf("[WIFI DEBUG] t_us=%lld Scan stop (clear) rc=%d\n",
+        Serial.printf("[WIFI DEBUG] t_us=%lld Scan stop (clear) rc=%d\r\n",
                       static_cast<long long>(esp_timer_get_time()), int(stopResult));
         WiFi.scanDelete();
-        Serial.printf("[WIFI DEBUG] t_us=%lld scanDelete complete (clear)\n",
+        Serial.printf("[WIFI DEBUG] t_us=%lld scanDelete complete (clear)\r\n",
                       static_cast<long long>(esp_timer_get_time()));
     }
     _scan = Scan::Idle;
@@ -261,11 +261,11 @@ bool ProvisioningPortal::poll(bool canScan, bool candidatePending)
             const int result = WiFi.scanNetworks(true, false, false, 120);
             if (result == WIFI_SCAN_RUNNING)
                 _scan = Scan::Running;
-            Serial.printf("[WIFI DEBUG] t_us=%lld Scan initiation rc=%d\n",
+            Serial.printf("[WIFI DEBUG] t_us=%lld Scan initiation rc=%d\r\n",
                           static_cast<long long>(started), result);
         }
         else
-            Serial.printf("[WIFI DEBUG] t_us=%lld Scan skipped allowed=%d candidate_pending=%d\n",
+            Serial.printf("[WIFI DEBUG] t_us=%lld Scan skipped allowed=%d candidate_pending=%d\r\n",
                           static_cast<long long>(esp_timer_get_time()), canScan, candidatePending);
     }
     if (_scan != Scan::Running)
@@ -273,12 +273,12 @@ bool ProvisioningPortal::poll(bool canScan, bool candidatePending)
     const int count = WiFi.scanComplete();
     if (count == WIFI_SCAN_RUNNING)
         return false;
-    Serial.printf("[WIFI DEBUG] t_us=%lld Scan completion result=%d\n",
+    Serial.printf("[WIFI DEBUG] t_us=%lld Scan completion result=%d\r\n",
                   static_cast<long long>(esp_timer_get_time()), count);
     if (count < 0)
     {
         const auto stopResult = esp_wifi_scan_stop();
-        Serial.printf("[WIFI DEBUG] t_us=%lld Scan stop (failed scan) rc=%d\n",
+        Serial.printf("[WIFI DEBUG] t_us=%lld Scan stop (failed scan) rc=%d\r\n",
                       static_cast<long long>(esp_timer_get_time()), int(stopResult));
     }
     _count = 0;
@@ -294,7 +294,7 @@ bool ProvisioningPortal::poll(bool canScan, bool candidatePending)
     }
     _scan = count < 0 ? Scan::Failed : Scan::Ready;
     WiFi.scanDelete();
-    Serial.printf("[WIFI DEBUG] t_us=%lld scanDelete complete scan_ready=%d\n",
+    Serial.printf("[WIFI DEBUG] t_us=%lld scanDelete complete scan_ready=%d\r\n",
                   static_cast<long long>(esp_timer_get_time()), _scan == Scan::Ready);
     return true;
 }
@@ -458,7 +458,7 @@ int ProvisioningPortal::dispatch(httpd_req* request)
     const auto sendStarted = esp_timer_get_time();
     const auto result = reply(request, "202 Accepted", "Verification started");
     const auto sendCompleted = esp_timer_get_time();
-    Serial.printf("[WIFI DEBUG] t_us=%lld HTTP 202 send start, t_us=%lld send complete rc=%d\n",
+    Serial.printf("[WIFI DEBUG] t_us=%lld HTTP 202 send start, t_us=%lld send complete rc=%d\r\n",
                   static_cast<long long>(sendStarted), static_cast<long long>(sendCompleted), int(result));
     return result;
 }

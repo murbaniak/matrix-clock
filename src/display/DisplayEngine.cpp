@@ -3,6 +3,7 @@
 #include "../config/BrightnessOverlayConfig.h"
 #include "BrightnessAdjustment.h"
 #include "../config/ViewsConfig.h"
+#include "../core/FlashWriteCoordinator.h"
 #include "../app/AppEvents.h"
 #include "../app/InputController.h"
 #include "../services/ButtonService.h"
@@ -15,6 +16,10 @@
 namespace
 {
     constexpr uint32_t TargetFps = 30;
+    constexpr int64_t TransmissionSettleUs = 1000;
+#if MATRIX_FLASH_RESUME_HOLDOFF_MS > 0
+    constexpr uint64_t FlashResumeHoldoffUs = uint64_t{MATRIX_FLASH_RESUME_HOLDOFF_MS} * 1000;
+#endif
     constexpr uint32_t TemporaryStaticDurationMs = 5000;
     constexpr size_t SequenceSlotCount = DisplaySequence::MaxEntries + NormalViewCount;
 
@@ -33,6 +38,7 @@ DisplayEngine::DisplayEngine(
     FrameBuffer& frameBuffer,
     Graphics& graphics,
     LedMatrixDriver& driver,
+    FlashWriteCoordinator& flashWriteCoordinator,
     EventDispatcher& eventDispatcher,
     const ViewRegistry& viewRegistry,
     DisplaySequence& displaySequence
@@ -40,6 +46,7 @@ DisplayEngine::DisplayEngine(
     : _frameBuffer(frameBuffer),
       _graphics(graphics),
       _driver(driver),
+      _flashWriteCoordinator(flashWriteCoordinator),
       _eventDispatcher(eventDispatcher),
       _viewRegistry(viewRegistry),
       _displaySequence(displaySequence),
@@ -777,7 +784,7 @@ bool DisplayEngine::frameChanged() const
     return false;
 }
 
-void DisplayEngine::saveFrame()
+void DisplayEngine::saveFrame(bool blankOutput)
 {
     const MatrixColor* pixels =
         _frameBuffer.data();
@@ -786,7 +793,7 @@ void DisplayEngine::saveFrame()
          i < FrameBuffer::PixelCount;
          ++i)
     {
-        _previousFrame[i] = pixels[i];
+        _previousFrame[i] = blankOutput ? MatrixColors::Black : pixels[i];
     }
 
     _previousBrightness =
@@ -1044,6 +1051,73 @@ bool DisplayEngine::configureBrightness(
 // Main rendering task
 // --------------------------------------------------
 
+bool DisplayEngine::processFlashWriteCoordination()
+{
+    using State = FlashWriteCoordinator::State;
+    const auto status = _flashWriteCoordinator.status();
+    switch (status.state)
+    {
+        case State::Idle:
+#if MATRIX_FLASH_RESUME_HOLDOFF_MS > 0
+            if (_flashResumeHoldoffActive)
+            {
+                const auto nowUs = static_cast<uint64_t>(esp_timer_get_time());
+                if (nowUs - _flashResumeHoldoffStartedUs < FlashResumeHoldoffUs)
+                    return false;
+                _flashResumeHoldoffActive = false;
+            }
+#endif
+            return true;
+
+        case State::DrainRequested:
+#if MATRIX_FLASH_PROTECTION_TRACE
+            FlashProtectionTrace::record(FlashProtectionTrace::Kind::AdmissionClosed, status.generation);
+#endif
+            if (_completedDrainGeneration != status.generation)
+            {
+                if (!_driver.isTransmissionComplete())
+                    return false;
+                _completedDrainGeneration = status.generation;
+                _drainReadyAtUs = esp_timer_get_time() + TransmissionSettleUs;
+#if MATRIX_FLASH_PROTECTION_TRACE
+                FlashProtectionTrace::record(FlashProtectionTrace::Kind::BackendReady, status.generation);
+#endif
+            }
+            if (esp_timer_get_time() >= _drainReadyAtUs)
+            {
+                if (_driver.isTransmissionComplete())
+                    _flashWriteCoordinator.acknowledgeDrain(status.generation);
+                else
+                    _completedDrainGeneration = 0;
+            }
+            return false;
+
+        case State::Protected:
+            return false;
+
+        case State::ResumeRequested:
+            if (!_flashWriteCoordinator.completeResume(status.generation))
+                return false;
+            _forcePhysicalRefresh = true;
+#if MATRIX_FLASH_RESUME_HOLDOFF_MS > 0
+            _flashResumeHoldoffStartedUs = static_cast<uint64_t>(esp_timer_get_time());
+            _flashResumeHoldoffActive = true;
+            return false;
+#else
+            // A new request can arrive this frame, but only this task can
+            // acknowledge it, after polling completion again for its generation.
+            return true;
+#endif
+    }
+    return false;
+}
+
+bool DisplayEngine::pendingRefreshReady() const
+{
+    return (!_forcePhysicalRefresh || _driver.isTransmissionComplete()) &&
+        _flashWriteCoordinator.status().state == FlashWriteCoordinator::State::Idle;
+}
+
 void DisplayEngine::run()
 {
     Serial.printf(
@@ -1099,6 +1173,8 @@ void DisplayEngine::run()
 
     uint32_t renderedFrames = 0;
     uint32_t transmittedFrames = 0;
+    // This requests the current output, so a visibility change replaces pending work.
+    bool submissionPending = false;
 
     uint64_t statsStartMs =
         monotonicMs();
@@ -1186,14 +1262,15 @@ void DisplayEngine::run()
         const bool blankOutput = explicitDisableApplies() || output == PresenceController::State::Off;
         const uint8_t restricted = blankOutput ? 0 : _presence.restrictBrightness(currentBrightness, output);
         _driver.setBrightness(restricted);
+        const bool transmissionAllowed = processFlashWriteCoordination();
         if (blankOutput)
         {
-            if (!_displayBlanked)
+            const bool enteringBlank = !_displayBlanked;
+            if (enteringBlank)
             {
                 _displayBlanked = true;
                 _displayBlankedAt = nowMs;
-                _driver.clear();
-                ++transmittedFrames;
+                submissionPending = true;
                 Serial.println("[PRESENCE-DISPLAY] presentation suspended");
             }
         }
@@ -1225,17 +1302,41 @@ void DisplayEngine::run()
             }
             ++renderedFrames;
 
-            const bool refreshRequired = BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS > 0 &&
-                nowMs - _lastTransmissionMs >= BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS;
-            if (frameChanged() || refreshRequired)
+            if (BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS > 0 &&
+                nowMs - _lastTransmissionMs >= BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS)
+                _forcePhysicalRefresh = true;
+        }
+
+        const bool submissionRequested = submissionPending || _forcePhysicalRefresh ||
+            (!blankOutput && frameChanged());
+        const bool submitNow = submissionRequested && transmissionAllowed && pendingRefreshReady();
+#if MATRIX_FLASH_PROTECTION_TRACE
+        const bool suppressedTransmission = submissionRequested && !submitNow &&
+            (!transmissionAllowed ||
+             _flashWriteCoordinator.status().state != FlashWriteCoordinator::State::Idle);
+#endif
+        if (submitNow)
+        {
+            using Result = LedMatrixDriver::SubmissionResult;
+            const auto result = blankOutput ? _driver.clear(_forcePhysicalRefresh)
+                                            : _driver.show(_frameBuffer, _forcePhysicalRefresh);
+            submissionPending = result == Result::Busy || result == Result::Failed;
+            if (!submissionPending)
+                saveFrame(blankOutput);
+            if (result == Result::Accepted)
             {
-                _driver.show(_frameBuffer);
-                saveFrame();
+                _forcePhysicalRefresh = false;
                 _lastTransmissionMs = monotonicMs();
                 ++transmittedFrames;
             }
-            updateTemporaryCompletion(nowMs);
         }
+        if (!blankOutput)
+            updateTemporaryCompletion(nowMs);
+
+#if MATRIX_FLASH_PROTECTION_TRACE
+        FlashProtectionTrace::frame(!blankOutput, suppressedTransmission);
+        FlashProtectionTrace::flush();
+#endif
 
 #if MATRIX_CLOCK_HTTP
         auto* navigation = configurationMailbox.claim(true);

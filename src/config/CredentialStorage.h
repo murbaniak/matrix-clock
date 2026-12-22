@@ -4,6 +4,8 @@
 #include <stddef.h>
 
 struct WiFiCredentials;
+class FlashWriteCoordinator;
+class FlashWriteGuard;
 
 enum class CredentialStorageResult : uint8_t
 {
@@ -22,7 +24,10 @@ class CredentialStorage
 {
 public:
 
-    CredentialStorage() = default;
+    explicit CredentialStorage(FlashWriteCoordinator& flashWriteCoordinator);
+
+    // Called by the application owner once the display task can service requests.
+    void enableRuntimeWriteProtection();
 
     bool begin();
 
@@ -32,19 +37,21 @@ public:
         WiFiCredentials& credentials
     );
 
+    // A supplied guard must stay valid through the entire synchronous call.
     CredentialStorageResult saveWiFiCredentials(
-        const WiFiCredentials& credentials
+        const WiFiCredentials& credentials, const FlashWriteGuard* protection = nullptr
     );
 
-    CredentialStorageResult clearWiFiCredentials();
-    CredentialStorageResult clearAdministratorCredentials();
+    CredentialStorageResult clearWiFiCredentials(const FlashWriteGuard* protection = nullptr);
+    CredentialStorageResult clearAdministratorCredentials(const FlashWriteGuard* protection = nullptr);
     bool verifyAdministratorPassword(const uint8_t* password, size_t length,
                                      bool* usedDefault = nullptr) const;
-    bool setAdministratorPassword(const uint8_t* password, size_t length);
+    bool setAdministratorPassword(const uint8_t* password, size_t length,
+                                  const FlashWriteGuard* protection = nullptr);
     static constexpr size_t MaxAdministratorPassword = 64;
 
     ResetMarker resetMarker() const;
-    bool setResetMarker(bool pending);
+    bool setResetMarker(bool pending, const FlashWriteGuard* protection = nullptr);
 
 private:
 
@@ -54,7 +61,10 @@ private:
 
     static constexpr const char* _namespace = Namespace;
 
+    bool protectWrite(FlashWriteGuard& acquired, const FlashWriteGuard* protection);
     CredentialStorageResult clearCredential(const char* key);
 
+    FlashWriteCoordinator& _flashWriteCoordinator;
+    bool _runtimeWriteProtection = false;
     bool _available = false;
 };

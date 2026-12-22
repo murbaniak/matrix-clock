@@ -2,6 +2,7 @@
 #include "WiFiService.h"
 #include "RestDevelopmentServer.h"
 #include "../config/ConfigurationManager.h"
+#include "../core/FlashWriteCoordinator.h"
 
 #include <cstring>
 #include <esp_system.h>
@@ -24,7 +25,7 @@ namespace
         wifi_second_chan_t secondary = WIFI_SECOND_CHAN_NONE;
         const auto channelResult = esp_wifi_get_channel(&primary, &secondary);
 
-        Serial.printf("[WIFI DEBUG] Regulatory %s idf=%s country_rc=%d channel_rc=%d\n",
+        Serial.printf("[WIFI DEBUG] Regulatory %s idf=%s country_rc=%d channel_rc=%d\r\n",
                       stage, esp_get_idf_version(), int(countryResult), int(channelResult));
         if (countryResult == ESP_OK)
         {
@@ -33,7 +34,7 @@ namespace
                 policy = "AUTO";
             else if (country.policy == WIFI_COUNTRY_POLICY_MANUAL)
                 policy = "MANUAL";
-            Serial.printf("[WIFI DEBUG] Regulatory country=%.3s first_channel=%u channel_count=%u policy=%s\n",
+            Serial.printf("[WIFI DEBUG] Regulatory country=%.3s first_channel=%u channel_count=%u policy=%s\r\n",
                           country.cc, unsigned(country.schan), unsigned(country.nchan), policy);
         }
         if (channelResult == ESP_OK)
@@ -45,7 +46,7 @@ namespace
                 position = "ABOVE";
             else if (secondary == WIFI_SECOND_CHAN_BELOW)
                 position = "BELOW";
-            Serial.printf("[WIFI DEBUG] Regulatory primary_channel=%u secondary=%s\n",
+            Serial.printf("[WIFI DEBUG] Regulatory primary_channel=%u secondary=%s\r\n",
                           unsigned(primary), position);
         }
     }
@@ -56,7 +57,7 @@ namespace
         switch (event)
         {
             case ARDUINO_EVENT_WIFI_SCAN_DONE:
-                Serial.printf("[WIFI DEBUG] t_us=%lld Driver scan done status=%u count=%u\n",
+                Serial.printf("[WIFI DEBUG] t_us=%lld Driver scan done status=%u count=%u\r\n",
                               static_cast<long long>(esp_timer_get_time()),
                               unsigned(info.wifi_scan_done.status), unsigned(info.wifi_scan_done.number));
                 break;
@@ -64,12 +65,12 @@ namespace
                 Serial.println("[WIFI DEBUG] STA_START");
                 break;
             case ARDUINO_EVENT_WIFI_STA_CONNECTED:
-                Serial.printf("[WIFI DEBUG] STA_CONNECTED channel=%u auth=%u\n",
+                Serial.printf("[WIFI DEBUG] STA_CONNECTED channel=%u auth=%u\r\n",
                               unsigned(info.wifi_sta_connected.channel),
                               unsigned(info.wifi_sta_connected.authmode));
                 break;
             case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
-                Serial.printf("[WIFI DEBUG] STA_DISCONNECTED reason=%u\n",
+                Serial.printf("[WIFI DEBUG] STA_DISCONNECTED reason=%u\r\n",
                               unsigned(info.wifi_sta_disconnected.reason));
                 break;
             case ARDUINO_EVENT_WIFI_STA_GOT_IP:
@@ -79,11 +80,11 @@ namespace
                 Serial.println("[WIFI DEBUG] STA_LOST_IP");
                 break;
             case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
-                Serial.printf("[WIFI DEBUG] t_us=%lld SoftAP client connected\n",
+                Serial.printf("[WIFI DEBUG] t_us=%lld SoftAP client connected\r\n",
                               static_cast<long long>(esp_timer_get_time()));
                 break;
             case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
-                Serial.printf("[WIFI DEBUG] t_us=%lld SoftAP client disconnected\n",
+                Serial.printf("[WIFI DEBUG] t_us=%lld SoftAP client disconnected\r\n",
                               static_cast<long long>(esp_timer_get_time()));
                 break;
             default:
@@ -208,7 +209,7 @@ bool WiFiService::submitCandidate(const WiFiCredentials& candidate)
     std::strcpy(_candidate.password, candidate.password);
     _candidatePending = true;
     _lastProvisioningActivityMs = monotonicMs();
-    Serial.printf("[WIFI DEBUG] t_us=%lld Candidate queued ssid_bytes=%u password_bytes=%u\n",
+    Serial.printf("[WIFI DEBUG] t_us=%lld Candidate queued ssid_bytes=%u password_bytes=%u\r\n",
                   static_cast<long long>(esp_timer_get_time()), unsigned(ssidLength), unsigned(passwordLength));
     return true;
 }
@@ -299,18 +300,23 @@ void WiFiService::discardCandidate()
     _candidatePending = false;
 }
 
-void WiFiService::commitVerifiedCandidate(ConfigurationManager& manager)
+void WiFiService::commitVerifiedCandidate(
+    ConfigurationManager& manager, FlashWriteCoordinator& flashWriteCoordinator)
 {
     if (provisioning() != Provisioning::Verified)
         return;
 
+    // The display task may need the provisioning mutex before it can acknowledge.
+    auto protection = flashWriteCoordinator.acquire();
     const std::lock_guard<std::mutex> lock(_provisioningMutex);
     if (provisioning() != Provisioning::Verified || _cancelRequested ||
         monotonicMs() - _lastProvisioningActivityMs >= ProvisioningTimeoutMs)
         return;
 
     // The application owner serializes NVS changes with the factory-reset journal.
-    const auto result = manager.replaceWiFiCredentials(_candidate, manager.getRevision());
+    const auto result = protection
+        ? manager.replaceWiFiCredentials(_candidate, manager.getRevision(), &protection)
+        : ConfigurationUpdateResult::PersistenceFailed;
     if (result == ConfigurationUpdateResult::Success)
     {
         _credentials = _candidate;
@@ -361,7 +367,7 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
         nowMs >= _lastProvisioningActivityMs && nowMs - _lastProvisioningActivityMs >= ProvisioningTimeoutMs))
     {
         if (phase == Provisioning::Verifying)
-            Serial.printf("[WIFI DEBUG] t_us=%lld Verification %s elapsed_ms=%llu\n",
+            Serial.printf("[WIFI DEBUG] t_us=%lld Verification %s elapsed_ms=%llu\r\n",
                           static_cast<long long>(esp_timer_get_time()),
                           _cancelRequested ? "cancelled" : "session expired",
                           static_cast<unsigned long long>(nowMs - _stateStartMs));
@@ -424,10 +430,10 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
                 changeState(State::Connecting);
                 _provisioning = Provisioning::Verifying;
                 Serial.printf("[WIFI DEBUG] t_us=%lld Candidate begin scan_ready=%d rc=%d "
-                              "mode_before=%d mode_after=%d status_before=%d t_us=%lld dequeued\n",
+                              "mode_before=%d mode_after=%d status_before=%d t_us=%lld dequeued\r\n",
                               static_cast<long long>(beginStarted), scanReady, int(beginResult),
                               int(modeBefore), int(modeAfter), int(status), static_cast<long long>(dequeued));
-                Serial.printf("[WIFI DEBUG] Verification start_ms=%llu deadline_ms=%llu\n",
+                Serial.printf("[WIFI DEBUG] Verification start_ms=%llu deadline_ms=%llu\r\n",
                               static_cast<unsigned long long>(_stateStartMs),
                               static_cast<unsigned long long>(_stateStartMs + _config.connectionTimeoutMs));
             }
@@ -436,7 +442,7 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
         case Provisioning::Verifying:
             if (status != _candidateLastStatus)
             {
-                Serial.printf("[WIFI DEBUG] Candidate status %d -> %d\n",
+                Serial.printf("[WIFI DEBUG] Candidate status %d -> %d\r\n",
                               int(_candidateLastStatus), int(status));
                 _candidateLastStatus = status;
             }
@@ -451,7 +457,7 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
                 const auto elapsed = nowMs - _stateStartMs;
                 changeState(State::Connected);
                 _provisioning = Provisioning::Verified;
-                Serial.printf("[WIFI DEBUG] t_us=%lld Verification succeeded elapsed_ms=%llu\n",
+                Serial.printf("[WIFI DEBUG] t_us=%lld Verification succeeded elapsed_ms=%llu\r\n",
                               static_cast<long long>(esp_timer_get_time()),
                               static_cast<unsigned long long>(elapsed));
                 logRegulatoryDomain("candidate verified");
@@ -460,7 +466,7 @@ bool WiFiService::updateProvisioning(uint64_t nowMs, wl_status_t status, bool sc
             {
                 const auto finalStatus = WiFi.status();
                 const bool hasIp = WiFi.localIP() != IPAddress();
-                Serial.printf("[WIFI DEBUG] t_us=%lld Verification timed out elapsed_ms=%llu status=%d ip_available=%d\n",
+                Serial.printf("[WIFI DEBUG] t_us=%lld Verification timed out elapsed_ms=%llu status=%d ip_available=%d\r\n",
                               static_cast<long long>(esp_timer_get_time()),
                               static_cast<unsigned long long>(nowMs - _stateStartMs),
                               int(finalStatus), hasIp);
@@ -698,7 +704,7 @@ void WiFiService::run()
             {
                 lastPrimaryChannel = primary;
                 lastSecondaryChannel = secondary;
-                Serial.printf("[WIFI DEBUG] t_us=%lld Radio channel primary=%u secondary=%d\n",
+                Serial.printf("[WIFI DEBUG] t_us=%lld Radio channel primary=%u secondary=%d\r\n",
                               static_cast<long long>(esp_timer_get_time()), unsigned(primary), int(secondary));
             }
         }

@@ -1,9 +1,10 @@
 # Step 38.4 software release candidate
 
 Accepted for [Step 32 commissioning](HARDWARE.md#step-32-commissioning-order).
-Physical assembly and acceptance are pending. This record identifies a
-software candidate for the bench. Final release remains gated on physical
-results and disposition of the resulting findings.
+This record identifies the archived Step 38.4 bench candidate. The later
+[D32 software stabilization record](PROJECT_STATUS.md#d32-software-stabilization)
+contains current build and user-executed acceptance results. Final release
+remains gated on hardware commissioning and disposition of the resulting findings.
 
 ## Baseline and provenance
 
@@ -79,17 +80,15 @@ source so the accepted bundle can be identified if local builds replace it.
 
 See the [acceptance history](PROJECT_STATUS.md#step-375-integration-and-final-validation)
 and [Step 38 evidence](PROJECT_STATUS.md#steps-381-and-382-software-integration).
-The latest accepted observations are the two Step 38.2 snapshots. They
+The archived Step 38.2 record contains two accepted snapshots. They
 recorded 89,864 and 89,796 B free heap, cumulative minima of 22,696 and
 22,660 B, largest blocks of 81,908 and 77,812 B, and display/Weather/HTTP
 stack headroom of 1,164/3,036/6,284 and 1,320/3,224/6,248 B. Both used
 73,728 of 131,072 B LittleFS and were NTP synchronized. These samples do
 not characterize simultaneous allocation peaks or sustained stability.
 
-The Wokwi transmission findings, RMT cache-safety hazard, separate pre-POST
-restart stall, UX-27 uptime, RT-03 clock checks and RES-01 remain open for
-physical evidence. Physical provisioning, network changes, GRBW rendering
-and sensor acceptance also remain pending. Any correction to RMT, operation
-scheduling, task stacks, acquisition recovery or native persistence remains
-conditional on that evidence. No accepted regression or simulator run was
-repeated for this candidate record.
+D32 supersedes the archived LED transmission findings and records passing
+native display and restart recovery regression. Step 32 retains final
+hardware, peripheral, electrical and sustained resource validation,
+including D32-05. The historical pre-POST stall, UX-27 uptime, RT-03 clock
+checks and RES-01 remain separate commissioning evidence items.

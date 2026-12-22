@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef MATRIX_FLASH_RESUME_HOLDOFF_MS
+#define MATRIX_FLASH_RESUME_HOLDOFF_MS 0
+#endif
+
 #include <cstddef>
 #include <cstdint>
 #include <atomic>
@@ -35,6 +39,7 @@ enum class DisplayMode : uint8_t
 enum class ModalExitBehavior : uint8_t { RestartSequence, ResumeSequence };
 
 struct BrightnessOverlayConfig;
+class FlashWriteCoordinator;
 class ProvisioningView;
 class ButtonService;
 class InputController;
@@ -46,6 +51,7 @@ public:
         FrameBuffer& frameBuffer,
         Graphics& graphics,
         LedMatrixDriver& driver,
+        FlashWriteCoordinator& flashWriteCoordinator,
         EventDispatcher& eventDispatcher,
         const ViewRegistry& viewRegistry,
         DisplaySequence& displaySequence
@@ -124,6 +130,7 @@ private:
     FrameBuffer& _frameBuffer;
     Graphics& _graphics;
     LedMatrixDriver& _driver;
+    FlashWriteCoordinator& _flashWriteCoordinator;
 
     EventDispatcher& _eventDispatcher;
 
@@ -188,6 +195,13 @@ private:
     uint8_t _previousBrightness;
 
     uint64_t _lastTransmissionMs = 0;
+    uint64_t _completedDrainGeneration = 0;
+    int64_t _drainReadyAtUs = 0;
+    bool _forcePhysicalRefresh = false;
+#if MATRIX_FLASH_RESUME_HOLDOFF_MS > 0
+    bool _flashResumeHoldoffActive = false;
+    uint64_t _flashResumeHoldoffStartedUs = 0;
+#endif
 
     uint32_t _brightnessTransitionMs =
         BoardConfig::LED_BRIGHTNESS_TRANSITION_MS;    
@@ -195,6 +209,8 @@ private:
     static void taskEntry(void* parameter);
 
     void run();
+    bool processFlashWriteCoordination();
+    bool pendingRefreshReady() const;
     void updateProvisioningView();
     void exitModalTarget(uint64_t nowMs);
     void restoreTemporaryUnderlying(uint64_t nowMs);
@@ -220,7 +236,7 @@ private:
 
     bool frameChanged() const;
 
-    void saveFrame();
+    void saveFrame(bool blankOutput);
 
     View* getActiveView() const;
     View* getUnderlyingView() const;

@@ -29,6 +29,8 @@ struct PostConfig
 class PowerOnSelfTest
 {
 public:
+    static constexpr int64_t TransmissionTimeoutUs = 250000;
+
     PowerOnSelfTest(
         FrameBuffer& frameBuffer,
         Graphics& graphics,
@@ -36,7 +38,7 @@ public:
         const PostConfig& config = PostConfig{}
     );
 
-    void run();
+    bool run();
 
 private:
     FrameBuffer& _frameBuffer;
@@ -45,9 +47,9 @@ private:
 
     PostConfig _config;
 
-    void show();
-
-    void testMatrixColorChannels();
-    void testCornerPixels();
-    void testColumnSweep();
+    bool waitForTransmission(int64_t deadlineUs) const;
+    bool sendFrame(const char* stage, bool clear = false);
+    bool testMatrixColorChannels();
+    bool testCornerPixels();
+    bool testColumnSweep();
 };

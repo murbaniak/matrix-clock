@@ -1,4 +1,5 @@
 #include "ConfigurationStorage.h"
+#include "../core/FlashWriteCoordinator.h"
 
 #include "ApplicationConfig.h"
 #include "ConfigurationLimits.h"
@@ -387,10 +388,15 @@ namespace
             return ConfigurationStorageResult::VerificationFailed;
         }
 
-        return compareConfigurations(
+        const auto comparison = compareConfigurations(
             configuration,
             *restored
         );
+#if MATRIX_FLASH_PROTECTION_TRACE
+        FlashProtectionTrace::storage(FlashProtectionTrace::Kind::StageVerified,
+                                      static_cast<uint32_t>(comparison));
+#endif
+        return comparison;
     }
 
     bool containsUnsupportedSchemaError(
@@ -646,6 +652,9 @@ namespace
         // Commit the verified temporary configuration.
         // ----------------------------------------
 
+#if MATRIX_FLASH_PROTECTION_TRACE
+        FlashProtectionTrace::storage(FlashProtectionTrace::Kind::Rotated);
+#endif
         if (!LittleFS.rename(
                 temporaryPath,
                 primaryPath))
@@ -653,6 +662,9 @@ namespace
             return ConfigurationStorageResult::FileRenameFailed;
         }
 
+#if MATRIX_FLASH_PROTECTION_TRACE
+        FlashProtectionTrace::storage(FlashProtectionTrace::Kind::Renamed);
+#endif
         validation.clear();
 
         return ConfigurationStorageResult::Success;
@@ -793,12 +805,38 @@ namespace
 
 }
 
+ConfigurationStorage::ConfigurationStorage(FlashWriteCoordinator& flashWriteCoordinator)
+    : _flashWriteCoordinator(flashWriteCoordinator)
+{
+}
+
+void ConfigurationStorage::enableRuntimeWriteProtection()
+{
+    _runtimeWriteProtection = true;
+}
+
+bool ConfigurationStorage::protectWrite(FlashWriteGuard& acquired, const FlashWriteGuard* protection)
+{
+    if (protection)
+        return _flashWriteCoordinator.protects(*protection);
+
+    if (!_runtimeWriteProtection)
+        return true;
+
+    acquired = _flashWriteCoordinator.acquire();
+    return static_cast<bool>(acquired);
+}
+
 bool ConfigurationStorage::begin()
 {
     if (_available)
     {
         return true;
     }
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, nullptr))
+        return false;
 
     Serial.println(
         "[STORAGE] Mounting LittleFS..."
@@ -1173,6 +1211,10 @@ ConfigurationStorageResult saveToPath(
     if (result != ConfigurationStorageResult::Success)
         return result;
 
+#if MATRIX_FLASH_PROTECTION_TRACE
+    if (staging)
+        FlashProtectionTrace::storage(FlashProtectionTrace::Kind::TempWritten, expectedSize);
+#endif
     File verification = LittleFS.open(path, FILE_READ);
     if (!verification)
         return ConfigurationStorageResult::FileOpenFailed;
@@ -1185,6 +1227,25 @@ ConfigurationStorageResult saveToPath(
 }
 }
 
+#if MATRIX_FLASH_PROTECTION_TRACE
+namespace
+{
+    class FileTransactionTrace
+    {
+    public:
+        FileTransactionTrace()
+        {
+            FlashProtectionTrace::storage(FlashProtectionTrace::Kind::FsBegin);
+        }
+
+        ~FileTransactionTrace()
+        {
+            FlashProtectionTrace::storage(FlashProtectionTrace::Kind::FsEnd);
+        }
+    };
+}
+#endif
+
 ConfigurationStorageResult ConfigurationStorage::load(
     const char* path, ApplicationConfig& configuration, const ViewRegistry& registry,
     ValidationResult& validation, bool* migrated, uint16_t* sourceVersion)
@@ -1195,8 +1256,19 @@ ConfigurationStorageResult ConfigurationStorage::load(
 
 ConfigurationStorageResult ConfigurationStorage::save(
     const char* path, const ApplicationConfig& configuration,
-    const ViewRegistry& registry, ValidationResult& validation)
+    const ViewRegistry& registry, ValidationResult& validation,
+    const FlashWriteGuard* protection)
 {
+    if (!_available)
+        return ConfigurationStorageResult::StorageUnavailable;
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
+        return ConfigurationStorageResult::FileWriteFailed;
+
+#if MATRIX_FLASH_PROTECTION_TRACE
+    FileTransactionTrace transactionTrace;
+#endif
     return saveToPath(*this, path, configuration, registry, validation, false);
 }
 
@@ -1219,8 +1291,18 @@ ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
 ConfigurationStorageResult ConfigurationStorage::saveConfiguration(
     const ApplicationConfig& configuration,
     const ViewRegistry& registry,
-    ValidationResult& validation)
+    ValidationResult& validation, const FlashWriteGuard* protection)
 {
+    if (!_available)
+        return ConfigurationStorageResult::StorageUnavailable;
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
+        return ConfigurationStorageResult::FileWriteFailed;
+
+#if MATRIX_FLASH_PROTECTION_TRACE
+    FileTransactionTrace transactionTrace;
+#endif
     return saveConfigurationSafely(
         *this,
         PrimaryConfigurationPath,
@@ -1233,11 +1315,19 @@ ConfigurationStorageResult ConfigurationStorage::saveConfiguration(
 }
 
 ConfigurationStorageResult ConfigurationStorage::restoreFactoryConfiguration(
-    const ApplicationConfig& configuration, const ViewRegistry& registry, ValidationResult& validation)
+    const ApplicationConfig& configuration, const ViewRegistry& registry,
+    ValidationResult& validation, const FlashWriteGuard* protection)
 {
     if (!_available)
         return ConfigurationStorageResult::StorageUnavailable;
 
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
+        return ConfigurationStorageResult::FileWriteFailed;
+
+#if MATRIX_FLASH_PROTECTION_TRACE
+    FileTransactionTrace transactionTrace;
+#endif
     const char* primary = PrimaryConfigurationPath;
     const char* backup = BackupConfigurationPath;
     const char* temporary = TemporaryConfigurationPath;
@@ -1258,9 +1348,15 @@ ConfigurationStorageResult ConfigurationStorage::restoreFactoryConfiguration(
         (LittleFS.exists(primary) && !LittleFS.remove(primary)))
         return ConfigurationStorageResult::FileRemoveFailed;
 
+#if MATRIX_FLASH_PROTECTION_TRACE
+    FlashProtectionTrace::storage(FlashProtectionTrace::Kind::Rotated);
+#endif
     if (!LittleFS.rename(temporary, primary))
         return ConfigurationStorageResult::FileRenameFailed;
 
+#if MATRIX_FLASH_PROTECTION_TRACE
+    FlashProtectionTrace::storage(FlashProtectionTrace::Kind::Renamed);
+#endif
     const auto readBack = loadFromPath(*this, primary, *verified, registry, validation, true);
     return readBack == ConfigurationStorageResult::Success
         ? compareConfigurations(configuration, *verified)

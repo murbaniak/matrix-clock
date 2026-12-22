@@ -6,7 +6,7 @@ These entries describe the checked-in design unless marked as planned.
 | --- | --- |
 | Standalone Arduino/PlatformIO firmware | The checkout owns rendering, timing and networking. WLED appears in the earlier conversation title. |
 | Event queue between service producers and display | Service tasks can wait on network activity while display dispatch and drawing have one owner. |
-| Framebuffer with a dedicated LED driver | Views share a drawing API. Physical output uses GRBW, while simulation uses the GRB model. |
+| Framebuffer with a dedicated LED driver | Views share a drawing API. Physical output uses GRBW, while simulation uses the GRB model. Both use modern ESP-IDF RMT TX. |
 | Estimated current limiting in firmware | Brightness and output are constrained in software against the matrix budget. Physical measurements are still required. |
 | Versioned JSON plus compiled defaults | Settings are inspectable and validated, with a fallback path for missing or unusable configuration. Stage writes and retain a backup for recovery. |
 | NVS for credential records | NVS owns the Wi-Fi SSID and password and stores the administrator credential record. The filesystem image stays shareable without embedded passwords. |
@@ -14,6 +14,7 @@ These entries describe the checked-in design unless marked as planned.
 | Dual OTA with larger application slots | Both profiles use the framework's `min_spiffs.csv` for two 1,920 KiB slots and a 128 KiB configuration filesystem. NVS and core dump partitions retain their addresses and capacities. |
 | Operational diagnostics | Step 39.4.5a.8 records the removal of Basic, Extended and Full diagnostic levels, `DiagnosticsConfig.h`, embedded regression tests and their hooks and startup paths. Standard application execution is unconditional. Keep PowerOnSelfTest, serial and REST health reporting, heap and task stack monitoring, configuration heap diagnostics and independent host tests. Both optional heap tracing flags default to disabled. |
 | Weather and device location | Keep postcode resolution independent of provider selection. Pass one revision-tagged result to the Arduino configuration owner. Keep HTTPS and weather scheduling on the weather task. Require NTP and validate both endpoint chains with the ISRG root bundle. |
+| Coordinate LED transmission around flash writes | Accept brief pauses in physical animation during persistence while logical rendering continues. Refresh physical output after the resume holdoff. See [LED transmission and flash coordination](ARCHITECTURE.md#led-transmission-and-flash-coordination). |
 
 ## Step 26 input decisions
 

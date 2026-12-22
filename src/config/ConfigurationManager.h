@@ -19,6 +19,7 @@
 class ViewRegistry;
 class ConfigurationStorage;
 class CredentialStorage;
+class FlashWriteGuard;
 
 class ConfigurationManager
 {
@@ -79,7 +80,8 @@ public:
         const ApplicationConfig& candidate,
         uint32_t expectedRevision,
         const ViewRegistry& viewRegistry,
-        ValidationResult& result
+        ValidationResult& result,
+        const FlashWriteGuard* protection = nullptr
     );
 
     ConfigurationUpdateResult commitResolvedLocation(
@@ -87,7 +89,8 @@ public:
     );
 
     ConfigurationUpdateResult commitBrightness(
-        const BrightnessChange& change, const ViewRegistry& registry);
+        const BrightnessChange& change, const ViewRegistry& registry,
+        const FlashWriteGuard* protection = nullptr);
 
     EditableSettings editableSettings() const;
     ConfigurationUpdateResult applySetting(const SettingChange& change, uint64_t nowMs,
@@ -97,12 +100,15 @@ public:
     ConfigurationUpdateResult persistSettings(uint64_t nowMs, const ViewRegistry& registry,
                                               const BrightnessChange& brightness,
                                               const LocationConfig* resolved = nullptr,
-                                              uint64_t lookupGeneration = 0);
+                                               uint64_t lookupGeneration = 0,
+                                               const FlashWriteGuard* protection = nullptr);
 
     ConfigurationUpdateResult flushForRestart(uint64_t nowMs, const ViewRegistry& registry,
-                                             const BrightnessChange& brightness);
+                                              const BrightnessChange& brightness,
+                                              const FlashWriteGuard& protection);
     ConfigurationUpdateResult factoryReset(const ViewRegistry& registry, ValidationResult& validation,
-                                           bool prepareOnly = false);
+                                            bool prepareOnly = false,
+                                            const FlashWriteGuard* protection = nullptr);
     LocationResolutionRequest locationResolutionRequest() const;
     // With durableGeneration, copy the full snapshot even at the same revision.
     // Zero means the current location has no confirmed durable coordinates.
@@ -121,7 +127,8 @@ public:
 
     ConfigurationUpdateResult replaceWiFiCredentials(
         const WiFiCredentials& candidate,
-        uint32_t expectedRevision
+        uint32_t expectedRevision,
+        const FlashWriteGuard* protection = nullptr
     );
 
     ConfigurationUpdateResult clearWiFiCredentials(

@@ -9,6 +9,7 @@
 
 #include "CredentialStorage.h"
 #include "WiFiCredentials.h"
+#include "../core/FlashWriteCoordinator.h"
 #include "../services/RestDevelopment.h"
 #if MATRIX_CLOCK_HTTP
 #include <esp_timer.h>
@@ -140,12 +141,38 @@ namespace
     }
 }
 
+CredentialStorage::CredentialStorage(FlashWriteCoordinator& flashWriteCoordinator)
+    : _flashWriteCoordinator(flashWriteCoordinator)
+{
+}
+
+void CredentialStorage::enableRuntimeWriteProtection()
+{
+    _runtimeWriteProtection = true;
+}
+
+bool CredentialStorage::protectWrite(FlashWriteGuard& acquired, const FlashWriteGuard* protection)
+{
+    if (protection)
+        return _flashWriteCoordinator.protects(*protection);
+
+    if (!_runtimeWriteProtection)
+        return true;
+
+    acquired = _flashWriteCoordinator.acquire();
+    return static_cast<bool>(acquired);
+}
+
 bool CredentialStorage::begin()
 {
     if (_available)
     {
         return true;
     }
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, nullptr))
+        return false;
 
     Serial.println(
         "[CREDENTIALS] Initializing NVS storage..."
@@ -208,7 +235,7 @@ CredentialStorage::loadWiFiCredentials(
 
 CredentialStorageResult
 CredentialStorage::saveWiFiCredentials(
-    const WiFiCredentials& credentials)
+    const WiFiCredentials& credentials, const FlashWriteGuard* protection)
 {
     if (!_available)
     {
@@ -227,6 +254,10 @@ CredentialStorage::saveWiFiCredentials(
 
     strcpy(candidate.ssid, credentials.ssid);
     strcpy(candidate.password, credentials.password);
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
+        return CredentialStorageResult::WriteFailed;
 
     WiFiCredentials previous{};
     const auto prior = loadWiFiCredentials(previous);
@@ -258,7 +289,7 @@ CredentialStorage::saveWiFiCredentials(
 
     // A write may have committed before readback failed. Restore the prior record.
     if (prior == CredentialStorageResult::CredentialsNotFound)
-        clearWiFiCredentials();
+        clearCredential(WiFiCredentialsKey);
     else if (preferences.begin(_namespace, false))
     {
         if (preferences.putBytes(WiFiCredentialsKey, &previous, sizeof(previous)) != sizeof(previous))
@@ -269,13 +300,27 @@ CredentialStorage::saveWiFiCredentials(
 }
 
 CredentialStorageResult
-CredentialStorage::clearWiFiCredentials()
+CredentialStorage::clearWiFiCredentials(const FlashWriteGuard* protection)
 {
+    if (!_available)
+        return CredentialStorageResult::StorageUnavailable;
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
+        return CredentialStorageResult::RemoveFailed;
+
     return clearCredential(WiFiCredentialsKey);
 }
 
-CredentialStorageResult CredentialStorage::clearAdministratorCredentials()
+CredentialStorageResult CredentialStorage::clearAdministratorCredentials(const FlashWriteGuard* protection)
 {
+    if (!_available)
+        return CredentialStorageResult::StorageUnavailable;
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
+        return CredentialStorageResult::RemoveFailed;
+
     const std::lock_guard<std::mutex> lock(administratorMutex);
     for (const auto* key : AdministratorKeys)
     {
@@ -346,7 +391,8 @@ bool CredentialStorage::verifyAdministratorPassword(const uint8_t* password, siz
     return valid;
 }
 
-bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t length)
+bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t length,
+                                                 const FlashWriteGuard* protection)
 {
     // Configuration owner only. The runtime caller must have an active RNG
     // entropy source, such as the Wi-Fi radio used by the management interface.
@@ -368,6 +414,10 @@ bool CredentialStorage::setAdministratorPassword(const uint8_t* password, size_t
         static_cast<long long>(esp_timer_get_time() - derivationStarted), static_cast<unsigned>(derived));
 #endif
     if (!derived)
+        return false;
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
         return false;
 
 #if MATRIX_CLOCK_HTTP
@@ -436,10 +486,17 @@ ResetMarker CredentialStorage::resetMarker() const
     return result == ESP_OK && value == 1 ? ResetMarker::Pending : ResetMarker::Unavailable;
 }
 
-bool CredentialStorage::setResetMarker(bool pending)
+bool CredentialStorage::setResetMarker(bool pending, const FlashWriteGuard* protection)
 {
+    if (!_available)
+        return false;
+
+    FlashWriteGuard guard;
+    if (!protectWrite(guard, protection))
+        return false;
+
     nvs_handle_t handle;
-    if (!_available || nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
+    if (nvs_open(_namespace, NVS_READWRITE, &handle) != ESP_OK)
         return false;
 
     auto result = pending ? nvs_set_u8(handle, ResetMarkerKey, 1)

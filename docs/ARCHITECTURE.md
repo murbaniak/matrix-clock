@@ -5,7 +5,7 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 ## Startup and task ownership
 
 1. Initialize hardware and run the power-on self-test synchronously.
-2. Initialize the event queue and subscriptions, register views, mount storage and initialize credentials.
+2. Initialize the event queue and subscriptions, register views, establish LED transmission quiescence before initializing LittleFS and credentials.
 3. Load and apply the configuration, start services and the display engine, start ButtonService after the display task is running, and print the serial startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
 
 Standard application execution is unconditional in both profiles.
@@ -22,6 +22,21 @@ Standard application execution is unconditional in both profiles.
 [AppEvents](../src/app/AppEvents.h) defines application messages. [EventQueue](../src/events/EventQueue.cpp) is the cross-task handoff. [EventDispatcher](../src/events/EventDispatcher.cpp) handles subscriptions and delivery in the display context after startup. Keep cross-task producers on the queue and preserve existing event policies.
 
 The fields in `SettingsResult` were reordered to fit the existing 64-byte event payload. Payload capacity remains 64 bytes.
+
+## LED transmission and flash coordination
+
+The modern ESP-IDF RMT TX driver is standard in all build environments.
+It replaces NeoPixelBus and legacy RMT and uses 512 RMT memory symbols.
+DisplayEngine is the sole runtime LED submission authority. Transmission is
+asynchronous, with fixed staged and active buffers, an immutable in-flight
+payload, completion tracking and bounded fault handling.
+
+FlashWriteCoordinator uses a generation-aware drain, protection and resume
+handshake for LittleFS configuration transactions, NVS credential
+mutations, restart and factory reset. Logical rendering continues while
+physical transmission pauses. Resume applies a 100 ms post-flash holdoff
+and forces a physical refresh. Brief animation pauses during persistence
+are acceptable. Optional `MATRIX_FLASH_PROTECTION_TRACE` defaults to disabled.
 
 ## Buttons
 

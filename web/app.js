@@ -42,7 +42,9 @@ let configRetryAt = 0;
 let failures = 0;
 let confirmingBoot = false;
 let mutation = null;
+let deferredReconciliation = null;
 let confirmedPatch = null;
+let reviewedConflicts = null;
 let administration = null;
 let adminRecovery = null;
 let wifiJob = null;
@@ -440,7 +442,7 @@ function render() {
   renderEditors(config);
   renderWifi(network);
   for (const button of adminButtons)
-    button.disabled = Boolean(wifiJob || mutation || administration || adminRecovery);
+    button.disabled = Boolean(wifiJob || mutation || deferredReconciliation || administration || adminRecovery);
 }
 
 function scopedRoutes() {
@@ -471,7 +473,8 @@ function mutationDue() {
 function schedule() {
   clearTimeout(timer);
   if (activeRequest) return;
-  const deadline = administration?.until || (mutation && !mutation.reconcile && mutation.until) || Infinity;
+  const deadline = administration?.until || mutation?.reconcileUntil ||
+    (mutation && !mutation.reconcile && mutation.until) || Infinity;
   const remaining = Math.max(0, deadline - performance.now());
   if (document.hidden || mode === 'auth') {
     if (Number.isFinite(remaining))
@@ -524,10 +527,30 @@ function handleFailure(route, error, wasUrgent) {
   }
 }
 
+function expireReconciliation(edit) {
+  if (mutation !== edit || !edit?.reconcileUntil || performance.now() < edit.reconcileUntil) return false;
+  deferredReconciliation = edit;
+  mutation = null;
+  return true;
+}
+
+function resolveDeferredEditor(editor) {
+  if (!deferredReconciliation?.editors.includes(editor)) return;
+  const remaining = deferredReconciliation.editors.filter(participant => participant !== editor);
+  deferredReconciliation = remaining.length
+    ? { ...deferredReconciliation, editor: remaining[0], editors: remaining }
+    : null;
+}
+
 async function runNext() {
   if (activeRequest) return;
   if (administration) { await runAdministration(); return; }
   const edit = mutation;
+  if (expireReconciliation(edit)) {
+    render();
+    schedule();
+    return;
+  }
   const now = Date.now();
   if (edit && !edit.reconcile && edit.until && performance.now() >= edit.until) {
     mutationFailed(edit, new RestFailure('response', 'Operation status timed out'));
@@ -558,6 +581,7 @@ async function runNext() {
         const status = await readOperation(edit.operationId, 'patch', edit.until);
         if (status.status === 'applied') {
           edit.appliedTag = status.etag;
+          edit.reconcileUntil = performance.now() + 5000;
           confirmedPatch = { tag: status.etag, previousTag: edit.tag };
           edit.reconcile = true;
         }
@@ -567,9 +591,25 @@ async function runNext() {
       mode = 'connected';
       return;
     }
-    const response = await readRest(route);
+    const response = await readRest(route, null, null, null, edit?.reconcileUntil);
     if (!relevant()) return;
     const data = decode(route, response);
+    if (expireReconciliation(edit)) return;
+    const reconciliation = route === 'config' ? (edit?.appliedTag ? edit : deferredReconciliation) : null;
+    const applied = reconciliation && reconciliation.appliedTag === data.tag;
+    let newer = false;
+    if (reconciliation && !applied) {
+      const [, boot, revision] = configTagPattern.exec(reconciliation.appliedTag);
+      if (boot === data.boot) {
+        const current = BigInt(configTagPattern.exec(data.tag)[2]);
+        const expected = BigInt(revision);
+        if (current < expected) {
+          if (edit) edit.pollAt = Date.now() + 500;
+          return;
+        }
+        newer = current > expected;
+      }
+    }
     if (route === 'config' && snapshots.config && snapshots.config.data.boot !== data.boot) {
       invalidateRuntime();
       if (manualRefresh.size) {
@@ -585,15 +625,17 @@ async function runNext() {
         if (data.tag === confirmedPatch.tag) confirmedPatch.previousTag = null;
         else if (data.tag !== confirmedPatch.previousTag) confirmedPatch = null;
       }
-      const applied = edit?.appliedTag && edit.appliedTag === data.tag;
-      if (edit?.appliedTag && !applied) {
-        for (const participant of edit.editors ?? [edit.editor]) {
+      if (reconciliation && !applied && !newer) {
+        for (const participant of reconciliation.editors ?? [reconciliation.editor]) {
           participant.block = 'Configuration changed after Apply. Reload to apply.';
           participant.reconcileRevision = false;
         }
       }
       if (edit) mutation = null;
-      observeConfig(data, applied ? edit : null, reloads, manualRefresh.has(route), sameBootRecovery);
+      // The serialized request body is the immutable record of submitted values.
+      observeConfig(data, applied || newer ? reconciliation : null, reloads, manualRefresh.has(route),
+        sameBootRecovery);
+      if (reconciliation === deferredReconciliation) deferredReconciliation = null;
     }
     if (route === 'config') confirmingBoot = false;
     delete errors[route];
@@ -622,6 +664,7 @@ async function runNext() {
       if (transient && !contention) handleFailure(route, error, wasUrgent);
     }
   } finally {
+    expireReconciliation(edit);
     if (intervals[route]) due[route] = Date.now() + intervals[route];
     activeRequest = null;
     if (!contention) {
@@ -727,7 +770,15 @@ const palette = new Map(Object.entries({
   orange: 'FFA50000', amber: 'FFBF0000', rgbwhite: 'FFFFFF00', aqua: '00FFFF00',
   fuchsia: 'FF00FF00'
 }));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function same(a, b) {
+  if (Object.is(a, b) || a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if ((Array.isArray(a) || Array.isArray(b)) &&
+      (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
+}
 const at = (value, path) => path.split('.').reduce((object, key) => object?.[key], value);
 const colorHex = value => /^#[0-9a-f]{8}$/i.test(value) ? value.slice(1) : palette.get(value?.toLowerCase?.());
 
@@ -806,8 +857,44 @@ function inputValue(input) {
   return input.type === 'checkbox' ? input.checked : input.value;
 }
 
-function colorControl(parent, title, value) {
+const inputPresentations = new WeakMap();
+const inputDraftReaders = new WeakMap();
+
+function displayedInput(input) {
+  return [input.value, input.checked, input.validity.badInput];
+}
+
+function inputDraft(input) {
+  const displayed = displayedInput(input);
+  const presentation = inputPresentations.get(input);
+  if (presentation && same(displayed, presentation.displayed)) return presentation;
+  return { raw: displayed };
+}
+
+function presentInputValue(input, value, { from, to, update, baseline } = {}) {
+  const draft = inputDraft(input);
+  const invalid = update && !input.validity.valid;
+  const message = input.validationMessage;
+  update?.();
+  if (invalid || Number.isNaN(value)) {
+    if (invalid && input.validity.valid) {
+      input.setCustomValidity(message || 'Correct this value for the selected format.');
+      input.addEventListener('input', () => input.setCustomValidity(''), { once: true });
+    }
+    return;
+  }
+  const variants = draft.variants ?? new Map();
+  // Keep the user's spelling available when returning to a prior presentation.
+  if (from !== undefined) variants.set(from, input.value);
+  input.value = variants.get(to) ?? value;
+  inputPresentations.set(input, {
+    displayed: displayedInput(input), raw: baseline ?? draft.raw, variants
+  });
+}
+
+function colorControl(parent, title, value, path) {
   const box = element('fieldset', '', { class: 'rgbw' });
+  if (path) box.dataset.draftPath = path;
   parent.append(box);
   box.append(element('legend', title));
   const text = control(box, 'Name or #RRGGBBWW', value, { list: 'color-names' });
@@ -848,12 +935,14 @@ function fields(editor, parent, prefix, definitions) {
     const path = prefix + '.' + key;
     const value = at(editor.base.body, path);
     if (options === 'color') {
-      editor.readers.set(path, colorControl(grid, title, value));
+      editor.readers.set(path, colorControl(grid, title, value, path));
     } else {
       const input = control(grid, title, value, options);
-      if (!input.readOnly)
+      if (!input.readOnly) {
+        input.dataset.draftPath = path;
         editor.readers.set(path, () => typeof value === 'boolean' && Array.isArray(options)
           ? input.value === 'true' : inputValue(input));
+      }
     }
   }
   return grid;
@@ -916,6 +1005,8 @@ function backgroundFields(editor, parent, prefix) {
     if (!options.length || same(options, previous)) return;
     const selected = effects.value;
     effects.replaceChildren(...options.map(effect => element('option', effect.name, { value: effect.id })));
+    if (selected && !options.some(effect => effect.id === selected))
+      effects.append(element('option', selected, { value: selected }));
     effects.value = selected;
     previous = options;
   });
@@ -940,17 +1031,25 @@ function temperatureForegroundFields(editor, parent, path) {
     ['foregroundMode', 'Colour mode', [['fixed', 'Fixed'], ['temperature', 'Temperature-dependent']]]
   ]).querySelector('select');
   const gradient = group(parent, 'Temperature gradient');
+  gradient.dataset.conditionalEditorInputs = '';
   const unitPath = 'display.temperatureUnit';
   let unit = at(editor.base.body, unitPath);
   const fahrenheit = () => unit === 'fahrenheit';
   const displayValue = celsius => Math.round((fahrenheit() ? celsius * 1.8 + 32 : celsius) * 10) / 10;
   const canonical = value => Math.round((fahrenheit() ? (value - 32) / 1.8 : value) * 10) / 10;
   const anchorPath = path + '.temperatureGradient';
+  gradient.dataset.draftPath = anchorPath;
+  const active = () => mode.value === 'temperature' && !parent.disabled;
+  const updateVisibility = () => { gradient.hidden = mode.value !== 'temperature'; };
+  mode.addEventListener('input', updateVisibility);
+  updateVisibility();
+  editor.readerActivation.set(anchorPath, active);
   const rows = at(editor.base.body, anchorPath).map((anchor, index) => {
     const row = element('div', '', { class: 'edit-grid' });
     gradient.append(row);
     const input = control(row, 'Anchor ' + (index + 1) + ' temperature', displayValue(anchor.thresholdCelsius),
       range(displayValue(-100), displayValue(150), .1));
+    inputDraftReaders.set(input, () => canonical(input.valueAsNumber));
     const readColor = colorControl(row, 'Anchor ' + (index + 1) + ' colour', anchor.color);
     return { input, readColor };
   });
@@ -967,17 +1066,20 @@ function temperatureForegroundFields(editor, parent, path) {
     const next = editor.readers.get(unitPath)();
     if (next !== unit) {
       const temperatures = readAnchors();
+      const previous = unit;
       unit = next;
       rows.forEach(({ input }, i) => {
-        input.min = displayValue(-100);
-        input.max = displayValue(150);
+        presentInputValue(input, displayValue(temperatures[i].thresholdCelsius), {
+          from: previous, to: next,
+          update: () => {
+            input.min = displayValue(-100);
+            input.max = displayValue(150);
+          }
+        });
         document.getElementById(input.getAttribute('aria-describedby')).textContent = input.min + '–' + input.max;
-        const value = temperatures[i].thresholdCelsius;
-        if (Number.isFinite(value)) input.value = displayValue(value);
       });
     }
     unitLabel.textContent = fahrenheit() ? 'Temperatures in °F' : 'Temperatures in °C';
-    gradient.hidden = mode.value !== 'temperature';
   });
 }
 
@@ -1093,6 +1195,7 @@ function groupError(editor, key, container) {
 function arrayEditor(editor, parent, curve) {
   const path = curve ? 'display.brightness.curve' : 'display.sequence';
   const box = group(parent, curve ? 'Automatic brightness curve' : 'Display sequence');
+  box.dataset.draftPath = path;
   const table = element(curve ? 'table' : 'ol', '', { class: 'edit-array' });
   const body = curve ? element('tbody') : table;
   const info = element('p', '', { role: 'status' });
@@ -1360,9 +1463,10 @@ function clockFields(editor, parent) {
     [['custom', 'Custom POSIX timezone'], ...timezones]);
   zone.prepend(choice.parentElement);
   const custom = control(zone, 'POSIX timezone expression', tz, { ...line(127), required: '' });
+  custom.dataset.draftPath = path;
   function showCustom() {
     const active = choice.value === 'custom';
-    if (active && preset) custom.value = preset;
+    if (active && preset) presentInputValue(custom, preset, { baseline: editor.rawBaseline?.get(path)?.[0]?.raw });
     preset = active ? '' : choice.value;
     custom.parentElement.hidden = custom.disabled = !active;
   }
@@ -1371,6 +1475,7 @@ function clockFields(editor, parent) {
   editor.readers.set(path, () => preset || custom.value);
   const ntp = 'services.dateTime.ntpServers';
   const grid = element('div', '', { class: 'edit-grid' });
+  grid.dataset.draftPath = ntp;
   date.append(grid);
   const slots = at(editor.base.body, ntp);
   const servers = Array.from({ length: 3 }, (_, i) => control(grid, 'NTP server ' + (i + 1),
@@ -1399,6 +1504,7 @@ function clockFields(editor, parent) {
 function pagePatch(editor) {
   const patch = {};
   for (const [path, read] of editor.readers) {
+    if (editor.readerActivation.get(path)?.() === false) continue;
     const value = read();
     if (same(value, at(editor.base.body, path))) continue;
     const parts = path.split('.');
@@ -1474,18 +1580,50 @@ function validateEditor(editor, patch, reveal = false) {
     const next = reveal || node.textContent ? groups[key] || '' : '';
     if (node.textContent !== next) node.textContent = next;
   }
-  return Boolean(editor.content.querySelector('input:invalid, select:invalid') ||
+  return Boolean([...editor.content.querySelectorAll('input:invalid, select:invalid')].some(input =>
+    !input.closest('[data-conditional-editor-inputs][hidden]')) ||
     Object.keys(groups).length);
+}
+
+function rawEditorValues(editor) {
+  const values = new Map();
+  for (const input of editor.content.querySelectorAll('input:not([readonly]), textarea:not([readonly])')) {
+    const path = input.closest('[data-draft-path]')?.dataset.draftPath;
+    const disabledGroup = input.closest('fieldset[disabled]');
+    // The editor fieldset is disabled temporarily during requests.
+    const active = !input.disabled && (!disabledGroup || disabledGroup === editor.content) &&
+      !input.closest('[data-conditional-editor-inputs][hidden]');
+    if (!values.has(path)) values.set(path, []);
+    values.get(path).push({
+      active, raw: inputDraft(input).raw,
+      value: inputDraftReaders.get(input)?.() ?? inputValue(input), valid: input.validity.valid
+    });
+  }
+  return values;
+}
+
+function hasRawDraft(editor, baseline = editor.rawBaseline, current = rawEditorValues(editor)) {
+  if (!baseline) return false;
+  for (const [path, controls] of current) {
+    const previous = baseline.get(path);
+    if (controls.some(({ active, raw }, index) => active && (raw[2] || !same(raw, previous?.[index]?.raw))))
+      return true;
+  }
+  return false;
 }
 
 function populate(editor, config) {
   const { content } = editor;
   const details = content.querySelectorAll('details'), y = scrollY;
   editor.base = config;
+  editor.conflicts = [];
+  editor.preservedDraft = false;
   editor.readers.clear();
+  editor.readerActivation.clear();
   editor.groupErrors.clear();
   content.replaceChildren();
   editor.build(editor, content);
+  editor.rawBaseline = rawEditorValues(editor);
   content.querySelectorAll('details').forEach((node, i) => {
     node.open = details[i]?.open ?? false;
   });
@@ -1505,7 +1643,68 @@ function onlyResolvedLocationChanged(base, config) {
   return same(previous.body, current.body) && !same(previous.resolved, current.resolved);
 }
 
+function preserveDraftForReview(editor, config) {
+  editor.base = config;
+  editor.preservedDraft = true;
+  editor.block = 'The form could not be refreshed without losing edits. Review the preserved draft, then discard or reload.';
+  editor.notice = '';
+}
+
+function acknowledgeRawControls(baseline, path, controls, reference = baseline.get(path)) {
+  if (!controls) return;
+  const previous = baseline.get(path);
+  baseline.set(path, controls.map((control, index) => {
+    // Keep raw-only changes in controls whose normalized component was unchanged.
+    return control.active && control.valid && !same(control.value, reference?.[index]?.value)
+      ? control : previous?.[index];
+  }));
+}
+
+function reconcileAppliedDraft(editor, config, submitted, submittedRaw) {
+  const conflicts = [];
+  const currentRaw = rawEditorValues(editor);
+  const rawBaseline = new Map(editor.rawBaseline);
+  let retained = false;
+  let rebuild = !same(editor.base.body.schemaVersion, config.body.schemaVersion) ||
+    (editor === editors.display && !same(at(editor.base.body, 'display.brightness.automaticCorrectionPercent'),
+      at(config.body, 'display.brightness.automaticCorrectionPercent')));
+  for (const [path, read] of editor.readers) {
+    const server = at(config.body, path);
+    const previous = at(editor.base.body, path);
+    if (editor.readerActivation.get(path)?.() === false) {
+      if (!same(previous, server)) rebuild = true;
+      continue;
+    }
+    const sent = at(submitted, path);
+    const current = read();
+    const reference = sent === undefined ? previous : sent;
+    const edited = !same(current, reference);
+    const conflict = (sent !== undefined || edited) && !same(reference, server) && !same(current, server);
+    if (conflict) conflicts.push(path);
+    if (sent !== undefined && same(sent, server))
+      acknowledgeRawControls(rawBaseline, path, submittedRaw.get(path));
+    if (same(current, server)) {
+      if (edited) acknowledgeRawControls(rawBaseline, path, currentRaw.get(path),
+        sent === undefined ? rawBaseline.get(path) : submittedRaw.get(path));
+      continue;
+    }
+    if (edited || conflict) retained = true;
+    else rebuild = true;
+  }
+  // Rebuilding can normalize raw input or remove readers that the draft still uses.
+  if (rebuild && (retained || hasRawDraft(editor, rawBaseline, currentRaw))) {
+    preserveDraftForReview(editor, config);
+  } else if (rebuild) {
+    populate(editor, config);
+  } else {
+    editor.base = config;
+    editor.rawBaseline = rawBaseline;
+  }
+  editor.conflicts = conflicts;
+}
+
 function observeConfig(config, edit, reloads = [], manual = false, sameBootRecovery = false) {
+  const submitted = edit ? JSON.parse(edit.body) : null;
   if (adminRecovery) {
     const sameBoot = config.boot === adminRecovery.boot;
     if (sameBoot && (adminRecovery.resetPending || (!adminRecovery.failed && !sameBootRecovery))) return;
@@ -1514,24 +1713,31 @@ function observeConfig(config, edit, reloads = [], manual = false, sameBootRecov
         ? 'Configuration refreshed. The original operation may still execute.'
         : verifiedBootMessage(adminRecovery);
     adminRecovery = null;
-    reloads = Object.values(editors).filter(editor => !dirty(editor));
+    reloads = reloads.concat(Object.values(editors).filter(editor =>
+      !dirty(editor) && !hasRawDraft(editor) && !editor.preservedDraft));
   }
   for (const editor of Object.values(editors)) {
     const reload = reloads.includes(editor);
+    const explicitReload = reload && editor.reload;
     const applied = edit && (edit.editor === editor || edit.editors?.includes(editor));
-    const clean = !edit && !reload && !editor.block && !dirty(editor);
-    if (manual && clean && editor.content?.contains(document.activeElement)) continue;
-    if (edit && editor.block && !applied) continue;
-    if (edit || reload || clean) {
+    const clean = !reload && !editor.block && !dirty(editor);
+    if (manual && !edit && clean && editor.content?.contains(document.activeElement)) continue;
+    if (edit && editor.block && !applied && !reload) continue;
+    if (applied || reload || clean) {
       if (reload) editor.reload = false;
       editor.block = '';
       editor.reconcileRevision = false;
       if (applied) editor.notice = 'Configuration accepted.';
-      if (reload || applied || !editor.base ||
+      if (applied && submitted) {
+        reconcileAppliedDraft(editor, config, submitted, edit.rawAtSubmit.get(editor));
+        if (editor.conflicts.length) editor.notice = '';
+      } else if (reload || applied || !editor.base ||
           (editor === editors.display && editor.base.body.schemaVersion !== config.body.schemaVersion) ||
           [...editor.readers.keys(), 'display.brightness.automaticCorrectionPercent']
             .some(path => !same(at(editor.base.body, path), at(config.body, path)))) {
-        populate(editor, config);
+        if (!explicitReload && hasRawDraft(editor))
+          preserveDraftForReview(editor, config);
+        else populate(editor, config);
       } else {
         editor.base = config;
       }
@@ -1586,6 +1792,13 @@ function configurationDrafts(reveal = false) {
   });
 }
 
+function configurationConflictReview(drafts, tag) {
+  const fields = drafts.flatMap(({ editor, patch }) => (editor.conflicts ?? [])
+    .filter(path => at(patch, path) !== undefined)
+    .map(path => ({ path, draft: at(patch, path), device: at(editor.base.body, path) })));
+  return { tag, fields };
+}
+
 function renderEditors(config) {
   editors.display.appearanceUpdates?.forEach(update => update());
   const display = editors.display.effective;
@@ -1600,23 +1813,31 @@ function renderEditors(config) {
   const block = pending.find(({ editor }) => editor.block)?.editor.block;
   const stale = config && pending.some(({ editor }) => editor.base.tag !== config.tag);
   const invalid = pending.some(draft => draft.invalid);
-  const busy = Boolean(mutation || administration || adminRecovery || wifiJob ||
+  const busy = Boolean(mutation || deferredReconciliation || administration || adminRecovery || wifiJob ||
     drafts.some(({ editor }) => editor.reload));
   const verified = mode === 'connected' && !confirmingBoot && config && !errors.config &&
     !adminRecovery && (!administration || administration.action === 'password');
   const persistenceWarning = { pending: 'Accepted, awaiting persistence',
     failed: 'Device persistence failed' }[config?.persistence];
+  const review = configurationConflictReview(drafts, config?.tag);
+  if (!same(reviewedConflicts, review)) reviewedConflicts = null;
+  const unresolved = review.fields.length > 0 && !reviewedConflicts;
+  const preserved = Object.entries(editors).filter(([, editor]) => editor.preservedDraft).map(([id]) => id);
   for (const { editor, changed } of drafts) {
     const words = [
       mutation ? 'Applying configuration' : editor.reload ? 'Reloading configuration' :
-        pending.length ? 'Unsaved browser edits' : '',
+        pending.length && !deferredReconciliation ? 'Unsaved browser edits' : '',
+      deferredReconciliation && 'Changes applied — waiting for configuration synchronization',
       config && !verified && 'Configuration not verified',
       persistenceWarning && (verified ? persistenceWarning : persistenceWarning + ' (last known)'),
-      verified && config.persistence === 'saved' &&
+      verified && !deferredReconciliation && config.persistence === 'saved' &&
         (config.tag === confirmedPatch?.tag ? 'Saved on device' : 'Configuration synchronized'),
       configRetryAt && 'Configuration scheduler busy',
       config?.restart && 'Restart required',
       block || editor.block || (stale && 'Configuration changed. Refresh or reload before applying.'),
+      review.fields.length && (unresolved ? 'Review configuration conflicts: ' : 'Configuration conflicts reviewed: ') +
+        review.fields.map(({ path }) => path).join(', '),
+      preserved.length && 'Preserved edits require discard or reload on: ' + preserved.join(', '),
       editor.notice,
       invalid && 'Check invalid settings',
       pending.length && mode === 'offline' && 'Apply unavailable offline',
@@ -1624,14 +1845,18 @@ function renderEditors(config) {
     ].filter(Boolean).join(' · ');
     if (editor.status.textContent !== words) editor.status.textContent = words;
     editor.content.disabled = Boolean(mutation || administration || adminRecovery || wifiJob || editor.reload);
-    editor.apply.disabled = !pending.length || invalid || busy || Boolean(block || stale ||
+    editor.review.hidden = !unresolved;
+    editor.review.disabled = !verified || busy || invalid || Boolean(block || stale || preserved.length);
+    editor.apply.disabled = !pending.length || invalid || busy || unresolved || Boolean(preserved.length || block || stale ||
       confirmingBoot || mode !== 'connected' || !config);
-    editor.discard.disabled = !changed || Boolean(mutation || adminRecovery || editor.reload);
+    editor.discard.disabled = (!changed && !editor.preservedDraft && !deferredReconciliation?.editors.includes(editor)) ||
+      Boolean(mutation || adminRecovery || editor.reload);
     editor.load.disabled = Boolean(mutation || administration || adminRecovery ||
       wifiJob || editor.reload || mode === 'auth');
   }
   sizeActionBar();
-  if (mutation || pending.length) window.addEventListener('beforeunload', warnBeforeLeaving);
+  if (mutation || deferredReconciliation || pending.length || preserved.length)
+    window.addEventListener('beforeunload', warnBeforeLeaving);
   else window.removeEventListener('beforeunload', warnBeforeLeaving);
 }
 
@@ -1646,21 +1871,35 @@ function warnBeforeLeaving(event) {
 
 function addEditor(id, build) {
   const parent = document.querySelector('#' + id + ' [data-editor]');
-  const editor = editors[id] = { build, readers: new Map(), groupErrors: new Map(), block: '', notice: '' };
+  const editor = editors[id] = { build, readers: new Map(), readerActivation: new Map(),
+    groupErrors: new Map(), block: '', notice: '' };
   const form = element('form', '', { novalidate: '', class: 'config-editor' });
   const actions = editor.bar = element('div', '', { class: 'edit-actions' });
   new ResizeObserver(sizeActionBar).observe(actions);
   editor.status = element('p', '', { role: 'status' });
   editor.content = element('fieldset', '', { class: 'edit-content', 'aria-label': 'Configuration fields' });
   editor.apply = element('button', 'Apply', { type: 'submit' });
+  editor.review = button('Review conflicts', () => {
+    if (editor.review.disabled) return;
+    const review = structuredClone(configurationConflictReview(configurationDrafts(), snapshots.config?.data.tag));
+    if (!review.fields.length) return;
+    const values = review.fields.map(({ path, draft, device }) =>
+      path + '\nDevice: ' + JSON.stringify(device) + '\nBrowser: ' + JSON.stringify(draft));
+    if (!window.confirm('Keep these browser values for your next Apply?\n\n' + values.join('\n\n'))) return;
+    reviewedConflicts = review;
+    render();
+  });
   editor.discard = button('Discard', () => {
+    resolveDeferredEditor(editor);
     confirmedPatch = null;
+    if (editor.preservedDraft) editor.block = '';
     populate(editor, editor.base);
     editor.notice = '';
     render();
   });
   editor.load = button('Reload configuration', () => {
-    if (dirty(editor) && !window.confirm('Reload and discard these edits?')) return;
+    if ((dirty(editor) || editor.preservedDraft) && !window.confirm('Reload and discard these edits?')) return;
+    resolveDeferredEditor(editor);
     confirmedPatch = null;
     editor.reload = true;
     editor.notice = '';
@@ -1668,7 +1907,7 @@ function addEditor(id, build) {
     render();
     schedule();
   });
-  actions.append(editor.apply, editor.discard, editor.load, editor.status);
+  actions.append(editor.apply, editor.review, editor.discard, editor.load, editor.status);
   form.append(editor.content, actions);
   parent.append(form);
   form.addEventListener('input', event => {
@@ -1685,17 +1924,24 @@ function addEditor(id, build) {
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (wifiJob || mutation || administration || adminRecovery || editor.apply.disabled) return;
+    if (wifiJob || mutation || deferredReconciliation || administration || adminRecovery || editor.apply.disabled) return;
     const drafts = configurationDrafts(true).filter(draft => draft.changed);
     const tag = snapshots.config?.data.tag;
-    if (!drafts.length || drafts.some(({ editor, invalid }) => invalid || editor.block || editor.base.tag !== tag)) {
+    const review = configurationConflictReview(drafts, tag);
+    if (!drafts.length || Object.values(editors).some(editor => editor.preservedDraft) ||
+        (review.fields.length && !same(reviewedConflicts, review)) ||
+        drafts.some(({ editor, invalid }) => invalid || editor.block || editor.base.tag !== tag)) {
       render();
       return;
     }
     // Editors own disjoint top-level configuration keys.
     const body = JSON.stringify(Object.assign({}, ...drafts.map(draft => draft.patch)));
     editor.notice = new TextEncoder().encode(body).length > 4096 ? 'PATCH over 4,096 B.' : '';
-    if (!editor.notice) mutation = { editor, editors: drafts.map(draft => draft.editor), tag, body };
+    if (!editor.notice) {
+      const participants = drafts.map(draft => draft.editor);
+      const rawAtSubmit = new Map(participants.map(participant => [participant, rawEditorValues(participant)]));
+      mutation = { editor, editors: participants, tag, body, rawAtSubmit };
+    }
     render();
     schedule();
   });
@@ -1721,7 +1967,7 @@ let action;
 for (const button of adminButtons) button.onclick = () => {
   if (wifiJob || administration || adminRecovery) return;
   action = button.dataset.admin;
-  adminStatus.textContent = mutation ? 'Wait for Apply to finish.' :
+  adminStatus.textContent = mutation || deferredReconciliation ? 'Wait for configuration synchronization to finish.' :
     Object.values(editors).some(dirty)
       ? (action === reset ? 'Discard' : 'Apply or discard') + ' unsaved edits on all pages first.'
       : mode === 'auth' ? 'Reload and sign in first.' : '';
@@ -1742,7 +1988,7 @@ dialog.onclose = () => { form.reset(); visibility.onchange(); };
 for (const cancel of form.querySelectorAll('[type=button]')) cancel.onclick = () => dialog.close();
 form.onsubmit = event => {
   event.preventDefault();
-  if (!dialog.open || wifiJob || mutation || administration || adminRecovery) return;
+  if (!dialog.open || wifiJob || mutation || deferredReconciliation || administration || adminRecovery) return;
   if (action === 'password') {
     const invalid = !/^[ -~]{1,64}$/.test(password.value);
     if (invalid || password.value !== confirmation.value) {
@@ -1915,7 +2161,7 @@ const stationResult = {
 let listedNetworks = '';
 
 function wifiBlocked() {
-  return Boolean(wifiJob || administration || mutation || adminRecovery ||
+  return Boolean(wifiJob || administration || mutation || deferredReconciliation || adminRecovery ||
     Object.values(editors).some(editor => editor.block === unknownMutation));
 }
 

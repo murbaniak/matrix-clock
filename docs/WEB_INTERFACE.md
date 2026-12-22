@@ -87,10 +87,12 @@ one PATCH with the original strong ETag and the exact
 `application/merge-patch+json` content type. Keep drafts on failure.
 
 Keep the mutation busy through admission, polling and reconciliation.
-After `applied`, read configuration and clear applied drafts only if its
-ETag matches the operation's ETag. A stale baseline disables Apply with a
-refresh or reload reason. Revision conflicts, boot changes and ambiguous
-results preserve drafts for review. A location-only resolution can safely
+After `applied`, reconcile with the exact applied revision or a newer
+authoritative revision. After five seconds of active reconciliation,
+defer reconciliation to ordinary configuration polling. Preserve
+outstanding drafts and keep Apply blocked until reconciliation resolves.
+A stale baseline disables Apply with a refresh or reload reason. Revision
+conflicts, boot changes and ambiguous results preserve drafts for review. A location-only resolution can safely
 rebase a draft. If it invalidates an unsent queued mutation, the browser
 preserves the edits and asks the user to Apply again. The browser never
 automatically replays a mutation.
@@ -121,6 +123,10 @@ and location-only revision handling apply. Older firmware without AUX
 hides the section. Copyright text is read-only in the view editor.
 
 ## Appearance controls
+
+Changing the temperature unit transforms editor presentation while
+preserving canonical Celsius thresholds. Inactive gradients retain their
+settings and use the effective fixed foreground colour.
 
 Reuse a shared appearance form for normal views and overlays. Accept
 palette names and eight-digit `#RRGGBBWW` input. Pair a native RGB picker
@@ -297,7 +303,7 @@ The filesystem figure includes allocation and other files. See the
 The three editor pages retain draft values and their baseline ETag across
 navigation. Apply sends a single minimal merge PATCH for all pending edits
 with If-Match, replacing arrays in full when edited. After an applied result,
-the matching configuration read establishes the new baseline. Discard restores the page
+the authoritative configuration read establishes the new baseline. Discard restores the page
 baseline without a request. Reload requests current device values and asks
 before discarding that page's edits. REST uses firmware units, and the
 browser displays time controls in seconds.
@@ -334,11 +340,14 @@ remain `display.temperatureUnit`, `display.pressureUnit`, `display.use24HourForm
 and `display.dateFormat`.
 
 The fixed action bar reserves space beneath the content and is available
-on editable pages. Each accepted PATCH establishes a new baseline and ETag.
-Apply remains available for a valid new edit during pending or failed
-persistence. Discard restores the confirmed baseline even when the draft
-contains invalid input. External conflicts and unknown outcomes still
-require explicit reload. Persistence and restart-required remain separate.
+on editable pages. Reconciliation establishes the new baseline and ETag.
+Once reconciliation resolves, Apply is available for a valid new edit
+during pending or failed persistence. Discard restores the confirmed page
+baseline locally, including when the draft contains invalid input. External
+conflicts and unknown outcomes can require explicit reload. After restart,
+poll for the device to return and refresh the authoritative baseline while
+preserving outstanding drafts for review. Persistence and restart-required
+remain separate.
 
 Duration, timeout, delay and interval controls show seconds with up to
 three fractional digits. The editor converts directly to integer

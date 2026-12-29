@@ -1,5 +1,14 @@
 # Development
 
+## Wokwi stale Web asset recovery
+
+If Wokwi serves stale JavaScript, stop the simulation, run
+`pio run -e esp32dev_wokwi -t buildfs` from the repository root, restart Wokwi,
+then hard-refresh the browser. This recovered stale delivery after the schema 25
+decoder fix. Packaging source review identified no invalidation defect.
+The cause is unconfirmed and further review is deferred until recurrence or
+new evidence.
+
 Use PlatformIO with the Arduino ESP32 framework. The project declares BH1750, ArduinoJson and Adafruit BME280 in [platformio.ini](../platformio.ini). The last recorded builds resolved Espressif32 8.0.0 and Arduino ESP32 3.3.12. The dependency declarations are unpinned, so record what resolves when reproducing a build.
 
 ```powershell

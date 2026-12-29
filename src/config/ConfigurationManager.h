@@ -15,9 +15,9 @@
 #include "BrightnessSaveState.h"
 #include "SettingsTransaction.h"
 #include "ConfigurationExchange.h"
+#include "ConfigurationStorage.h"
 
 class ViewRegistry;
-class ConfigurationStorage;
 class CredentialStorage;
 class FlashWriteGuard;
 
@@ -61,7 +61,15 @@ public:
     bool copyAuxConfig(AuxButtonConfig& aux, uint32_t& generation) const;
     uint32_t auxGeneration() const;
     bool matchesAuxGeneration(uint32_t generation) const;
-    bool copySnapshot(ConfigurationSnapshot& snapshot) const;
+    // On success, savePending receives the pending flag from the same snapshot.
+    bool copySnapshot(ConfigurationSnapshot& snapshot, bool* savePending = nullptr) const;
+    struct PersistenceDiagnostics
+    {
+        ConfigurationPersistence status = ConfigurationPersistence::Saved;
+        bool savePending = false;
+        ConfigurationStorage::SaveStatistics statistics;
+    };
+    bool copyPersistenceDiagnostics(PersistenceDiagnostics& diagnostics) const;
     ConfigurationUpdateResult applyEdit(const ConfigurationEdit& edit, const ConfigurationRevision& expected,
                                         uint64_t nowMs, const ViewRegistry& registry, uint8_t& appendedViews);
     void runtimeHandedOff()
@@ -136,6 +144,8 @@ public:
     );
 
 private:
+    // Caller holds _snapshotLock.
+    ConfigurationPersistence persistenceStatusLocked(bool pending) const;
     // Caller holds _snapshotLock.
     void replaceActiveConfigLocked(const ApplicationConfig& config);
     ConfigurationUpdateResult acceptSettings(const EditableSettings& values, const ServicesConfig& services,

@@ -1,5 +1,29 @@
 # Roadmap
 
+## Integrated checkpoint and next work
+
+The D32-05 application investigation is complete. Step 39.5 diagnostics and
+Step 39.6 gamma correction are functionally closed. Native validation retains
+D32-05.6, SD-12-R01, intermittent visual corruption, physical power accuracy
+and gamma perception, persistence across power cycles, and the 24–48-hour
+endurance test. See the [acceptance record](PROJECT_STATUS.md#sd-12-r01-native-resource-acceptance).
+
+The next implementation task is **BOW-01**, an LED matrix visual test in
+System → Administration. The identifiers below refer to the current follow-up
+backlog; historical assignments and dispositions are retained later in this file.
+
+- **BOW-02:** Configurable device name.
+- **BOW-03:** Hostname and network configuration, subject to design approval.
+- **BOW-04:** Immediate display OFF/ON in Display → General and via AUX double press.
+- **BOW-05:** Local favicon.
+- **BOW-06:** Convert remaining Web brightness controls to sliders. The global
+  manual slider is already implemented.
+
+Then enhance indoor temperature sensing with SHT31-D while retaining MAX6675
+support. Step 40 covers OTA and portable configuration backup and restore,
+including gamma and excluding credentials and protected Copyright text.
+Step 41 covers project documentation deliverables and Step 42 final commissioning.
+
 ## Completed in the baseline
 
 - Display and graphics foundations, event infrastructure, date/time views, Wi-Fi and NTP.
@@ -167,7 +191,7 @@ work in Wokwi while Step 32 waits for the physical bench.
 | 38.2 | Wi-Fi notification lifecycle and readability. Complete. WIFI-01 through WIFI-12 passed. |
 | 38.3 | Release input cleanup. Complete. Temporary AUX reboot removed and AUX-01 through AUX-10 passed. |
 | 38.4 | Complete. Software release candidate and documentation reconciliation accepted. Parent Step 38 is complete. |
-| 32 | Open for final hardware assembly, peripherals, electrical validation, sustained resource testing and D32-05 investigation. |
+| 32 | Open for final hardware assembly, peripherals, electrical validation, sustained resource testing and D32-05.6 native validation. |
 | 39 | Necessary hardware-driven corrections (provisional). |
 
 Step 38 establishes the software release candidate. Step 32 supplies physical
@@ -425,7 +449,7 @@ until final hardware commissioning.
 
 ### Firmware maintenance and administration
 
-Step 40 is the next software milestone and covers structured version
+After the current backlog and indoor sensor work, Step 40 covers structured version
 management, OTA updates, portable configuration Backup & Restore, security
 and recovery. Detailed architecture and sequencing remain to be finalized.
 BOW-07 through BOW-12 form the coordinated workstream. Local authenticated

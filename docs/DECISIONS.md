@@ -1,5 +1,15 @@
 # Decisions
 
+## D32-05 and Step 39.6 decisions
+
+Close the minimum-heap application code investigation and retain diagnostics.
+Reconsider library, framework and SDK investigation only after representative
+native evidence warrants it. Keep resource acceptance deferred.
+
+Apply gamma to global brightness after smoothing. Keep the manual range at
+5–100% and leave immediate display OFF/ON as a distinct backlog command.
+Include gamma in the future portable configuration backup and restore.
+
 These entries describe the checked-in design unless marked as planned.
 
 | Decision | Rationale and consequences |

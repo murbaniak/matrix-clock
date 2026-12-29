@@ -463,6 +463,11 @@ void ConfigurationValidator::validateDisplayBrightness(
         result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.automaticCorrectionPercent",
                         "Automatic correction must be 20 to 200 percent");
 
+    if (config.gammaTenths < BrightnessConfig::MinGammaTenths ||
+        config.gammaTenths > BrightnessConfig::MaxGammaTenths)
+        result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness.gammaTenths",
+                        "Gamma must be 10 to 30 tenths");
+
     if (config.minBrightnessPercent < 1 || config.maxBrightnessPercent > 100)
         result.addError(ValidationErrorCode::ValueOutOfRange, "display.brightness",
                         "Automatic limits must be within 1 to 100 percent");

@@ -13,9 +13,10 @@ Steps 33–37 and 38.1–38.3 are complete within their accepted software and
 Wokwi scopes. Step 38.4 and parent Step 38 are complete. The
 [software candidate](RELEASE_CANDIDATE.md) is accepted for commissioning.
 Step 32 remains open for final hardware assembly, peripherals, electrical
-validation, sustained resource testing and the D32-05 investigation.
-Retain diagnostics through final hardware commissioning. Step 40 is the next
-[software milestone](ROADMAP.md#firmware-maintenance-and-administration).
+validation and sustained resource testing. D32-05 application investigation is
+complete, and native acceptance remains deferred.
+Retain diagnostics through commissioning. Steps 39.5 and 39.6 are functionally
+closed. [BOW-01 is next](ROADMAP.md#integrated-checkpoint-and-next-work).
 
 During the earlier temporary execution order, Step 33 moved ahead of Step 32
 while hardware delivery was pending. The [REST design](REST_API.md) and
@@ -5451,6 +5452,27 @@ tests were not executed for this diagnostic cleanup record.
 The root causes of the original RMT corruption and the low-heap observation
 remain unproven. Temporary Wokwi logic analyzer instrumentation was removed.
 
+**D32-05.5 CLOSED/PASS — application code investigation.** The review found no
+concrete cause for the low minimum internal heap that justified further
+application changes. Library, framework and SDK internals were identified as a
+possible next avenue and deliberately left uninvestigated. Keep the diagnostic
+capabilities and reconsider deeper investigation only if representative native
+testing shows a meaningful resource or reliability problem.
+
+**D32-05.6 DEFERRED — native validation.** The resource issue remains open.
+See [SD-12-R01](#sd-12-r01-native-resource-acceptance) for the related acceptance
+record and unchanged thresholds.
+
+**Intermittent display corruption follow-up.** During final Step 39.6 Wokwi
+testing, the user observed momentary visual corruption while adjusting manual
+brightness with physical buttons at gamma 2.2. The display recovered without
+intervention and subsequent attempts did not reproduce it. Diagnostics recorded
+zero transmission failures and timeouts. Successful transmission completion
+does not establish pixel correctness. Possible concurrent weather activity was
+unverified, and no causal relationship with gamma, button adjustment, weather,
+persistence, RMT or another operation has been established. Retain the original
+D32-01 disposition and observe the recurrence during native endurance testing.
+
 Standard Wokwi and native builds passed. User-executed Wokwi migration smoke
 tests, configuration-preserving native deployment and startup smoke tests
 passed. User-executed native regression results follow.
@@ -5466,6 +5488,90 @@ passed. User-executed native regression results follow.
 
 The forced deferred-reconciliation timeout path was not explicitly verified.
 Native deployment negative paths and rollback were not exercised.
+
+### Step 39.5 diagnostics and monitoring
+
+**Functionally CLOSED/PASS.** Integrated validation covered estimated matrix
+power and energy, Wi-Fi association, rendering and transmission, flash
+protection, heap and stack, LittleFS, configuration persistence, NTP, weather,
+location, scheduler and HTTP request diagnostics through REST and the scoped Web
+UI. Step 39.5.5 and Step 39.5.6 heap observations are recorded under SD-12-R01.
+Native resource acceptance and physical power accuracy remain deferred.
+
+### Step 39.6 gamma correction
+
+**Functionally CLOSED/PASS.** GT-01 through GT-10 passed. GT-11 migration and
+factory defaults passed implementation review without dedicated destructive
+runtime testing. GT-12 passed functionally with resource acceptance deferred.
+Saved off-step slider values and pending gamma during immediate saves were
+accepted by source review only. The intermittent display corruption recurrence
+is retained in the [D32 record](#d32-software-stabilization).
+
+At 80% manual brightness, all three samples per setting matched:
+
+| Gamma | Effective output | Estimated power |
+| --- | ---: | ---: |
+| 1.0 | 204 | 14.895 W |
+| 2.2 | 156 | 11.680 W |
+| 3.0 | 131 | 10.000 W |
+
+The user confirmed automatic brightness, ambient response, presence dimming,
+presence OFF and recovery, and physical brightness adjustment. Physical
+adjustment retained gamma and the existing 5-point increments.
+
+The firmware build used 84,952 / 327,680 bytes static RAM, up 256 bytes from
+84,696 within the 320-byte budget, and 1,460,421 / 1,966,080 firmware bytes,
+up 5,728 from 1,454,693. Compressed JavaScript used 44,061 / 65,536 bytes.
+These measurements precede the final frontend-only corrections.
+
+The schema 25 frontend decoder was corrected. A later stale JavaScript response
+was resolved by forced LittleFS regeneration and a Wokwi restart. Invalidation
+source review found no concrete defect and the cause remains unconfirmed.
+Packaging code was untouched. Revisit only on recurrence or new evidence.
+[Recovery procedure](DEVELOPMENT.md#wokwi-stale-web-asset-recovery)
+
+### SD-12-R01 native resource acceptance
+
+**DEFERRED.** Originated in Step 39.5.5 and tracked alongside
+[D32-05.6](#d32-software-stabilization) in existing native validation. This is
+an acceptance item for native commissioning and the 24–48-hour endurance test.
+
+| Workload | Minimum internal free heap |
+| --- | ---: |
+| 39.5.5 normal operation | 13,880 B |
+| 39.5.5 concurrent activity | 7,900 B |
+| 39.5.6 integrated validation | 7,908 B |
+| 39.6 initial startup | 11,852 B |
+| 39.6 final GT-12 | 7,040 B |
+
+| Final GT-12 metric | Observed | Threshold where applicable |
+| --- | ---: | ---: |
+| Free heap | 80,220 B | |
+| Minimum internal free heap | 7,040 B | ≥8,192 B |
+| Largest free block | 42,996 B | |
+| Display stack headroom | 1,128 B | ≥1,024 B |
+| Weather stack headroom | 3,080 B | ≥2,048 B |
+| HTTP stack headroom | 2,076 B | ≥2,048 B |
+| Rendering | 30 FPS | Approximately 30 FPS |
+| Accepted / completed transmissions | 1,488 / 1,488 | |
+| Transmission failures / timeouts | 0 / 0 | |
+| Configuration saves | 21/21 successful, 0 failed, none pending | |
+| Flash protection | 21/21 completed, 0 acquisition timeouts | |
+| Diagnostics payload | 1,955 B | ≤2,560 B |
+| LittleFS used / total | 102,400 / 131,072 B | |
+
+GT-12 reported schema 25, manual 80%, gamma 2.2, effective output 156/255,
+active presence, saved persistence, and no restart required. Weather retrievals
+were 2/2 successful, location was resolved and NTP was synchronized. All 61 HTTP
+server error responses were scheduler-busy responses.
+
+GT-12 was 1,152 bytes below the minimum heap threshold. HTTP stack passed by
+28 bytes. Recovered free heap remained approximately 80 KB and no allocation
+failures were observed. Workloads differed and the cause of the lower minimum
+remains unknown. The evidence does not establish gamma as the cause, progressive
+fragmentation or a memory leak. Full resource acceptance, physical gamma
+perception and power accuracy, and native persistence across power cycles remain
+outstanding.
 
 ### Step 39.4 final acceptance
 

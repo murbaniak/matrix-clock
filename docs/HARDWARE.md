@@ -1,5 +1,12 @@
 # Hardware
 
+During the planned 24–48-hour native endurance test, watch for intermittent
+visual corruption during normal operation, physical brightness adjustments,
+and concurrent background activity. Record visible output separately from
+transmission counters. Include persistent gamma across power cycles, physical
+gamma perception and physical power accuracy in commissioning. Use the
+unchanged [SD-12-R01 resource thresholds](PROJECT_STATUS.md#sd-12-r01-native-resource-acceptance).
+
 The firmware targets the PlatformIO `esp32dev` board. The project target is a 30-pin ESP32-WROOM-32 development board and a 27 × 9 serpentine SK6812 RGBW matrix with 243 pixels. Pin assignments below are from [BoardConfig.h](../include/BoardConfig.h).
 
 | Function | ESP32 GPIO | Baseline |

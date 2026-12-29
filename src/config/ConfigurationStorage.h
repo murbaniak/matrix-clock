@@ -2,6 +2,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/portmacro.h>
 
 struct ApplicationConfig;
 
@@ -34,6 +36,21 @@ enum class ConfigurationStorageResult : uint8_t
 class ConfigurationStorage
 {
 public:
+    struct SaveStatistics
+    {
+        uint64_t saveAttempts = 0;
+        uint64_t successfulSaves = 0;
+        uint64_t failedSaves = 0;
+        // Durations are available once either completion counter is nonzero.
+        uint64_t lastSaveDurationMs = 0;
+        uint64_t averageSaveDurationMs = 0;
+        uint64_t maxSaveDurationMs = 0;
+        // Age is available once successfulSaves is nonzero.
+        uint64_t lastSuccessfulSaveAgeMs = 0;
+    };
+
+    SaveStatistics saveStatistics() const;
+
     explicit ConfigurationStorage(FlashWriteCoordinator& flashWriteCoordinator);
 
     // Called by the application owner once the display task can service requests.
@@ -85,9 +102,21 @@ public:
     );
 
 private:
+    ConfigurationStorageResult saveConfigurationTransaction(
+        const ApplicationConfig& configuration, const ViewRegistry& registry,
+        ValidationResult& validation, const FlashWriteGuard* protection);
     bool protectWrite(FlashWriteGuard& acquired, const FlashWriteGuard* protection);
 
     FlashWriteCoordinator& _flashWriteCoordinator;
     bool _runtimeWriteProtection = false;
     bool _available = false;
+
+    mutable portMUX_TYPE _saveStatisticsLock = portMUX_INITIALIZER_UNLOCKED;
+    uint64_t _saveAttempts = 0;
+    uint64_t _successfulSaves = 0;
+    uint64_t _failedSaves = 0;
+    uint64_t _totalSaveDurationUs = 0;
+    uint64_t _lastSaveDurationUs = 0;
+    uint64_t _maxSaveDurationUs = 0;
+    uint64_t _lastSuccessfulSaveUs = 0;
 };

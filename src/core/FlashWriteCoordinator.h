@@ -65,6 +65,15 @@ public:
         uint64_t generation = 0;
     };
 
+    struct Statistics
+    {
+        uint64_t successfulAcquisitions = 0;
+        uint64_t completedCycles = 0;
+        uint64_t acquisitionTimeouts = 0;
+        uint64_t totalProtectedUs = 0;
+        uint64_t maxProtectedUs = 0;
+    };
+
     static constexpr uint32_t DefaultTimeoutMs = 250;
 
     // The coordinator must outlive all guards and callers. All calls are task-context only.
@@ -76,6 +85,7 @@ public:
     // Pass an existing guard by reference for nested writes.
     FlashWriteGuard acquire(uint32_t timeoutMs = DefaultTimeoutMs);
     bool protects(const FlashWriteGuard& guard) const;
+    Statistics statistics() const;
 
     // One display task owns submission and the handshake. Close submission before
     // draining and keep it closed through the matching resume handshake.
@@ -94,6 +104,8 @@ private:
     mutable portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
     State _state = State::Idle;
     uint64_t _generation = 0;
+    Statistics _statistics;
+    uint64_t _guardGrantedAtUs = 0;
 
     StaticSemaphore_t _writerMutexStorage;
     StaticSemaphore_t _stateChangedStorage;

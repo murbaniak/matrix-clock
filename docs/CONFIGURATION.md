@@ -1,6 +1,6 @@
 # Configuration
 
-[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 24 has five groups below `schemaVersion`.
+[ApplicationConfig](../src/config/ApplicationConfig.h) is the typed schema. Version 25 has five groups below `schemaVersion`.
 
 | Group | Contents |
 | --- | --- |
@@ -449,6 +449,15 @@ with older scrolling configurations is handled during schema migration.
 
 ## Global brightness and feedback
 
+Schema 25 requires `display.brightness.gammaTenths`, an integer from 10 to 30
+representing gamma 1.0–3.0 in 0.1 increments. New configurations, Factory Reset
+and migration from schemas 1–24 use 10 (1.0 / Off). Earlier schema documents
+keep their original shape. Changes apply live and use deferred persistence.
+
+Manual brightness accepts integers from 5 to 100. Physical buttons and the Web
+slider adjust in five-point increments. A saved off-step value remains valid
+and the Web editor preserves it until the slider is explicitly moved.
+
 `display.brightness.mode` selects `manual` or `automatic`. The stored
 `manualPercent` (5?100, step 5) and `automaticCorrectionPercent` (20?200,
 default 100) are independent. PLUS/MINUS updates the active setting and saves it
@@ -707,7 +716,7 @@ The existing clock preference
 remains at `display.use24HourFormat`, edited through **Format ? Time Format**.
 
 The administrator verifier is stored in dedicated NVS slots and is never part of
-schema 24 or its JSON projection. Factory reset erases and verifies absence
+schema 25 or its JSON projection. Factory reset erases and verifies absence
 of Wi-Fi credentials and custom administrator records before clearing the reset marker.
 With no custom record, the default administrator password is `admin`.
 Version 2 records use salted SHA-256. Obsolete and unsupported versions
@@ -716,7 +725,7 @@ Recovery repeats these erasures safely. See [REST authentication](REST_API.md#st
 
 The REST PATCH path edits only the [approved writable fields](REST_API.md#configuration-patch-properties).
 It merges nested objects, replaces writable arrays, and rejects deletion
-of required fields before decoding with the schema 24 codec. The owner
+of required fields before decoding with the schema 25 codec. The owner
 then uses the same complete validation, revision and deferred-save logic
 as typed settings. Password changes are a separate NVS operation.
 
@@ -738,7 +747,7 @@ replaced in full. A matching active entry retains its elapsed display
 time. If no matching eligible entry remains, the display selects the next
 eligible entry starting at the former index and wraps if needed. Paused
 normal presentation stays paused while an overlay or modal is active.
-The schema 24 paths and validation constraints apply.
+The schema 25 paths and validation constraints apply.
 
 The brightness curve retains its existing display-owner policy update.
 DateTime, Weather, country and location search, ambient light enablement,

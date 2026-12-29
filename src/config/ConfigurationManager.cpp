@@ -459,7 +459,13 @@ bool ConfigurationManager::copyDateTimeConfig(DateTimeConfig& config, uint32_t& 
     return changed;
 }
 
-bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
+ConfigurationPersistence ConfigurationManager::persistenceStatusLocked(bool pending) const
+{
+    return _saveFailed ? ConfigurationPersistence::Failed :
+        pending ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
+}
+
+bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot, bool* savePending) const
 {
     portENTER_CRITICAL(&_snapshotLock);
     const bool ready = _bootId != ConfigurationBootId{} && !_resetLocked && _initialized;
@@ -467,13 +473,32 @@ bool ConfigurationManager::copySnapshot(ConfigurationSnapshot& snapshot) const
     {
         snapshot.config = _config;
         snapshot.revision = {_bootId, _revision};
-        snapshot.persistence = _saveFailed ? ConfigurationPersistence::Failed :
-            _settingsSave.pending() ? ConfigurationPersistence::Pending : ConfigurationPersistence::Saved;
+        const bool pending = _settingsSave.pending();
+        snapshot.persistence = persistenceStatusLocked(pending);
+        if (savePending)
+            *savePending = pending;
         snapshot.runtime = _runtime;
         snapshot.restartRequired = !sameWiFi(_config.services.wifi, _startupWiFi);
     }
     portEXIT_CRITICAL(&_snapshotLock);
     return ready;
+}
+
+bool ConfigurationManager::copyPersistenceDiagnostics(PersistenceDiagnostics& diagnostics) const
+{
+    portENTER_CRITICAL(&_snapshotLock);
+    const bool ready = _bootId != ConfigurationBootId{} && !_resetLocked && _initialized;
+    if (ready)
+    {
+        diagnostics.savePending = _settingsSave.pending();
+        diagnostics.status = persistenceStatusLocked(diagnostics.savePending);
+    }
+    portEXIT_CRITICAL(&_snapshotLock);
+
+    if (!ready || !_configurationStorage)
+        return false;
+    diagnostics.statistics = _configurationStorage->saveStatistics();
+    return true;
 }
 
 bool ConfigurationManager::getWiFiCredentials(
@@ -564,12 +589,14 @@ ConfigurationManager::replaceConfiguration(
                                sameSequence(display.sequence, activeDisplay.sequence);
     const bool deferCurve = pending && display.brightness.sameAutomaticPolicy(activeDisplay.brightness) &&
                             !display.brightness.sameAutomaticPolicy(_savedDisplay.brightness);
+    const bool deferGamma = pending && display.brightness.gammaTenths == activeDisplay.brightness.gammaTenths &&
+                             display.brightness.gammaTenths != _savedDisplay.brightness.gammaTenths;
     const bool deferLocation = pending && sameLocation(candidate.device.location, current) &&
                                !sameLocation(candidate.device.location, _savedLocation);
     const bool deferManual = pending && display.brightness.manualPercent == activeDisplay.brightness.manualPercent &&
                              _savedDisplay.brightness.manualPercent != display.brightness.manualPercent;
     const bool deferExtended = deferAux || deferViews || deferAppearance || deferOverlays ||
-                               deferSequence || deferCurve || deferLocation;
+                               deferSequence || deferCurve || deferGamma || deferLocation;
     if (_settingsSave.pending())
     {
         const auto active = editableSettings();
@@ -649,6 +676,8 @@ ConfigurationManager::replaceConfiguration(
                 brightness.curvePointCount = _savedDisplay.brightness.curvePointCount;
                 std::memcpy(brightness.curve, _savedDisplay.brightness.curve, sizeof(brightness.curve));
             }
+            if (deferGamma)
+                saveCandidate->display.brightness.gammaTenths = _savedDisplay.brightness.gammaTenths;
             if (deferLocation)
                 saveCandidate->device.location = _savedLocation;
             if (deferManual)
@@ -847,6 +876,7 @@ namespace
 
     constexpr const char* WritablePaths[] = {
         "display.brightness.mode", "display.brightness.manualPercent", "display.brightness.curve",
+        "display.brightness.gammaTenths",
         "display.manualViewTimeoutMs", "display.temperatureUnit", "display.pressureUnit", "display.sequence",
         LAYER_PATHS("display.appearance", "enabled"),
         VIEW_PATHS("display.views.time"), "display.use24HourFormat", "display.views.time.blinkColon",

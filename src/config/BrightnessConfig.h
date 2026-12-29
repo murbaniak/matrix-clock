@@ -25,10 +25,14 @@ struct BrightnessCurvePoint
 
 struct BrightnessConfig
 {
+    static constexpr uint8_t MinGammaTenths = 10;
+    static constexpr uint8_t MaxGammaTenths = 30;
+
     BrightnessMode mode = BrightnessMode::Automatic;
 
     uint8_t manualPercent = 25;
     uint8_t automaticCorrectionPercent = AutomaticCorrection::Default;
+    uint8_t gammaTenths = MinGammaTenths;
 
     uint8_t minBrightnessPercent = 1;
     uint8_t maxBrightnessPercent = 100;
@@ -68,7 +72,8 @@ struct BrightnessConfig
 
     bool sameAutomaticPolicy(const BrightnessConfig& other) const
     {
-        if (minBrightnessPercent != other.minBrightnessPercent ||
+        if (gammaTenths != other.gammaTenths ||
+            minBrightnessPercent != other.minBrightnessPercent ||
             maxBrightnessPercent != other.maxBrightnessPercent ||
             fallbackBrightnessPercent != other.fallbackBrightnessPercent ||
             filter.riseTimeConstantMs != other.filter.riseTimeConstantMs ||

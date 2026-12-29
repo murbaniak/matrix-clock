@@ -11,6 +11,7 @@
 #include <Arduino.h>
 #include <algorithm>
 #include <LittleFS.h>
+#include <esp_timer.h>
 
 #include <memory>
 #include <new>
@@ -1291,6 +1292,59 @@ ConfigurationStorageResult ConfigurationStorage::loadConfiguration(
 ConfigurationStorageResult ConfigurationStorage::saveConfiguration(
     const ApplicationConfig& configuration,
     const ViewRegistry& registry,
+    ValidationResult& validation, const FlashWriteGuard* protection)
+{
+    const auto startedUs = static_cast<uint64_t>(esp_timer_get_time());
+    portENTER_CRITICAL(&_saveStatisticsLock);
+    if (_saveAttempts != UINT64_MAX)
+        ++_saveAttempts;
+    portEXIT_CRITICAL(&_saveStatisticsLock);
+
+    const auto result = saveConfigurationTransaction(configuration, registry, validation, protection);
+    const auto finishedUs = static_cast<uint64_t>(esp_timer_get_time());
+    const auto durationUs = finishedUs - startedUs;
+    const bool saved = result == ConfigurationStorageResult::Success;
+
+    portENTER_CRITICAL(&_saveStatisticsLock);
+    auto& completed = saved ? _successfulSaves : _failedSaves;
+    if (completed != UINT64_MAX)
+        ++completed;
+    _totalSaveDurationUs += std::min(durationUs, UINT64_MAX - _totalSaveDurationUs);
+    _lastSaveDurationUs = durationUs;
+    _maxSaveDurationUs = std::max(_maxSaveDurationUs, durationUs);
+    if (saved)
+        _lastSuccessfulSaveUs = finishedUs;
+    portEXIT_CRITICAL(&_saveStatisticsLock);
+    return result;
+}
+
+ConfigurationStorage::SaveStatistics ConfigurationStorage::saveStatistics() const
+{
+    SaveStatistics snapshot;
+    portENTER_CRITICAL(&_saveStatisticsLock);
+    snapshot.saveAttempts = _saveAttempts;
+    snapshot.successfulSaves = _successfulSaves;
+    snapshot.failedSaves = _failedSaves;
+    const auto totalUs = _totalSaveDurationUs;
+    const auto lastUs = _lastSaveDurationUs;
+    const auto maxUs = _maxSaveDurationUs;
+    const auto lastSuccessfulUs = _lastSuccessfulSaveUs;
+    portEXIT_CRITICAL(&_saveStatisticsLock);
+
+    const auto completed = snapshot.successfulSaves +
+        std::min(snapshot.failedSaves, UINT64_MAX - snapshot.successfulSaves);
+    snapshot.lastSaveDurationMs = lastUs / 1000;
+    snapshot.maxSaveDurationMs = maxUs / 1000;
+    if (completed)
+        snapshot.averageSaveDurationMs = totalUs / completed / 1000;
+    if (snapshot.successfulSaves)
+        snapshot.lastSuccessfulSaveAgeMs =
+            (static_cast<uint64_t>(esp_timer_get_time()) - lastSuccessfulUs) / 1000;
+    return snapshot;
+}
+
+ConfigurationStorageResult ConfigurationStorage::saveConfigurationTransaction(
+    const ApplicationConfig& configuration, const ViewRegistry& registry,
     ValidationResult& validation, const FlashWriteGuard* protection)
 {
     if (!_available)

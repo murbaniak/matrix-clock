@@ -188,6 +188,28 @@ h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
 .panel > :not(.sample) + .sample { margin-top: auto; }
 meter { width: 100%; margin-top: .65rem; }
 
+.system-diagnostics-cards {
+  display: grid;
+  gap: 1rem;
+}
+.system-monitoring .panel { min-width: 0; padding: .75rem 1rem; }
+.system-diagnostics-cards > .panel { max-width: none; }
+.system-monitoring .metrics div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  padding-block: .25rem;
+}
+.system-monitoring .metrics dt { overflow-wrap: anywhere; }
+.system-monitoring .system-monitoring-note { margin-top: .55rem; font-size: .85rem; }
+.system-monitoring #filesystem-meter { display: block; height: .65rem; margin-top: .5rem; }
+.system-monitoring > .sample {
+  margin-top: .65rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.system-monitoring > .sample:empty { display: none; }
+
 .skip-link {
   position: absolute;
   z-index: 1;
@@ -251,6 +273,20 @@ meter { width: 100%; margin-top: .65rem; }
 .edit-field:has([type=checkbox]) { display: flex; align-items: center; gap: .4rem; min-height: 2.5rem; }
 .edit-field > input[type=checkbox] { width: 1.1rem; height: 1.1rem; min-height: 0; margin: 0; accent-color: var(--accent); }
 .edit-field > input[type=color] { width: 3.4rem; padding: .2rem; }
+.edit-slider { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; }
+.edit-slider .slider-value { color: var(--text); font-variant-numeric: tabular-nums; }
+.edit-slider > input[type=range] {
+  grid-column: 1 / -1; margin: 0; padding: 0; border: 0; background: transparent; accent-color: var(--accent);
+}
+.edit-slider .slider-endpoints { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; }
+.global-brightness > .brightness-sliders {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: .65rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 29rem) {
+  .global-brightness > .brightness-sliders { grid-template-columns: minmax(0, 1fr); }
+}
 .edit-heading { display: flex; align-items: center; justify-content: space-between; gap: .25rem 1rem; }
 .edit-heading h2, .edit-heading .edit-grid { margin: 0; }
 .edit-heading .edit-grid { display: block; flex: none; }
@@ -307,6 +343,8 @@ html.editing { scroll-padding-bottom: calc(var(--action-height, 0px) + 1rem); }
 .metrics small { display: block; color: var(--muted); }
 
 .display-sections a { padding: .45rem .7rem; border: 1px solid var(--line); border-radius: .4rem; text-decoration: none; }
+.system-diagnostics-nav { padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
+.system-diagnostics-nav a { padding: .3rem .55rem; font-size: .9rem; overflow-wrap: anywhere; }
 #wifi-dialog h2, #wifi-dialog p { margin: 0; }
 .network-settings { display: grid; gap: 1rem; }
 .network-actions, .network-notice { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }

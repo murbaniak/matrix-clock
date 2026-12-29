@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <optional>
 #include <freertos/FreeRTOS.h>
 #include <freertos/portmacro.h>
 
@@ -17,7 +18,9 @@ public:
         ConfigurationRead,
         ConfigurationPatch,
         RestartPersistence,
-        FactoryResetPersistence
+        FactoryResetPersistence,
+        WebAssetRead,
+        RestRead
     };
     enum class Priority : uint8_t { High, Normal, Low };
 
@@ -33,7 +36,8 @@ public:
         Producer producer = Producer::Weather;
     };
 
-    struct Status
+private:
+    struct StatusState
     {
         PermitToken active;
         Operation activeOperation = Operation::WeatherGeocoding; // Valid when active.generation is nonzero.
@@ -43,6 +47,13 @@ public:
         uint64_t cancelled = 0;
         uint32_t maximumWaitMs = 0;
         uint32_t maximumHoldMs = 0;
+    };
+
+public:
+    struct Status : StatusState
+    {
+        std::optional<uint32_t> averageWaitMs;
+        std::optional<uint32_t> averageHoldMs;
     };
 
     OperationScheduler() = default;
@@ -97,7 +108,9 @@ private:
 
     mutable portMUX_TYPE _lock = portMUX_INITIALIZER_UNLOCKED;
     PendingIntent _pending[PendingCapacity]{};
-    Status _status;
+    StatusState _status;
     uint64_t _lastGeneration = 0;
+    uint64_t _totalWaitMs = 0;
+    uint64_t _totalHoldMs = 0;
     uint32_t _acquiredMs = 0;
 };

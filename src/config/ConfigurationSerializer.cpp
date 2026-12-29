@@ -213,13 +213,16 @@ namespace
 
     void serializeBrightness(
         JsonObject object,
-        const BrightnessConfig& config)
+        const BrightnessConfig& config,
+        uint16_t schemaVersion)
     {
         object["mode"] =
             serializeBrightnessMode(config.mode);
 
         object["manualPercent"] = config.manualPercent;
         object["automaticCorrectionPercent"] = config.automaticCorrectionPercent;
+        if (schemaVersion >= 25)
+            object["gammaTenths"] = config.gammaTenths;
 
         object["minBrightnessPercent"] = config.minBrightnessPercent;
         object["maxBrightnessPercent"] = config.maxBrightnessPercent;
@@ -522,7 +525,8 @@ namespace
 
         serializeBrightness(
             object["brightness"].to<JsonObject>(),
-            config.brightness
+            config.brightness,
+            schemaVersion
         );
 
         auto appearance = object["appearance"].to<JsonObject>();
@@ -1710,11 +1714,15 @@ namespace
             "maximumLevel", "fallbackLevel", "deadband", "transitionMs", "curve"};
         constexpr const char* oldPercent[] = {"mode", "manualPercent", "automaticCorrectionPercent",
             "minimumLevel", "maximumLevel", "fallbackLevel", "deadband", "transitionMs", "curve"};
-        constexpr const char* current[] = {"mode", "manualPercent", "automaticCorrectionPercent",
+        constexpr const char* beforeGamma[] = {"mode", "manualPercent", "automaticCorrectionPercent",
+            "minBrightnessPercent", "maxBrightnessPercent", "fallbackBrightnessPercent",
+            "filter", "hysteresis", "transitionMs", "curve"};
+        constexpr const char* current[] = {"mode", "manualPercent", "automaticCorrectionPercent", "gammaTenths",
             "minBrightnessPercent", "maxBrightnessPercent", "fallbackBrightnessPercent",
             "filter", "hysteresis", "transitionMs", "curve"};
         if (!(Format == 0 ? validateProperties(object, path, oldManual, result) :
               Format == 1 ? validateProperties(object, path, oldPercent, result) :
+               Format == 2 ? validateProperties(object, path, beforeGamma, result) :
                             validateProperties(object, path, current, result)))
             return false;
 
@@ -1732,6 +1740,25 @@ namespace
             valid &= readProperty(object, path, "automaticCorrectionPercent", config.automaticCorrectionPercent,
                                   result, readUnsigned<uint8_t>);
         }
+
+        if constexpr (Format >= 3)
+        {
+            valid &= readProperty(object, path, "gammaTenths", config.gammaTenths, result,
+                [](JsonVariantConst value, const char* memberPath, uint8_t& gamma, ValidationResult& errors)
+                {
+                    if (!readUnsigned(value, memberPath, gamma, errors))
+                        return false;
+                    if (gamma < BrightnessConfig::MinGammaTenths || gamma > BrightnessConfig::MaxGammaTenths)
+                    {
+                        errors.addError(ValidationErrorCode::ValueOutOfRange, memberPath,
+                                        "Gamma must be 10 to 30 tenths");
+                        return false;
+                    }
+                    return true;
+                });
+        }
+        else
+            config.gammaTenths = BrightnessConfig::MinGammaTenths;
 
         uint8_t oldMin = 0, oldMax = 0, oldFallback = 0, oldDeadband = 0;
         if constexpr (Format < 2)
@@ -1793,7 +1820,7 @@ namespace
                        ConfigurationLimits::MaxBrightnessCurvePoints, result))
             return false;
 
-        if constexpr (Format == 2)
+        if constexpr (Format >= 2)
         {
             config.curvePointCount = static_cast<uint8_t>(curve.size());
             for (auto& point : config.curve)
@@ -2798,7 +2825,8 @@ namespace
             object, path, "brightness",
             config.brightness, result,
             legacyBrightness ? deserializeBrightness<0> :
-            schemaVersion < 12 ? deserializeBrightness<1> : deserializeBrightness<2>
+            schemaVersion < 12 ? deserializeBrightness<1> :
+            schemaVersion < 25 ? deserializeBrightness<2> : deserializeBrightness<3>
         );
 
         if (schemaVersion >= 20)

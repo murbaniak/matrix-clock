@@ -81,6 +81,10 @@ struct RmtTxBackend::State
     size_t capacity = 0;
     size_t pendingLength = 0;
     size_t activeLength = 0;
+    uint32_t pendingMilliwatts = 0;
+    uint32_t activeMilliwatts = 0;
+    CompletionHandler onCompletion = nullptr;
+    void* completionContext = nullptr;
     BaseType_t allocationCore = 0;
     uint32_t transactionStartedMs = 0;
     Status status = Status::Faulted;
@@ -116,7 +120,8 @@ RmtTxBackend::~RmtTxBackend()
     shutdown(0);
 }
 
-bool RmtTxBackend::begin(int gpio, size_t payloadCapacity)
+bool RmtTxBackend::begin(int gpio, size_t payloadCapacity,
+                         CompletionHandler onCompletion, void* context)
 {
     const bool validOutput = gpio >= 0 && gpio < SOC_GPIO_PIN_COUNT &&
                              (SOC_GPIO_VALID_OUTPUT_GPIO_MASK & (UINT64_C(1) << gpio));
@@ -133,6 +138,8 @@ bool RmtTxBackend::begin(int gpio, size_t payloadCapacity)
         return false;
     }
     auto& self = *(_state = new (memory) State{});
+    self.onCompletion = onCompletion;
+    self.completionContext = context;
     self.allocationCore = xPortGetCoreID();
     self.capacity = payloadCapacity;
     self.storage = static_cast<uint8_t*>(heap_caps_malloc(2 * payloadCapacity, InternalMemory));
@@ -217,7 +224,8 @@ uint8_t* RmtTxBackend::stagingBuffer()
         ? _state->staged : nullptr;
 }
 
-RmtTxBackend::SubmitResult RmtTxBackend::submitStaged(size_t length, bool force, bool& attempted)
+RmtTxBackend::SubmitResult RmtTxBackend::submitStaged(size_t length, bool force, bool& attempted,
+                                                     uint32_t milliwatts)
 {
     attempted = false;
     if (!_state)
@@ -237,6 +245,7 @@ RmtTxBackend::SubmitResult RmtTxBackend::submitStaged(size_t length, bool force,
         return SubmitResult::Failed;
     }
     self.pendingLength = length;
+    self.pendingMilliwatts = milliwatts;
     self.pendingForce |= force;
     return tryPending(attempted);
 }
@@ -284,6 +293,7 @@ RmtTxBackend::SubmitResult RmtTxBackend::tryPending(bool& attempted)
     self.active = self.staged;
     self.staged = previous;
     self.activeLength = self.pendingLength;
+    self.activeMilliwatts = self.pendingMilliwatts;
     self.pendingLength = 0;
     self.pendingForce = false;
     self.lastPayloadValid = false;
@@ -322,13 +332,15 @@ RmtTxBackend::Status RmtTxBackend::poll()
                 self.transactionStartedMs = 0;
                 self.status = Status::Idle;
                 ++_diagnostics.completed;
+                if (self.onCompletion)
+                    self.onCompletion(self.completionContext, self.activeMilliwatts);
             }
             return self.status;
         }
     }
 
     if (observedAtMs - self.transactionStartedMs >= TransactionTimeoutMs)
-        failTransaction("TX transaction deadline (100 ms)", ESP_ERR_TIMEOUT, true);
+        failTransaction("TX transaction deadline (100 ms)", ESP_ERR_TIMEOUT, true, true);
     return self.status;
 }
 
@@ -337,9 +349,10 @@ bool RmtTxBackend::waitForCompletion(uint32_t timeoutMs)
     const Status status = poll();
     if (status != Status::Busy)
         return status == Status::Idle;
-    if (!drain(timeoutMs))
+    const int drainResult = drain(timeoutMs);
+    if (drainResult != ESP_OK)
     {
-        failTransaction("wait for completion", ESP_FAIL);
+        failTransaction("wait for completion", ESP_FAIL, false, drainResult == ESP_ERR_TIMEOUT);
         return false;
     }
     if (poll() == Status::Idle)
@@ -349,17 +362,17 @@ bool RmtTxBackend::waitForCompletion(uint32_t timeoutMs)
     return false;
 }
 
-bool RmtTxBackend::drain(uint32_t timeoutMs)
+int RmtTxBackend::drain(uint32_t timeoutMs)
 {
     if (timeoutMs > INT_MAX)
     {
         logError("timeout", ESP_ERR_INVALID_ARG);
-        return false;
+        return ESP_ERR_INVALID_ARG;
     }
     const esp_err_t result = rmt_tx_wait_all_done(_state->channel, static_cast<int>(timeoutMs));
     if (result != ESP_OK)
         logError("drain TX", result);
-    return result == ESP_OK;
+    return result;
 }
 
 bool RmtTxBackend::recover(uint32_t timeoutMs)
@@ -370,7 +383,7 @@ bool RmtTxBackend::recover(uint32_t timeoutMs)
     auto& self = *_state;
     if (self.enabled)
     {
-        if (!drain(timeoutMs))
+        if (drain(timeoutMs) != ESP_OK)
             return false;
         const esp_err_t result = rmt_disable(self.channel);
         if (result != ESP_OK)
@@ -418,7 +431,7 @@ bool RmtTxBackend::shutdown(uint32_t timeoutMs)
     }
     if (self.enabled)
     {
-        if (!drain(timeoutMs))
+        if (drain(timeoutMs) != ESP_OK)
         {
             self.status = Status::Faulted;
             return false;
@@ -489,10 +502,13 @@ bool RmtTxBackend::releaseResources()
     return true;
 }
 
-void RmtTxBackend::failTransaction(const char* operation, int error, bool reportImmediately)
+void RmtTxBackend::failTransaction(const char* operation, int error, bool reportImmediately,
+                                   bool terminalTimeout)
 {
     _state->status = Status::Faulted;
     ++_diagnostics.failed;
+    if (terminalTimeout)
+        ++_diagnostics.timedOut;
     logError(operation, error, reportImmediately);
 }
 

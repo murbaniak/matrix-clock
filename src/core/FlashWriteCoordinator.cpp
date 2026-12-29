@@ -264,6 +264,8 @@ FlashWriteGuard FlashWriteCoordinator::acquire(uint32_t timeoutMs)
 #if MATRIX_FLASH_PROTECTION_TRACE
         FlashProtectionTrace::record(FlashProtectionTrace::Kind::Timeout, 0, timeoutMs);
 #endif
+        const CriticalGuard lock(_lock);
+        ++_statistics.acquisitionTimeouts;
         return {};
     }
 
@@ -281,6 +283,7 @@ FlashWriteGuard FlashWriteCoordinator::acquireSerialized(int64_t deadlineUs)
             const CriticalGuard lock(_lock);
             if (esp_timer_get_time() >= deadlineUs)
             {
+                ++_statistics.acquisitionTimeouts;
                 if (generation)
                     _state = State::ResumeRequested;
 #if MATRIX_FLASH_PROTECTION_TRACE
@@ -297,6 +300,8 @@ FlashWriteGuard FlashWriteCoordinator::acquireSerialized(int64_t deadlineUs)
 #if MATRIX_FLASH_PROTECTION_TRACE
                 FlashProtectionTrace::record(FlashProtectionTrace::Kind::Acquired, generation);
 #endif
+                _guardGrantedAtUs = static_cast<uint64_t>(esp_timer_get_time());
+                ++_statistics.successfulAcquisitions;
                 return FlashWriteGuard(*this, generation);
             }
 
@@ -324,6 +329,12 @@ bool FlashWriteCoordinator::protects(const FlashWriteGuard& guard) const
     const CriticalGuard lock(_lock);
     return guard._coordinator == this && _state == State::Protected &&
            guard._generation == _generation;
+}
+
+FlashWriteCoordinator::Statistics FlashWriteCoordinator::statistics() const
+{
+    const CriticalGuard lock(_lock);
+    return _statistics;
 }
 
 FlashWriteCoordinator::Status FlashWriteCoordinator::status() const
@@ -367,7 +378,13 @@ void FlashWriteCoordinator::release(uint64_t generation)
     const CriticalGuard lock(_lock);
     if (_state == State::Protected && _generation == generation)
     {
+        const auto heldUs = static_cast<uint64_t>(esp_timer_get_time()) - _guardGrantedAtUs;
         _state = State::ResumeRequested;
+        ++_statistics.completedCycles;
+        auto& totalUs = _statistics.totalProtectedUs;
+        totalUs += heldUs > UINT64_MAX - totalUs ? UINT64_MAX - totalUs : heldUs;
+        if (heldUs > _statistics.maxProtectedUs)
+            _statistics.maxProtectedUs = heldUs;
 #if MATRIX_FLASH_PROTECTION_TRACE
         FlashProtectionTrace::record(FlashProtectionTrace::Kind::Released, generation);
 #endif

@@ -1,7 +1,39 @@
 # Step 33.1 lightweight REST API contract
 
 **Approved Step 33.1 design.** Baseline `f5874114e84dc7271d89469cf6bb438345059f44`.
-The API version is v1 and its persistent configuration is schema 24.
+The API version is v1 and its persistent configuration is schema 25.
+
+### Step 39.5 diagnostic snapshots
+
+| GET route | Diagnostic data |
+| --- | --- |
+| `/api/v1/system` | `matrixPower` reports current and average estimated watts and cumulative watt-hours from completed output. Values are null until output is accounted for, and the average needs a nonzero observation period. |
+| `/api/v1/system/network` | `associationStatistics` reports Wi-Fi association activity alongside the station snapshot. |
+| `/api/v1/diagnostics` | Internal heap, task stack headroom and LittleFS usage in bytes, plus the NTP object described below. The response body limit is 2,560 bytes. |
+
+Diagnostics also reports these objects:
+
+- `displayPerformance` separates rendering FPS and completed transmission FPS.
+  Rate, interval and sample age are null before a valid window. Accepted,
+  completed, failed and timed-out transmission counts are cumulative.
+- `flashProtection` reports successful acquisitions, completed cycles and
+  acquisition timeouts. Durations are milliseconds; average and maximum are
+  null before a completed cycle.
+- `configurationPersistence` reports status, pending state, attempts, successes
+  and failures. Save durations require a completed attempt, and age requires
+  a successful save.
+- `weather` and `locationResolution` report status, attempts, successes,
+  failures and discarded results separately. Optional duration, age and
+  scheduling fields use milliseconds and are null when unavailable.
+- `operationScheduler` reports the active operation (null when idle), pending
+  count, completed leases, deferred and cancelled intents, and timing in ms.
+- `http` reports total, REST and asset request counts, client and server error
+  responses, scheduler-busy responses and authentication failures. Optional
+  request timings use milliseconds.
+
+Schema 25 adds writable `display.brightness.gammaTenths` (integer 10–30).
+A changed value applies live using the existing deferred save and leaves
+startup-only restart requirements untouched.
 
 ### Station Wi-Fi operations
 
@@ -125,7 +157,7 @@ All API responses use `Cache-Control: no-store`. [OpenAPI 3.1 contract](openapi.
 | Method and path | Success and response |
 | --- | --- |
 | GET `/api/v1/system` | 200. Device name, firmware build identifier, hardware profile, uptime in ms, Wi-Fi connected flag and IPv4 address or null. |
-| GET `/api/v1/config` | 200. Complete non-secret schema 24 JSON, strong ETag and configuration status headers. |
+| GET `/api/v1/config` | 200. Complete non-secret schema 25 JSON, strong ETag and configuration status headers. |
 | PATCH `/api/v1/config` | 202. Queued operation ID. |
 | GET `/api/v1/config/operations/{operationId}` | 200. Asynchronous mutation status. |
 | POST `/api/v1/system/password` | 204 after the new administrator verifier is persisted and selected. |
@@ -210,12 +242,12 @@ are read-only. Validate the resulting full candidate, including ranges and
 cross-field constraints, before changing anything. Reject the entire patch
 on failure. Apply a changed candidate as one authoritative revision and send
 the accepted settings to existing task owners at their scheduling boundaries.
-A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather, location and supported sensor edits apply live. The restart-required header continues to represent startup-only Wi-Fi settings. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) · [Schema 24 reference](CONFIGURATION.md)
+A no-op preserves revision and pending save timing. Display and Overlay edits apply on the display task independently of persistence. DateTime edits apply on the DateTime task independently of persistence. Weather, location and supported sensor edits apply live. The restart-required header continues to represent startup-only Wi-Fi settings. [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396) · [Schema 25 reference](CONFIGURATION.md)
 
 ### Configuration PATCH properties
 
-Each row names the writable schema 24 leaves. Names in braces are alternatives.
-All other paths are read-only. See [schema 24 constraints](CONFIGURATION.md)
+Each row names the writable schema 25 leaves. Names in braces are alternatives.
+All other paths are read-only. See [schema 25 constraints](CONFIGURATION.md)
 for the full accepted values and relationships.
 
 | JSON path | Access and apply timing | Constraints and update semantics |
@@ -224,6 +256,7 @@ for the full accepted values and relationships.
 | `display.views.copyright.{mode,durationPolicy,minimumDurationMs,maximumDurationMs,appearance}` | Writable leaves, live | Common normal-view sequence, mode, duration and appearance rules apply. |
 | `display.views.copyright.text` | Read-only | Returned by GET. PATCH rejects attempts to write or delete protected Copyright text. |
 | `display.brightness.{mode,manualPercent}` | Writable, live | `manual` or `automatic`. Manual brightness is an integer 5–100%. |
+| `display.brightness.gammaTenths` | Writable, live | Integer 10–30, default 10 (Off). |
 | `display.brightness.curve` | Writable, live | Replace all 2–16 points. Each contains `lux` (finite, nonnegative, strictly increasing) and `brightnessPercent` (integer 0–100, non-decreasing). The display owner receives the new policy and retains the existing interpolation. |
 | `display.{manualViewTimeoutMs,temperatureUnit}` | Writable, live | Positive uint32 milliseconds. Unit is `celsius` or `fahrenheit`. |
 | `display.pressureUnit` | Writable, live | `hPa` or `inHg`. Sensor values stay in hPa. |
@@ -395,7 +428,7 @@ PATCH accepts an object of up to 4,096 bytes with Content-Type
 Missing If-Match is 428, malformed preconditions are 400 and a nonmatching
 revision is 412. The Arduino owner checks the revision, recursively merges
 writable objects and replaces arrays wholesale, and decodes the resulting
-canonical document through the schema 24 codec. See the
+canonical document through the schema 25 codec. See the
 [writable-property mapping](#configuration-patch-properties). A replacement NTP array accepts one to three
 entries. Missing optional server slots are represented as empty strings
 in the canonical three-slot configuration response. Null deletion, unsupported or protected fields,

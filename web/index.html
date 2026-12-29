@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Dashboard | Matrix Clock</title>
-  <link rel="stylesheet" href="/web/styles.css">
-  <script src="/web/app.js" defer></script>
 </head>
 <body>
+  <div id="asset-recovery" hidden>
+    <p role="status">The device is busy or an asset could not be loaded.</p>
+    <button type="button">Retry</button>
+  </div>
   <svg class="icon-symbols" aria-hidden="true" focusable="false">
     <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="icon-weather" viewBox="0 0 24 24"><path d="M8 17h10a3 3 0 0 0 0-6h-1a5 5 0 0 0-9-1 3.5 3.5 0 0 0 0 7ZM4 9a4 4 0 0 1 6-4M5 4 3 2M2 10H1"/></symbol>
@@ -128,24 +130,66 @@
       </section>
       <section id="system" aria-labelledby="system-title" hidden>
         <h1 id="system-title" tabindex="-1">System</h1>
-        <nav class="display-sections" aria-label="System section">
-          <a href="#system">General</a><a href="#system-network">Network</a><a href="#system-administration">Administration</a>
+        <nav class="display-sections system-primary-nav" aria-label="System section">
+          <a href="#system">General</a><a href="#system-diagnostics">Diagnostics</a><a href="#system-network">Network</a><a href="#system-administration">Administration</a>
         </nav>
-        <div class="panel" data-system-panel="general">
-          <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-system"/></svg> Diagnostics</h2>
-          <dl class="metrics">
-            <div><dt>Device</dt><dd data-value="device-name">—</dd></div>
-            <div><dt>Firmware</dt><dd data-value="firmware">—</dd></div>
-            <div><dt>Uptime</dt><dd data-value="uptime"></dd></div>
-            <div><dt>Free heap</dt><dd data-value="free">—</dd></div>
-            <div><dt>Minimum free heap</dt><dd data-value="minimum">—</dd></div>
-            <div><dt>Largest free block</dt><dd data-value="largest">—</dd></div>
-            <div><dt>LittleFS used</dt><dd data-value="filesystem">—</dd></div>
-            <div><dt>HTTP stack headroom</dt><dd data-value="http-stack">—</dd></div>
-            <div><dt>Display stack headroom</dt><dd data-value="display-stack">—</dd></div>
-            <div><dt>Weather stack headroom</dt><dd data-value="weather-stack">—</dd></div>
-          </dl>
-          <p class="sample" data-value="diagnostics-time"></p>
+        <div class="system-monitoring" data-system-panel="general">
+          <div class="panel">
+            <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-display"/></svg> Device</h2>
+            <dl class="metrics">
+              <div><dt>Device</dt><dd data-value="device-name">—</dd></div>
+              <div><dt>Firmware</dt><dd data-value="firmware">—</dd></div>
+              <div><dt>Uptime</dt><dd data-value="uptime">—</dd></div>
+            </dl>
+          </div>
+          <p class="sample" data-value="system-time"></p>
+        </div>
+        <div class="system-monitoring" data-system-panel="diagnostics" hidden>
+          <nav class="display-sections system-diagnostics-nav" aria-label="Diagnostics subsection">
+            <a href="#system-diagnostics">Resources</a><a href="#system-diagnostics-display">Display</a><a href="#system-diagnostics-power">Power</a><a href="#system-diagnostics-storage">Storage</a><a href="#system-diagnostics-services">Services</a>
+          </nav>
+          <div class="system-diagnostics-cards" data-diagnostics-panel="resources">
+            <div class="panel">
+              <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-system"/></svg> Memory and Resources</h2>
+              <dl class="metrics">
+                <div><dt>Free heap</dt><dd data-value="free">—</dd></div>
+                <div><dt>Minimum free heap</dt><dd data-value="minimum">—</dd></div>
+                <div><dt>Largest free block</dt><dd data-value="largest">—</dd></div>
+                <div><dt>HTTP stack headroom</dt><dd data-value="http-stack">—</dd></div>
+                <div><dt>Display stack headroom</dt><dd data-value="display-stack">—</dd></div>
+                <div><dt>Weather stack headroom</dt><dd data-value="weather-stack">—</dd></div>
+              </dl>
+            </div>
+          </div>
+          <div class="system-diagnostics-cards" data-diagnostics-panel="display" hidden></div>
+          <div class="system-diagnostics-cards" data-diagnostics-panel="power" hidden></div>
+          <div class="system-diagnostics-cards" data-diagnostics-panel="storage" hidden>
+            <div class="panel">
+              <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-config"/></svg> Storage and Persistence</h2>
+              <dl class="metrics">
+                <div><dt>LittleFS used</dt><dd data-value="filesystem">—</dd></div>
+                <div><dt>LittleFS utilization</dt><dd data-value="filesystem-utilization">—</dd></div>
+              </dl>
+              <meter id="filesystem-meter" max="100" aria-label="LittleFS utilization" hidden></meter>
+            </div>
+            <div class="panel">
+              <h2><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-config"/></svg> Configuration Persistence</h2>
+              <dl class="metrics">
+                <div><dt>Persistence status</dt><dd data-value="config-save-status">—</dd></div>
+                <div><dt>Pending persistence</dt><dd data-value="config-save-pending">—</dd></div>
+                <div><dt>Save attempts</dt><dd data-value="config-save-attempts">—</dd></div>
+                <div><dt>Successful saves</dt><dd data-value="config-save-successful">—</dd></div>
+                <div><dt>Failed saves</dt><dd data-value="config-save-failed">—</dd></div>
+                <div><dt>Last save duration</dt><dd data-value="config-save-last-duration">—</dd></div>
+                <div><dt>Average save duration</dt><dd data-value="config-save-average-duration">—</dd></div>
+                <div><dt>Maximum save duration</dt><dd data-value="config-save-max-duration">—</dd></div>
+                <div><dt>Last successful save age</dt><dd data-value="config-save-success-age">—</dd></div>
+              </dl>
+            </div>
+          </div>
+          <div class="system-diagnostics-cards" data-diagnostics-panel="services" hidden></div>
+          <p class="sample" data-diagnostics-sample="system" data-value="system-time" hidden></p>
+          <p class="sample" data-diagnostics-sample="diagnostics" data-value="diagnostics-time"></p>
         </div>
         <section class="network-settings" data-system-panel="network" hidden>
           <div class="panel">
@@ -222,5 +266,57 @@
       </section>
     </main>
   </div>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      try { sessionStorage.removeItem('matrix-clock-root-retry'); } catch {}
+
+      const recovery = document.getElementById('asset-recovery');
+      let stylesheet = true;
+      let deadline;
+      let delay;
+
+      function loadAsset() {
+        const asset = document.createElement(stylesheet ? 'link' : 'script');
+        if (stylesheet) {
+          asset.rel = 'stylesheet';
+          asset.href = '/web/styles.css';
+        } else {
+          asset.src = '/web/app.js';
+        }
+        asset.onload = () => {
+          if (stylesheet) {
+            stylesheet = false;
+            delay = 1000;
+            loadAsset();
+          }
+        };
+        asset.onerror = () => {
+          asset.remove();
+          if (performance.now() + delay >= deadline) {
+            recovery.hidden = false;
+            return;
+          }
+          setTimeout(() => {
+            if (performance.now() < deadline) loadAsset();
+            else recovery.hidden = false;
+          }, delay);
+          delay = Math.min(delay * 2, 4000);
+        };
+        document.head.append(asset);
+      }
+
+      function retry() {
+        recovery.hidden = true;
+        deadline = performance.now() + 60000;
+        delay = 1000;
+        loadAsset();
+      }
+
+      recovery.querySelector('button').addEventListener('click', () => {
+        if (!recovery.hidden) retry();
+      });
+      retry();
+    }, { once: true });
+  </script>
 </body>
 </html>

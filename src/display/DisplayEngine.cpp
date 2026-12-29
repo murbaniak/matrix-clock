@@ -11,6 +11,8 @@
 #include "../views/ProvisioningView.h"
 
 #include <Arduino.h>
+#include <algorithm>
+#include <cmath>
 #include <esp_timer.h>
 
 namespace
@@ -57,6 +59,7 @@ DisplayEngine::DisplayEngine(
       _previousBrightness(
           BoardConfig::LED_DEFAULT_BRIGHTNESS)
 {
+    _driver.setDisplayStatisticsTargetFps(TargetFps);
     _eventDispatcher.setRetainedTransform(MeasurementFreshness::transform, &_measurementFreshness);
 }
 
@@ -806,6 +809,30 @@ void DisplayEngine::saveFrame(bool blankOutput)
 // Brightness control
 // --------------------------------------------------
 
+void DisplayEngine::configureGammaCorrection(uint8_t gammaTenths)
+{
+    if (gammaTenths < 10 || gammaTenths > 30 || gammaTenths == _gammaTenths)
+        return;
+
+    _gammaTenths = gammaTenths;
+    if (_gammaTenths == 10)
+        return;
+
+    const double gamma = _gammaTenths / 10.0;
+    _gammaTable[0] = 0;
+    for (uint16_t level = 1; level < 255; ++level)
+    {
+        const long mapped = std::lround(255.0 * std::pow(level / 255.0, gamma));
+        _gammaTable[level] = static_cast<uint8_t>(std::max(1L, mapped));
+    }
+    _gammaTable[255] = 255;
+}
+
+uint8_t DisplayEngine::mapBrightness(uint8_t brightness) const
+{
+    return _gammaTenths == 10 ? brightness : _gammaTable[brightness];
+}
+
 void DisplayEngine::applyManualBrightness(uint8_t percent)
 {
     if (!isDisplayTaskContext())
@@ -1025,7 +1052,8 @@ bool DisplayEngine::configureBrightness(
         initialBrightness
     );
 
-    _driver.setBrightness(initialBrightness);
+    configureGammaCorrection(config.gammaTenths);
+    _driver.setBrightness(mapBrightness(initialBrightness));
 
     Serial.printf(
         "[DISPLAY] Brightness mode: %s\r\n",
@@ -1158,10 +1186,6 @@ void DisplayEngine::run()
         )
     );
 
-    _brightnessController.setImmediate(
-        _driver.getBrightness()
-    );
-
     startAvailableView(monotonicMs());
 
     TickType_t lastWakeTime =
@@ -1173,6 +1197,7 @@ void DisplayEngine::run()
 
     uint32_t renderedFrames = 0;
     uint32_t transmittedFrames = 0;
+    uint64_t completedAtWindowStart = _driver.transmissionDiagnostics().completed;
     // This requests the current output, so a visibility change replaces pending work.
     bool submissionPending = false;
 
@@ -1220,6 +1245,7 @@ void DisplayEngine::run()
         {
             _automaticBrightness.configure(nextPolicy, nextStaleTimeoutMs);
             _brightnessTransitionMs = nextPolicy.transitionMs;
+            configureGammaCorrection(nextPolicy.gammaTenths);
         }
 
         uint32_t gestureCutoffMs = 0;
@@ -1260,7 +1286,8 @@ void DisplayEngine::run()
         _presence.update(nowMs);
         const auto output = _presence.outputState();
         const bool blankOutput = explicitDisableApplies() || output == PresenceController::State::Off;
-        const uint8_t restricted = blankOutput ? 0 : _presence.restrictBrightness(currentBrightness, output);
+        const uint8_t restricted = blankOutput ? 0
+            : _presence.restrictBrightness(mapBrightness(currentBrightness), output);
         _driver.setBrightness(restricted);
         const bool transmissionAllowed = processFlashWriteCoordination();
         if (blankOutput)
@@ -1309,6 +1336,8 @@ void DisplayEngine::run()
 
         const bool submissionRequested = submissionPending || _forcePhysicalRefresh ||
             (!blankOutput && frameChanged());
+        if (!submissionRequested && transmissionAllowed && pendingRefreshReady())
+            _driver.isTransmissionComplete();
         const bool submitNow = submissionRequested && transmissionAllowed && pendingRefreshReady();
 #if MATRIX_FLASH_PROTECTION_TRACE
         const bool suppressedTransmission = submissionRequested && !submitNow &&
@@ -1422,6 +1451,15 @@ void DisplayEngine::run()
             const float fps =
                 renderedFrames * 1000.0f /
                 statsElapsed;
+
+            const auto tx = _driver.transmissionDiagnostics();
+            const float completedFps =
+                (tx.completed - completedAtWindowStart) * 1000.0f / statsElapsed;
+            _driver.publishDisplayStatistics({
+                statsElapsed, nowMs, tx.accepted, tx.completed, tx.failed, tx.timedOut,
+                fps, completedFps, TargetFps, true
+            });
+            completedAtWindowStart = tx.completed;
 
             Serial.printf(
                 "[DISPLAY] FPS: %.1f, "

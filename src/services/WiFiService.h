@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <WiFi.h>
 
 #include <freertos/FreeRTOS.h>
@@ -69,6 +70,19 @@ public:
 
     uint32_t localAddress() const { return _localAddress.load(std::memory_order_relaxed); }
 
+    struct AssociationStatistics
+    {
+        bool active = false;
+        uint64_t successfulAssociations = 0;
+        uint64_t disconnections = 0;
+        uint64_t reconnects = 0;
+        std::optional<uint64_t> durationMs;
+        std::optional<uint8_t> lastDisconnectionReason;
+        std::optional<uint8_t> channel;
+    };
+
+    AssociationStatistics associationStatistics() const;
+
 private:
     friend struct ProvisioningPresentationTest;
 
@@ -87,6 +101,12 @@ private:
     static constexpr uint64_t CompletionGraceMs = 8000;
 
     std::atomic<uint32_t> _localAddress{0};
+    mutable portMUX_TYPE _associationLock = portMUX_INITIALIZER_UNLOCKED;
+    uint64_t _associationStartMs = 0;
+    uint64_t _successfulAssociations = 0;
+    uint64_t _associationDisconnections = 0;
+    std::optional<uint8_t> _lastAssociationDisconnectionReason;
+    bool _associationActive = false;
     WiFiConfig _config{};
     WiFiCredentials _credentials{};
     WiFiCredentials _candidate{};
@@ -124,6 +144,7 @@ private:
 
     void run();
 
+    void recordAssociationEvent(WiFiEvent_t event, const WiFiEventInfo_t& info);
     void update(uint64_t nowMs);
     bool updateProvisioning(uint64_t nowMs, wl_status_t status, bool scanReady);
     void discardCandidate();

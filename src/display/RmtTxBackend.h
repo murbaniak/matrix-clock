@@ -13,9 +13,10 @@ public:
 
     struct Diagnostics
     {
-        uint32_t accepted = 0;
-        uint32_t completed = 0;
-        uint32_t failed = 0;
+        uint64_t accepted = 0;
+        uint64_t completed = 0;
+        uint64_t failed = 0;
+        uint64_t timedOut = 0;
         size_t lastSymbolCount = 0;
     };
 
@@ -24,7 +25,11 @@ public:
     RmtTxBackend(const RmtTxBackend&) = delete;
     RmtTxBackend& operator=(const RmtTxBackend&) = delete;
 
-    bool begin(int gpio, size_t payloadCapacity);
+    using CompletionHandler = void (*)(void* context, uint32_t milliwatts);
+
+    // The handler runs in the serialized owner task after validated retirement.
+    bool begin(int gpio, size_t payloadCapacity,
+               CompletionHandler onCompletion = nullptr, void* context = nullptr);
 
     // Accepted means queued. Busy retains the latest staged payload.
     SubmitResult submit(const uint8_t* payload, size_t length, bool force = false);
@@ -32,7 +37,8 @@ public:
     // Write up to the configured capacity, then immediately call submitStaged.
     // The pointer is valid only for the serialized task owner until submission.
     uint8_t* stagingBuffer();
-    SubmitResult submitStaged(size_t length, bool force, bool& attempted);
+    SubmitResult submitStaged(size_t length, bool force, bool& attempted,
+                              uint32_t milliwatts = 0);
     SubmitResult retryPending();
 
     // Only Idle establishes quiescence. Polling never waits for an active frame.
@@ -51,8 +57,9 @@ private:
     bool _errorLogged = false;
 
     SubmitResult tryPending(bool& attempted);
-    bool drain(uint32_t timeoutMs);
+    int drain(uint32_t timeoutMs);
     bool releaseResources();
-    void failTransaction(const char* operation, int error, bool reportImmediately = false);
+    void failTransaction(const char* operation, int error, bool reportImmediately = false,
+                         bool terminalTimeout = false);
     void logError(const char* operation, int error, bool reportImmediately = false);
 };

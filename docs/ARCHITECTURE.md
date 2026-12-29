@@ -25,6 +25,19 @@ The fields in `SettingsResult` were reordered to fit the existing 64-byte event 
 
 ## LED transmission and flash coordination
 
+Step 39.6 maps the smoothed global brightness scalar before presence restriction
+and power limiting. Composition and individual RGBW channels use the existing
+path, as do RMT transmission and power limiting. The display task owns the
+256-byte LUT and consumes gamma via the existing brightness policy handoff.
+Gamma 1.0 bypasses the LUT exactly. At other settings, zero maps to zero and
+the nonzero mapping is `max(1, round(255 * pow(input / 255, gamma)))`.
+
+Step 39.5 publishes diagnostics from existing service owners through REST.
+The matrix power model accounts for completed transmissions, and display
+performance separates rendering from completed transmissions. Flash protection,
+configuration persistence, network, scheduler and HTTP counters feed the Web
+diagnostics alongside resource, storage, NTP, weather and location snapshots.
+
 The modern ESP-IDF RMT TX driver is standard in all build environments.
 It replaces NeoPixelBus and legacy RMT and uses 512 RMT memory symbols.
 DisplayEngine is the sole runtime LED submission authority. Transmission is

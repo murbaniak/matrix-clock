@@ -56,6 +56,23 @@ availability after reset during Step 34 integration.
 
 ## Navigation and current API coverage
 
+System → Diagnostics groups resource and LittleFS usage, display and flash
+statistics, power estimates, and service diagnostics. Its existing page-scoped
+polling and manual Refresh use the relevant runtime routes. The Network page
+shows association statistics alongside station information.
+
+Display → Brightness puts the **Automatic brightness** checkbox on its own row.
+Unchecked selects manual mode and checked selects automatic mode. A separator
+precedes equal-width manual and gamma sliders, which stack on narrow screens.
+The manual slider is disabled in automatic mode and retains its value. It uses
+5–100% with five-point increments and preserves valid saved off-step integers
+until interaction. Gamma is editable in both modes at 1.0–3.0 in 0.1 steps,
+with 1.0 shown as Off. Both readouts follow the browser draft and Apply submits
+it through the existing PATCH flow. Discard restores the device values.
+The read-only Automatic correction and Effective output are below the sliders.
+Effective output reads the existing scoped Display runtime snapshot, including
+on manual Refresh, and updates in place independently of the configuration draft.
+
 **Live** means the existing PATCH path accepts the value and hands it to
 the running owner. **Restart** means PATCH accepts the value, but startup
 applies it. **Read** means GET exposes the setting and the initial UI presents
@@ -65,7 +82,7 @@ values. The firmware remains the authoritative validator.
 | Page and section | Existing data and controls | Coverage limits or advanced fields |
 | --- | --- | --- |
 | Dashboard | System GET gives device name, firmware, profile, uptime, Wi-Fi connected and IPv4. Display GET gives normal view ID or null, sequence/manual/modal mode, brightness mode, effective output level, presence restriction and overlay flag. Sensors GET gives indoor and weather Celsius, humidity, mean sea-level pressure, three-hour pressure trend, lux, moving/stationary signals, status and sample age. Navigation POST requests next view. Config headers provide persistence and restart-required state. | No device clock, RSSI, runtime SSID, live configured brightness target, actual sequence entry index or LED preview. Show the effective level from Display GET and configured manual/automatic values from config. Handle navigation conflicts without changing configuration. |
-| Display → Brightness and sequence | **Live** brightness mode, manual percentage, manual view timeout, curve and sequence array. | Advanced brightness policy fields are read-only. |
+| Display → Brightness and sequence | **Live** brightness mode, manual percentage, gamma, manual view timeout, curve and sequence array. | Advanced brightness policy fields are read-only. |
 | Display → Views and overlays | **Live** view modes, appearance, duration policies, date format, icons, text content and overlay settings. | Place duration and content tuning in collapsed advanced sections. Regional presentation controls are in Display General. |
 | Sensors | **Live** ambient and indoor temperature enable flags, plus presence enable, inactivity timeout, inactive mode and dim percentage. **Read** live values, validity and age via Sensors GET. | Sensor sampling, retry, staleness and failure tuning are configuration reads only. Preserve unavailable and disabled values as distinct states. |
 | Services | **Live** temperature unit, 12/24-hour format, colon blink and country/postal inputs. **Live** timezone, NTP servers and sync interval. **Live** weather settings. | One to three NTP slots are accepted and three are returned. Resolution is asynchronous. |

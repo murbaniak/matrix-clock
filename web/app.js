@@ -8,10 +8,14 @@ const refreshButton = document.getElementById('refresh');
 const refreshLabel = document.getElementById('refresh-label');
 const requestError = document.getElementById('request-error');
 const meter = document.getElementById('brightness-meter');
+const filesystemMeter = document.getElementById('filesystem-meter');
+addSystemStatisticsCards();
+addWifiAssociationRows();
+addWifiStatusIcon();
 const values = [...document.querySelectorAll('[data-value]')];
 
 const intervals = { 'system/network': 2500, display: 2000, sensors: 5000, diagnostics: 10000, system: 10000, config: 2000 };
-const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['system', 'diagnostics'] };
+const pageRoutes = { dashboard: ['display', 'sensors', 'diagnostics'], system: ['system'] };
 const viewNames = new Map([
   ['time', 'Time'], ['date', 'Date'], ['indoor', 'Indoor temperature'],
   ['outdoor', 'Outdoor temperature'], ['text', 'Text'],
@@ -30,6 +34,7 @@ const statusText = {
 };
 const snapshots = {};
 const due = {};
+const readRetryAt = {};
 const errors = {};
 const urgent = new Set(['system', 'config']);
 const manualRefresh = new Set();
@@ -49,6 +54,7 @@ let administration = null;
 let adminRecovery = null;
 let wifiJob = null;
 let systemTab = 'general';
+let diagnosticsTab = 'resources';
 
 class RestFailure extends Error {
   constructor(kind, message, response, body) {
@@ -64,9 +70,21 @@ function schedulerBusy(error) {
   return error.status === 503 && error.detail?.code === 'scheduler_busy';
 }
 
+function schedulerRetryDeadline(error) {
+  const after = error.headers.get('Retry-After')?.trim();
+  const now = Date.now();
+  const wait = /^\d+$/.test(after || '') ? Number(after) * 1000 : Date.parse(after) - now;
+  return now + (Number.isFinite(wait) ? Math.max(0, wait) : 1000);
+}
+
 const operationIdPattern = /^[0-9a-f]{32}-[1-9][0-9]*$/;
 const configTagPattern = /^"([0-9a-f]{32})-(\d+)"$/;
 const mutationKinds = ['patch', 'restart', 'factory-reset'];
+
+function olderConfig(config, baseline) {
+  return baseline?.boot === config.boot &&
+    BigInt(configTagPattern.exec(config.tag)[2]) < BigInt(configTagPattern.exec(baseline.tag)[2]);
+}
 
 async function readRest(route, edit, post, mutationKind, until = Infinity) {
   const timeout = Math.min(10000, until - performance.now());
@@ -98,9 +116,7 @@ async function readRest(route, edit, post, mutationKind, until = Infinity) {
     if (!response.ok) {
       const failure = new RestFailure('http', 'HTTP ' + response.status, response, body);
       if (route === 'config' && schedulerBusy(failure)) {
-        const after = response.headers.get('Retry-After')?.trim();
-        const delay = /^\d+$/.test(after || '') ? Number(after) * 1000 : Date.parse(after) - Date.now();
-        configRetryAt = Date.now() + (Number.isFinite(delay) ? Math.max(0, delay) : 1000);
+        configRetryAt = schedulerRetryDeadline(failure);
         urgent.add('config');
       }
       throw failure;
@@ -249,7 +265,9 @@ function decode(route, response) {
       const persistence = headers.get('X-Config-Persistence');
       const restart = headers.get('X-Config-Restart-Required');
       const unit = body.display?.temperatureUnit;
-      if ((body.schemaVersion === 22 || ([23, 24].includes(body.schemaVersion) && validConfigWithAux(body))) &&
+      const gammaTenths = body.display?.brightness?.gammaTenths;
+      if ((body.schemaVersion === 22 || ([23, 24, 25].includes(body.schemaVersion) && validConfigWithAux(body))) &&
+          (body.schemaVersion !== 25 || (Number.isInteger(gammaTenths) && gammaTenths >= 10 && gammaTenths <= 30)) &&
           ['hPa', 'inHg'].includes(body.display?.pressureUnit) && tag && ['saved', 'pending', 'failed'].includes(persistence) &&
           ['true', 'false'].includes(restart) && ['celsius', 'fahrenheit'].includes(unit) &&
           Array.isArray(body.display.brightness?.curve) &&
@@ -308,6 +326,29 @@ const localTime = ms => new Date(ms).toLocaleString();
 const elapsed = ms => !isCount(ms) ? '—' : ms >= 3600000 ? number.format(ms / 3600000) + ' h' :
   ms >= 60000 ? number.format(ms / 60000) + ' min' : number.format(ms / 1000) + ' s';
 const bytes = count => isCount(count) ? number.format(count) + ' B' : '—';
+const watts = value => isNumber(value) ? value.toFixed(2) + ' W' : '—';
+
+function formatEnergy(wh) {
+  if (!isNumber(wh)) return '—';
+  return wh < 1000 ? wh.toFixed(2) + ' Wh' : (wh / 1000).toFixed(3) + ' kWh';
+}
+
+function formatProtectedTime(ms) {
+  if (!isNumber(ms) || ms < 0) return '—';
+  if (ms === 0) return '0 ms';
+  if (ms < 1000) {
+    const hundredths = Math.round(ms * 100);
+    if (hundredths < 100000) return (hundredths / 100).toFixed(2) + ' ms';
+  }
+  const minutes = Math.floor(ms / 60000);
+  const hundredths = Math.round((ms % 60000) / 10);
+  if (hundredths === 6000) return number.format(minutes + 1) + ' min 0.00 s';
+  const seconds = (hundredths / 100).toFixed(2) + ' s';
+  return minutes ? number.format(minutes) + ' min ' + seconds : seconds;
+}
+
+const formatMeasurement = (value, divisor, unit) =>
+  isNumber(value) && value >= 0 ? (value / divisor).toFixed(2) + unit : '—';
 
 function formatUptime(ms) {
   if (!isCount(ms)) return '—';
@@ -324,13 +365,33 @@ function formatUptime(ms) {
 
 function render() {
   const system = snapshots.system?.data;
+  const matrixPower = system?.matrixPower;
   const config = snapshots.config?.data;
   const network = snapshots['system/network']?.data;
+  const association = network?.associationStatistics;
+  const associated = association?.connected === true;
+  const duration = association?.connectionDurationSeconds;
+  const formatCount = value => uint(value, Number.MAX_SAFE_INTEGER) ? number.format(value) : '—';
   const wifiConfig = config?.body.services?.wifi;
   const display = snapshots.display?.data;
   const sensors = snapshots.sensors?.data;
   const diagnostics = snapshots.diagnostics?.data;
+  const { usedBytes, totalBytes } = diagnostics?.littleFs ?? {};
+  const filesystemUsed = isCount(usedBytes) && isCount(totalBytes);
+  const filesystemUtilization = filesystemUsed && totalBytes > 0 && usedBytes <= totalBytes ?
+    usedBytes / totalBytes * 100 : null;
+  const displayPerformance = diagnostics?.displayPerformance;
+  const flashProtection = diagnostics?.flashProtection;
+  const configurationPersistence = diagnostics?.configurationPersistence;
   const ntp = diagnostics?.ntp;
+  const weatherRetrieval = diagnostics?.weather;
+  const locationResolution = diagnostics?.locationResolution;
+  const scheduler = diagnostics?.operationScheduler;
+  const http = diagnostics?.http;
+  const serviceStatus = value => typeof value === 'string' && value ? label(value).replaceAll('-', ' ') : '—';
+  const { successfulRetrievals, failedRetrievals } = weatherRetrieval ?? {};
+  const scoredRetrievals = isCount(successfulRetrievals) && isCount(failedRetrievals) ?
+    successfulRetrievals + failedRetrievals : 0;
   const weather = sensors?.weather;
   const location = config?.body.device?.location;
   const wifiState = system?.wifi.connected ? 'connected' :
@@ -384,10 +445,92 @@ function render() {
         value.moving ? 'Moving' : value.stationary ? 'Stationary' : 'No presence'),
     uptime: formatUptime(system?.uptimeMs),
     firmware: system?.firmware || '—',
+    'matrix-power-current': watts(matrixPower?.currentWatts),
+    'matrix-power-average': watts(matrixPower?.averageWatts),
+    'matrix-power-energy': formatEnergy(matrixPower?.totalEnergyWh),
+    'display-target-fps': isNumber(displayPerformance?.targetFps) && displayPerformance.targetFps >= 0 ?
+      number.format(Math.round(displayPerformance.targetFps)) + ' fps' : '—',
+    'display-rendering-fps': formatMeasurement(displayPerformance?.renderingFps, 1, ' fps'),
+    'display-transmission-fps': formatMeasurement(displayPerformance?.transmissionFps, 1, ' fps'),
+    'display-measurement-interval': formatMeasurement(displayPerformance?.measurementIntervalMs, 1000, ' s'),
+    'display-accepted-transmissions': formatCount(displayPerformance?.acceptedTransmissions),
+    'display-completed-transmissions': formatCount(displayPerformance?.completedTransmissions),
+    'display-transmission-failures': formatCount(displayPerformance?.transmissionFailures),
+    'display-transmission-timeouts': formatCount(displayPerformance?.transmissionTimeouts),
+    'flash-successful-acquisitions': formatCount(flashProtection?.successfulAcquisitions),
+    'flash-completed-cycles': formatCount(flashProtection?.completedCycles),
+    'flash-acquisition-timeouts': formatCount(flashProtection?.acquisitionTimeouts),
+    'flash-total-protected-time': formatProtectedTime(flashProtection?.totalProtectedMs),
+    'flash-average-protected-time': formatProtectedTime(flashProtection?.averageProtectedMs),
+    'flash-max-protected-time': formatProtectedTime(flashProtection?.maxProtectedMs),
+    'config-save-status': ['saved', 'pending', 'failed'].includes(configurationPersistence?.status) ?
+      label(configurationPersistence.status) : '—',
+    'config-save-pending': typeof configurationPersistence?.savePending === 'boolean' ?
+      (configurationPersistence.savePending ? 'Yes' : 'No') : '—',
+    'config-save-attempts': formatCount(configurationPersistence?.saveAttempts),
+    'config-save-successful': formatCount(configurationPersistence?.successfulSaves),
+    'config-save-failed': formatCount(configurationPersistence?.failedSaves),
+    'config-save-last-duration': formatProtectedTime(configurationPersistence?.lastSaveDurationMs),
+    'config-save-average-duration': formatProtectedTime(configurationPersistence?.averageSaveDurationMs),
+    'config-save-max-duration': formatProtectedTime(configurationPersistence?.maxSaveDurationMs),
+    'config-save-success-age': elapsed(configurationPersistence?.lastSuccessfulSaveAgeMs),
+    'services-ntp-status': serviceStatus(ntp?.status),
+    'services-ntp-successes': formatCount(ntp?.successfulSyncCount),
+    'services-ntp-time': ntp?.hasSynchronized === true && isCount(ntp.lastSuccessfulSyncUtc) ?
+      localTime(ntp.lastSuccessfulSyncUtc * 1000) : '—',
+    'services-ntp-age': elapsed(ntp?.syncAgeMs),
+    'services-ntp-interval': elapsed(ntp?.activeSyncIntervalMs),
+    'services-weather-status': serviceStatus(weatherRetrieval?.status),
+    'services-weather-attempts': formatCount(weatherRetrieval?.retrievalAttempts),
+    'services-weather-successes': formatCount(successfulRetrievals),
+    'services-weather-failures': formatCount(failedRetrievals),
+    'services-weather-discards': formatCount(weatherRetrieval?.discardedRetrievals),
+    'services-weather-success-rate': scoredRetrievals ?
+      (successfulRetrievals / scoredRetrievals * 100).toFixed(1) + '%' : '—',
+    'services-weather-last-duration': formatProtectedTime(weatherRetrieval?.lastRetrievalDurationMs),
+    'services-weather-average-duration': formatProtectedTime(weatherRetrieval?.averageRetrievalDurationMs),
+    'services-weather-max-duration': formatProtectedTime(weatherRetrieval?.maxRetrievalDurationMs),
+    'services-weather-success-age': elapsed(weatherRetrieval?.lastSuccessfulRetrievalAgeMs),
+    'services-weather-next': elapsed(weatherRetrieval?.nextRetrievalInMs),
+    'services-location-status': serviceStatus(locationResolution?.status),
+    'services-location-resolved': typeof locationResolution?.resolved === 'boolean' ?
+      (locationResolution.resolved ? 'Yes' : 'No') : '—',
+    'services-location-attempts': formatCount(locationResolution?.resolutionAttempts),
+    'services-location-successes': formatCount(locationResolution?.successfulResolutions),
+    'services-location-failures': formatCount(locationResolution?.failedResolutions),
+    'services-location-discards': formatCount(locationResolution?.discardedResolutions),
+    'services-location-last-duration': formatProtectedTime(locationResolution?.lastResolutionDurationMs),
+    'services-scheduler-active': scheduler?.activeOperation === null ? 'Idle' : serviceStatus(scheduler?.activeOperation),
+    'services-scheduler-pending': formatCount(scheduler?.pendingCount),
+    'services-scheduler-completed': formatCount(scheduler?.completedLeases),
+    'services-scheduler-deferred': formatCount(scheduler?.deferredIntents),
+    'services-scheduler-cancelled': formatCount(scheduler?.cancelledIntents),
+    'services-scheduler-average-wait': formatProtectedTime(scheduler?.averageWaitMs),
+    'services-scheduler-max-wait': formatProtectedTime(scheduler?.maximumWaitMs),
+    'services-scheduler-average-hold': formatProtectedTime(scheduler?.averageHoldMs),
+    'services-scheduler-max-hold': formatProtectedTime(scheduler?.maximumHoldMs),
+    'services-http-total': formatCount(http?.totalRequests),
+    'services-http-rest': formatCount(http?.restRequests),
+    'services-http-assets': formatCount(http?.assetRequests),
+    'services-http-client-errors': formatCount(http?.clientErrorResponses),
+    'services-http-server-errors': formatCount(http?.serverErrorResponses),
+    'services-http-scheduler-busy': formatCount(http?.schedulerBusyResponses),
+    'services-http-auth-failures': formatCount(http?.authenticationFailures),
+    'services-http-last-duration': formatProtectedTime(http?.lastRequestDurationMs),
+    'services-http-average-duration': formatProtectedTime(http?.averageRequestDurationMs),
+    'services-http-max-duration': formatProtectedTime(http?.maxRequestDurationMs),
     'network-ssid': network?.ssid || '—',
     'network-mac': network?.mac || '—',
     'network-rssi': isNumber(network?.rssi) ? network.rssi + ' dBm' : '—',
     'network-hostname': network?.hostname ? network.hostname + (network.mdns ? '' : ' (unavailable)') : '—',
+    'network-channel': associated && uint(association.channel, 255) ? String(association.channel) : '—',
+    'network-duration': associated && uint(duration, Number.MAX_SAFE_INTEGER / 1000) ?
+      formatUptime(duration * 1000) : '—',
+    'network-successful-connections': formatCount(association?.successfulConnections),
+    'network-reconnects': formatCount(association?.reconnects),
+    'network-disconnections': formatCount(association?.disconnections),
+    'network-last-disconnection-reason': uint(association?.lastDisconnectionReason, 255) ?
+      String(association.lastDisconnectionReason) : '—',
     'wifi-enabled': wifiConfig ? (wifiConfig.enabled ? 'Enabled' : 'Disabled') : '—',
     'wifi-timeout': elapsed(wifiConfig?.connectionTimeoutMs),
     'wifi-delay': elapsed(wifiConfig?.reconnectDelayMs),
@@ -402,8 +545,8 @@ function render() {
     free: bytes(diagnostics?.freeHeapBytes),
     minimum: bytes(diagnostics?.minimumFreeHeapBytes),
     largest: bytes(diagnostics?.largestFreeBlockBytes),
-    filesystem: isCount(diagnostics?.littleFs.usedBytes) && isCount(diagnostics?.littleFs.totalBytes) ?
-      bytes(diagnostics.littleFs.usedBytes) + ' / ' + bytes(diagnostics.littleFs.totalBytes) : '—',
+    filesystem: filesystemUsed ? bytes(usedBytes) + ' / ' + bytes(totalBytes) : '—',
+    'filesystem-utilization': filesystemUtilization === null ? '—' : number.format(filesystemUtilization) + '%',
     'http-stack': bytes(diagnostics?.taskStackHeadroomBytes.http),
     'display-stack': bytes(diagnostics?.taskStackHeadroomBytes.display),
     'weather-stack': bytes(diagnostics?.taskStackHeadroomBytes.weather)
@@ -427,6 +570,8 @@ function render() {
   }
   meter.hidden = !display;
   if (display) meter.value = display.outputBrightness;
+  filesystemMeter.hidden = filesystemUtilization === null;
+  if (filesystemUtilization !== null) filesystemMeter.value = filesystemUtilization;
   if (connection.textContent !== statusText[mode]) connection.textContent = statusText[mode];
   const refreshing = manualRefresh.size > 0;
   refreshLabel.textContent = refreshing ? 'Refreshing…' : 'Refresh';
@@ -445,25 +590,41 @@ function render() {
     button.disabled = Boolean(wifiJob || mutation || deferredReconciliation || administration || adminRecovery);
 }
 
+function diagnosticsRoute() {
+  return diagnosticsTab === 'power' ? 'system' : 'diagnostics';
+}
+
 function scopedRoutes() {
-  if (pageId === 'system' && systemTab === 'network') return ['system', 'system/network', 'config'];
+  if (pageId === 'display' && editors.display?.tab === 'brightness') return ['display'];
+  if (pageId === 'system') {
+    if (systemTab === 'network') return ['system', 'system/network', 'config'];
+    if (systemTab === 'diagnostics' && diagnosticsRoute() === 'diagnostics') return ['system', 'diagnostics'];
+  }
   return pageRoutes[pageId] || [];
 }
 
 function pollRoutes() {
   return adminRecovery || configRetryAt || pageId === 'dashboard' || editors[pageId] ||
+    Object.values(editors).some(editor => editor.reload) ||
     ['pending', 'failed'].includes(snapshots.config?.data.persistence)
     ? ['config', ...scopedRoutes()] : scopedRoutes();
 }
 
+function urgentRoutes() {
+  return ['system', 'config', ...scopedRoutes()].filter(route => urgent.has(route));
+}
+
+function readRetryDeadline(route) {
+  return route === 'config' ? configRetryAt : readRetryAt[route] ?? 0;
+}
+
 function nextUrgent(now) {
-  return ['system', 'config', ...scopedRoutes()].find(route =>
-    urgent.has(route) && (route !== 'config' || now >= configRetryAt));
+  return urgentRoutes().find(route => now >= readRetryDeadline(route));
 }
 
 function pollDue(route) {
-  if (route !== 'config' || !configRetryAt) return due[route] ?? 0;
-  return urgent.has(route) ? configRetryAt : Math.max(due[route] ?? 0, configRetryAt);
+  if (route === 'config' && configRetryAt && urgent.has(route)) return configRetryAt;
+  return Math.max(due[route] ?? 0, readRetryDeadline(route));
 }
 
 function mutationDue() {
@@ -491,10 +652,16 @@ function schedule() {
     timer = setTimeout(runNext, Math.ceil(delay));
     return;
   }
-  if (wifiJob) { timer = setTimeout(runNext, wifiJob.wait ? 1500 : 0); return; }
+  if (wifiJob) {
+    const now = Date.now();
+    const next = wifiJob.retryAt ?? now + 1500;
+    const delay = wifiJob.wait ? Math.max(0, Math.min(wifiJob.wait, next) - now) : 0;
+    timer = setTimeout(runNext, delay);
+    return;
+  }
   const now = Date.now();
   const next = mutation ? mutationDue() :
-    nextUrgent(now) ? now : Math.min(...pollRoutes().map(pollDue));
+    Math.min(...urgentRoutes().map(readRetryDeadline), ...pollRoutes().map(pollDue));
   const delay = Math.min(remaining, Math.max(next, retryAt) - Date.now());
   if (Number.isFinite(delay))
     timer = setTimeout(runNext, Math.min(2147483647, Math.ceil(Math.max(0, delay))));
@@ -595,6 +762,7 @@ async function runNext() {
     if (!relevant()) return;
     const data = decode(route, response);
     if (expireReconciliation(edit)) return;
+    if (route === 'config' && olderConfig(data, snapshots.config?.data)) return;
     const reconciliation = route === 'config' ? (edit?.appliedTag ? edit : deferredReconciliation) : null;
     const applied = reconciliation && reconciliation.appliedTag === data.tag;
     let newer = false;
@@ -642,7 +810,11 @@ async function runNext() {
     mode = 'connected';
     if (!urgent.has('system') && !urgent.has('config')) failures = 0;
   } catch (error) {
-    contention = route === 'config' && schedulerBusy(error);
+    contention = (route === 'config' || !edit) && schedulerBusy(error);
+    if (contention && route !== 'config' && relevant()) {
+      readRetryAt[route] = schedulerRetryDeadline(error);
+      if (wasUrgent || manualRefresh.has(route)) urgent.add(route);
+    }
     if (!edit) {
       if (!contention && (relevant() || error.status === 401 || error.status === 429))
         handleFailure(route, error, wasUrgent);
@@ -665,7 +837,8 @@ async function runNext() {
     }
   } finally {
     expireReconciliation(edit);
-    if (intervals[route]) due[route] = Date.now() + intervals[route];
+    if (!contention) delete readRetryAt[route];
+    if (intervals[route]) due[route] = readRetryAt[route] ?? Date.now() + intervals[route];
     activeRequest = null;
     if (!contention) {
       if (mode !== 'connected') manualRefresh.clear();
@@ -678,6 +851,7 @@ async function runNext() {
 }
 
 function invalidateRuntime() {
+  for (const route of Object.keys(readRetryAt)) delete readRetryAt[route];
   for (const name of ['system', 'display', 'sensors', 'diagnostics']) {
     delete snapshots[name];
     delete errors[name];
@@ -716,14 +890,24 @@ function showPage(focusHeading) {
   }
 
   const requested = hash === '#clock-weather' ? 'services' : hash.slice(1) || 'dashboard';
+  const diagnosticsMatch = /^system-diagnostics(?:-(display|power|storage|services))?$/.exec(requested);
+  const switchingDiagnostics = pageId === 'system' && systemTab === 'diagnostics' && diagnosticsMatch;
   const tab = requested === 'network' || requested === 'system-network' ? 'network' :
-    requested === 'system-administration' ? 'administration' : null;
+    requested === 'system-administration' ? 'administration' : diagnosticsMatch ? 'diagnostics' : null;
   systemTab = tab || 'general';
+  diagnosticsTab = diagnosticsMatch?.[1] || 'resources';
   const systemSection = document.getElementById('system');
   for (const panel of systemSection.querySelectorAll('[data-system-panel]'))
     panel.hidden = panel.dataset.systemPanel !== systemTab;
-  for (const link of systemSection.querySelectorAll('nav a'))
+  for (const link of systemSection.querySelectorAll('.system-primary-nav a'))
     link.setAttribute('aria-pressed', link.hash === (systemTab === 'general' ? '#system' : '#system-' + systemTab));
+  for (const link of systemSection.querySelectorAll('.system-diagnostics-nav a'))
+    link.setAttribute('aria-pressed', link.hash === (diagnosticsTab === 'resources' ?
+      '#system-diagnostics' : '#system-diagnostics-' + diagnosticsTab));
+  for (const panel of systemSection.querySelectorAll('[data-diagnostics-panel]'))
+    panel.hidden = panel.dataset.diagnosticsPanel !== diagnosticsTab;
+  for (const sample of systemSection.querySelectorAll('[data-diagnostics-sample]'))
+    sample.hidden = sample.dataset.diagnosticsSample !== diagnosticsRoute();
   if (tab === 'network') {
     urgent.add('system/network');
     urgent.add('system');
@@ -747,7 +931,7 @@ function showPage(focusHeading) {
   const heading = active.querySelector('h1');
   document.title = heading.textContent + ' | Matrix Clock';
   render();
-  if (focusHeading)
+  if (focusHeading && !switchingDiagnostics)
     (hash === '#clock-weather' && document.getElementById('clock-weather') || heading).focus();
   schedule();
 }
@@ -789,6 +973,154 @@ function element(tag, text, attributes) {
   return node;
 }
 
+function systemStatisticsCard(title, iconName, fields, description) {
+  const panel = element('div', '', { class: 'panel' });
+  const heading = element('h2');
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(svgNamespace, 'svg');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('focusable', 'false');
+  const glyph = document.createElementNS(svgNamespace, 'use');
+  glyph.setAttribute('href', '#icon-' + iconName);
+  icon.append(glyph);
+  heading.append(icon, ' ' + title);
+  const metrics = element('dl', '', { class: 'metrics' });
+  for (const [label, key] of fields) {
+    const row = element('div');
+    row.append(element('dt', label), element('dd', '—', { 'data-value': key }));
+    metrics.append(row);
+  }
+  panel.append(heading, metrics);
+  if (description) panel.append(element('p', description, { class: 'system-monitoring-note' }));
+  return panel;
+}
+
+function addSystemStatisticsCards() {
+  const matrixPower = systemStatisticsCard('Matrix Power Consumption', 'light', [
+    ['Current power', 'matrix-power-current'],
+    ['Average power', 'matrix-power-average'],
+    ['Total energy consumed', 'matrix-power-energy']
+  ], 'Estimated LED matrix consumption since startup. Excludes controller, sensors and power supply losses.');
+  const displayPerformance = systemStatisticsCard('Display Performance', 'clock', [
+    ['Target frame rate', 'display-target-fps'],
+    ['Rendering frame rate', 'display-rendering-fps'],
+    ['Transmission frame rate', 'display-transmission-fps'],
+    ['Measurement interval', 'display-measurement-interval'],
+    ['Accepted transmissions', 'display-accepted-transmissions'],
+    ['Completed transmissions', 'display-completed-transmissions'],
+    ['Transmission failures', 'display-transmission-failures'],
+    ['Transmission timeouts', 'display-transmission-timeouts']
+  ], 'Frame rates are measured over approximately 10 seconds. Transmission rates depend on display content changes. Counters are cumulative since firmware startup.');
+  const flashProtection = systemStatisticsCard('Flash Protection', 'lock', [
+    ['Successful acquisitions', 'flash-successful-acquisitions'],
+    ['Completed cycles', 'flash-completed-cycles'],
+    ['Acquisition timeouts', 'flash-acquisition-timeouts'],
+    ['Total protected time', 'flash-total-protected-time'],
+    ['Average protected time', 'flash-average-protected-time'],
+    ['Maximum protected time', 'flash-max-protected-time']
+  ], 'Durations measure how long the flash protection guard is held, rather than physical flash write time. Duration statistics cover completed cycles only. Counters are cumulative since firmware startup.');
+  document.querySelector('[data-diagnostics-panel="power"]').append(matrixPower);
+  document.querySelector('[data-diagnostics-panel="display"]').append(displayPerformance);
+  document.querySelector('[data-diagnostics-panel="storage"]').append(flashProtection);
+  document.querySelector('[data-diagnostics-panel="services"]').append(
+    systemStatisticsCard('Date & Time (NTP)', 'clock', [
+      ['Status', 'services-ntp-status'],
+      ['Successful synchronizations', 'services-ntp-successes'],
+      ['Last successful synchronization', 'services-ntp-time'],
+      ['Synchronization age', 'services-ntp-age'],
+      ['Synchronization interval', 'services-ntp-interval']
+    ]),
+    systemStatisticsCard('Weather Retrieval', 'weather', [
+      ['Status', 'services-weather-status'],
+      ['Retrieval attempts', 'services-weather-attempts'],
+      ['Successful retrievals', 'services-weather-successes'],
+      ['Failed retrievals', 'services-weather-failures'],
+      ['Discarded retrievals', 'services-weather-discards'],
+      ['Success rate', 'services-weather-success-rate'],
+      ['Last retrieval duration', 'services-weather-last-duration'],
+      ['Average retrieval duration', 'services-weather-average-duration'],
+      ['Maximum retrieval duration', 'services-weather-max-duration'],
+      ['Last successful retrieval age', 'services-weather-success-age'],
+      ['Next retrieval eligibility', 'services-weather-next']
+    ], 'Eligibility is measured at the last check. Retrieval still depends on network readiness and scheduler admission.'),
+    systemStatisticsCard('Location Resolution', 'weather', [
+      ['Status', 'services-location-status'],
+      ['Durable location available', 'services-location-resolved'],
+      ['Resolution attempts', 'services-location-attempts'],
+      ['Successful resolutions', 'services-location-successes'],
+      ['Failed resolutions', 'services-location-failures'],
+      ['Discarded resolutions', 'services-location-discards'],
+      ['Last resolution duration', 'services-location-last-duration']
+    ]),
+    systemStatisticsCard('Operation Scheduler', 'system', [
+      ['Active operation', 'services-scheduler-active'],
+      ['Pending operations', 'services-scheduler-pending'],
+      ['Completed leases', 'services-scheduler-completed'],
+      ['Deferred intents', 'services-scheduler-deferred'],
+      ['Cancelled intents', 'services-scheduler-cancelled'],
+      ['Average wait duration', 'services-scheduler-average-wait'],
+      ['Maximum wait duration', 'services-scheduler-max-wait'],
+      ['Average hold duration', 'services-scheduler-average-hold'],
+      ['Maximum hold duration', 'services-scheduler-max-hold']
+    ]),
+    systemStatisticsCard('HTTP / REST', 'system', [
+      ['Total requests', 'services-http-total'],
+      ['REST requests', 'services-http-rest'],
+      ['Web asset requests', 'services-http-assets'],
+      ['Client error responses (4xx)', 'services-http-client-errors'],
+      ['Server error responses (5xx)', 'services-http-server-errors'],
+      ['Scheduler-busy responses', 'services-http-scheduler-busy'],
+      ['Authentication failures', 'services-http-auth-failures'],
+      ['Last request duration', 'services-http-last-duration'],
+      ['Average request duration', 'services-http-average-duration'],
+      ['Maximum request duration', 'services-http-max-duration']
+    ])
+  );
+}
+
+function addWifiAssociationRows() {
+  const metrics = document.querySelector('[data-value="network-hostname"]')?.closest('dl');
+  if (!metrics) return;
+  for (const [label, key] of [
+    ['Channel', 'network-channel'],
+    ['Connection duration', 'network-duration'],
+    ['Successful connections', 'network-successful-connections'],
+    ['Reconnects', 'network-reconnects'],
+    ['Disconnections', 'network-disconnections'],
+    ['Last disconnection reason', 'network-last-disconnection-reason']
+  ]) {
+    const row = element('div');
+    row.append(element('dt', label), element('dd', '—', { 'data-value': key }));
+    metrics.append(row);
+  }
+  metrics.after(element('p', 'Connection statistics since firmware startup.'));
+}
+
+function addWifiStatusIcon() {
+  const metrics = document.querySelector('[data-value="network-hostname"]')?.closest('dl');
+  const status = metrics?.querySelector('[data-value="wifi"]');
+  const reading = status?.closest('dd');
+  if (!reading || reading.querySelector('[data-status-icon="wifi"]')) return;
+
+  if (status === reading) {
+    const text = element('span', status.textContent, { 'data-value': 'wifi' });
+    status.removeAttribute('data-value');
+    reading.replaceChildren(text);
+  }
+
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(svgNamespace, 'svg');
+  icon.setAttribute('class', 'icon status-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  const glyph = document.createElementNS(svgNamespace, 'use');
+  glyph.setAttribute('data-status-icon', 'wifi');
+  glyph.setAttribute('href', '#icon-unavailable');
+  icon.append(glyph);
+  reading.classList.add('status-reading');
+  reading.append(icon);
+}
+
 function button(text, action, name) {
   const node = element('button', text, { type: 'button' });
   if (name) node.setAttribute('aria-label', name);
@@ -805,9 +1137,11 @@ function group(parent, title, expandable = false) {
 
 function control(parent, title, value, options) {
   const field = element('label', '', { class: 'edit-field' });
+  const sliderOptions = options?.slider;
+  if (sliderOptions) field.classList.add('edit-slider');
   if (title) field.append(element('span', title));
   const select = Array.isArray(options);
-  const input = element(select ? 'select' : 'input', '', select ? {} : options);
+  const input = element(select ? 'select' : 'input', '', select ? {} : sliderOptions ?? options);
   if (select) {
     for (const item of options) {
       const [id, name] = Array.isArray(item) ? item : [item, item === 'auto' ? 'Automatic' : label(item)];
@@ -817,6 +1151,35 @@ function control(parent, title, value, options) {
   if (input.type === 'checkbox') input.checked = value;
   else input.value = input.hasAttribute('data-seconds') ? value / 1000 : value ?? '';
   field.append(input);
+  if (sliderOptions) {
+    const { format, minLabel, maxLabel, preserveOffStep } = options;
+    const readout = element('span', '', { class: 'slider-value', 'aria-hidden': 'true' });
+    const endpoints = element('small', '', { class: 'slider-endpoints', 'aria-hidden': 'true' });
+    endpoints.append(element('span', minLabel), element('span', maxLabel));
+    field.insertBefore(readout, input);
+    field.append(endpoints);
+    // Native range inputs clamp or round values on assignment.
+    if (typeof value !== 'number' || input.valueAsNumber !== value) {
+      inputDraftReaders.set(input, () => value);
+      if (!(preserveOffStep && Number.isInteger(value) && value >= sliderOptions.min && value <= sliderOptions.max))
+        input.setCustomValidity('Choose a valid slider value.');
+    }
+    const updateReadout = () => {
+      if (!input.validity.valid) {
+        readout.textContent = 'Invalid value';
+        input.removeAttribute('aria-valuetext');
+        return;
+      }
+      readout.textContent = format(inputDraftReaders.get(input)?.() ?? input.valueAsNumber);
+      input.setAttribute('aria-valuetext', readout.textContent);
+    };
+    input.addEventListener('input', () => {
+      inputDraftReaders.delete(input);
+      input.setCustomValidity('');
+      updateReadout();
+    });
+    updateReadout();
+  }
   const seconds = input.hasAttribute('data-seconds');
   const hint = seconds ? Number(input.dataset.max) === uint32
     ? (Number(input.dataset.min) ? 'Minimum ' + input.dataset.min / 1000 + ' s. ' : '') + 'Up to 3 decimals'
@@ -853,7 +1216,7 @@ function milliseconds(value) {
 
 function inputValue(input) {
   if (input.hasAttribute?.('data-seconds')) return milliseconds(input.value);
-  if (input.type === 'number') return input.validity.valid ? input.valueAsNumber : NaN;
+  if (input.type === 'number' || input.type === 'range') return input.validity.valid ? input.valueAsNumber : NaN;
   return input.type === 'checkbox' ? input.checked : input.value;
 }
 
@@ -921,6 +1284,11 @@ function colorControl(parent, title, value, path) {
 }
 
 const range = (min = 0, max = uint32, step = 1) => ({ type: 'number', min, max, step, required: '' });
+const slider = (min, max, step = 1, {
+  format = String, minLabel = format(min), maxLabel = format(max), preserveOffStep = false
+} = {}) => ({
+  slider: { type: 'range', min, max, step }, format, minLabel, maxLabel, preserveOffStep
+});
 const seconds = (min = 0, max = uint32) => ({
   inputmode: 'decimal', required: '', 'data-seconds': '', 'data-min': min, 'data-max': max
 });
@@ -940,8 +1308,12 @@ function fields(editor, parent, prefix, definitions) {
       const input = control(grid, title, value, options);
       if (!input.readOnly) {
         input.dataset.draftPath = path;
-        editor.readers.set(path, () => typeof value === 'boolean' && Array.isArray(options)
-          ? input.value === 'true' : inputValue(input));
+        editor.readers.set(path, () => {
+          const readDraft = inputDraftReaders.get(input);
+          if (readDraft) return readDraft();
+          return typeof value === 'boolean' && Array.isArray(options)
+            ? input.value === 'true' : inputValue(input);
+        });
       }
     }
   }
@@ -968,10 +1340,10 @@ function appearance(editor, parent, prefix) {
   ]);
 }
 
-function appearancePaintFields(editor, parent, prefix, layer) {
-  fields(editor, parent, layer === 'background' ? prefix + '.solid' : prefix, [
-    ['color', layer === 'background' ? 'Solid color' : 'Foreground color', 'color'],
-    ['brightness', layer === 'background' ? 'Solid brightness' : 'Foreground brightness', range(0, 255)]
+function appearancePaintFields(editor, parent, prefix, layer, global = false) {
+  return fields(editor, parent, layer === 'background' ? prefix + '.solid' : prefix, [
+    ['color', layer === 'background' ? 'Solid color' : global ? 'Color' : 'Foreground color', 'color'],
+    ['brightness', global ? 'Brightness' : layer === 'background' ? 'Solid brightness' : 'Foreground brightness', range(0, 255)]
   ]);
 }
 
@@ -981,26 +1353,46 @@ function backgroundEffects() {
     typeof item?.id === 'string' && typeof item.name === 'string') : [];
 }
 
-function backgroundFields(editor, parent, prefix) {
-  const type = fields(editor, parent, prefix, [['type', 'Background type', ['solid', 'animated']]])
-    .querySelector('select');
+function backgroundFields(editor, parent, prefix, global = false) {
+  const typeRow = fields(editor, parent, prefix, [['type', 'Background type', ['solid', 'animated']]]);
+  const type = typeRow.querySelector('select');
   const solid = element('fieldset');
   const animation = element('fieldset', '', { class: 'animation-fields' });
   parent.append(solid, animation);
-  appearancePaintFields(editor, solid, prefix, 'background');
+  const solidFields = appearancePaintFields(editor, solid, prefix, 'background', global);
 
   const path = prefix + '.animation';
   const current = at(editor.base.body, path + '.effect');
-  const effects = fields(editor, animation, path, [
+  const animationFields = fields(editor, animation, path, [
     ['effect', 'Effect', [[current, current]]],
     ['primaryColor', 'Primary colour', 'color'], ['secondaryColor', 'Secondary colour', 'color'],
     ['brightness', 'Brightness', range(0, 255)], ['speed', 'Speed', range(1, 100)]
-  ]).querySelector('select');
+  ]);
+  const effects = animationFields.querySelector('select');
+  let solidBrightness, animatedBrightness;
+  if (global) {
+    typeRow.classList.add('split-grid');
+    solidBrightness = element('fieldset');
+    animatedBrightness = element('fieldset');
+    const [effect, , , brightness, speed] = animationFields.children;
+    solidBrightness.append(solidFields.lastElementChild);
+    animatedBrightness.append(brightness);
+    typeRow.append(solidBrightness, animatedBrightness);
+
+    const effectRow = element('div', '', { class: 'edit-grid split-grid' });
+    effectRow.append(effect, speed);
+    animation.prepend(effectRow);
+    animation.classList.remove('animation-fields');
+  }
   let previous;
   editor.appearanceUpdates.push(() => {
     const animated = type.value === 'animated';
     solid.hidden = solid.disabled = animated;
     animation.hidden = animation.disabled = !animated;
+    if (global) {
+      solidBrightness.hidden = solidBrightness.disabled = animated;
+      animatedBrightness.hidden = animatedBrightness.disabled = !animated;
+    }
     const options = backgroundEffects();
     if (!options.length || same(options, previous)) return;
     const selected = effects.value;
@@ -1017,8 +1409,8 @@ function globalAppearanceFields(editor, parent) {
     const box = group(parent, 'Global ' + layer);
     const prefix = 'display.appearance.' + layer;
     fields(editor, box, prefix, [['enabled', 'Enabled', toggle]]);
-    if (layer === 'background') backgroundFields(editor, box, prefix);
-    else appearancePaintFields(editor, box, prefix, layer);
+    if (layer === 'background') backgroundFields(editor, box, prefix, true);
+    else appearancePaintFields(editor, box, prefix, layer, true);
   }
 }
 
@@ -1337,7 +1729,16 @@ function displayFields(editor, parent) {
   const tabs = ['general', 'brightness', 'appearance', 'sequence', 'views', 'overlays'];
   editor.appearanceUpdates = [];
   const panels = sections(parent, 'Display section', tabs.map(id => [id, label(id)]),
-    editor.tab, id => { editor.tab = id; }, true);
+    editor.tab, id => {
+      if (id === editor.tab) return;
+      editor.tab = id;
+      if (pageId !== 'display') return;
+      if (id !== 'brightness') {
+        urgent.delete('display');
+        manualRefresh.delete('display');
+      }
+      schedule();
+    }, true);
   const appearancePanel = panels.get('appearance');
   appearancePanel.dataset.globalAppearance = '';
   globalAppearanceFields(editor, appearancePanel);
@@ -1354,10 +1755,27 @@ function displayFields(editor, parent) {
   ]);
   auxFields(editor, general);
   const brightness = group(panels.get('brightness'), 'Global brightness');
-  fields(editor, brightness, 'display.brightness', [
-    ['mode', 'Brightness mode', ['automatic', 'manual']],
-    ['manualPercent', 'Manual brightness (%)', range(5, 100)]
+  brightness.classList.add('global-brightness');
+  const modePath = 'display.brightness.mode';
+  const automatic = control(brightness, 'Automatic brightness', at(editor.base.body, modePath) === 'automatic', toggle);
+  automatic.dataset.draftPath = modePath;
+  const readMode = () => automatic.checked ? 'automatic' : 'manual';
+  editor.readers.set(modePath, readMode);
+  inputDraftReaders.set(automatic, readMode);
+  const sliders = fields(editor, brightness, 'display.brightness', [
+    ['manualPercent', 'Manual brightness (%)', slider(5, 100, 5, {
+      format: value => value + '%', minLabel: '5%', maxLabel: '100%', preserveOffStep: true
+    })],
+    ['gammaTenths', 'Gamma correction', slider(10, 30, 1, {
+      format: value => value === 10 ? 'Off (1.0)' : (value / 10).toFixed(1),
+      minLabel: '1.0 (Off)', maxLabel: '3.0'
+    })]
   ]);
+  sliders.classList.add('brightness-sliders');
+  const manual = sliders.querySelector('[data-draft-path="display.brightness.manualPercent"]');
+  const updateManual = () => { manual.disabled = automatic.checked; };
+  automatic.addEventListener('input', updateManual);
+  updateManual();
   const correction = at(editor.base.body, 'display.brightness.automaticCorrectionPercent');
   brightness.append(element('p', 'Automatic correction: ' + correction + '% (read-only)'));
   editor.effective = element('p');
@@ -1634,15 +2052,6 @@ function dirty(editor) {
   return Boolean(editor.base && Object.keys(pagePatch(editor)).length);
 }
 
-function onlyResolvedLocationChanged(base, config) {
-  if (base.boot !== config.boot || base.tag === config.tag) return false;
-  const splitLocation = ({ device: { location: { name, latitude, longitude, ...inputs }, ...device }, ...body }) =>
-    ({ body: { ...body, device: { ...device, location: inputs } }, resolved: [name, latitude, longitude] });
-  const previous = splitLocation(base.body);
-  const current = splitLocation(config.body);
-  return same(previous.body, current.body) && !same(previous.resolved, current.resolved);
-}
-
 function preserveDraftForReview(editor, config) {
   editor.base = config;
   editor.preservedDraft = true;
@@ -1660,7 +2069,7 @@ function acknowledgeRawControls(baseline, path, controls, reference = baseline.g
   }));
 }
 
-function reconcileAppliedDraft(editor, config, submitted, submittedRaw) {
+function reconcileDraft(editor, config, submitted, submittedRaw) {
   const conflicts = [];
   const currentRaw = rawEditorValues(editor);
   const rawBaseline = new Map(editor.rawBaseline);
@@ -1679,7 +2088,8 @@ function reconcileAppliedDraft(editor, config, submitted, submittedRaw) {
     const current = read();
     const reference = sent === undefined ? previous : sent;
     const edited = !same(current, reference);
-    const conflict = (sent !== undefined || edited) && !same(reference, server) && !same(current, server);
+    const conflict = !same(current, server) && ((sent !== undefined || edited) && !same(reference, server) ||
+      (!submitted && editor.conflicts.includes(path)));
     if (conflict) conflicts.push(path);
     if (sent !== undefined && same(sent, server))
       acknowledgeRawControls(rawBaseline, path, submittedRaw.get(path));
@@ -1695,6 +2105,7 @@ function reconcileAppliedDraft(editor, config, submitted, submittedRaw) {
   if (rebuild && (retained || hasRawDraft(editor, rawBaseline, currentRaw))) {
     preserveDraftForReview(editor, config);
   } else if (rebuild) {
+    if (!submitted && editor.content.contains(document.activeElement)) return;
     populate(editor, config);
   } else {
     editor.base = config;
@@ -1717,19 +2128,30 @@ function observeConfig(config, edit, reloads = [], manual = false, sameBootRecov
       !dirty(editor) && !hasRawDraft(editor) && !editor.preservedDraft));
   }
   for (const editor of Object.values(editors)) {
+    if (olderConfig(config, editor.base) || olderConfig(config, editor.reloadFloor)) continue;
     const reload = reloads.includes(editor);
     const explicitReload = reload && editor.reload;
     const applied = edit && (edit.editor === editor || edit.editors?.includes(editor));
     const clean = !reload && !editor.block && !dirty(editor);
     if (manual && !edit && clean && editor.content?.contains(document.activeElement)) continue;
+    if (!applied && !reload && editor.base?.boot === config.boot && editor.base.tag !== config.tag &&
+        (!editor.block || editor.reconcileRevision)) {
+      editor.block = '';
+      editor.reconcileRevision = false;
+      reconcileDraft(editor, config);
+      continue;
+    }
     if (edit && editor.block && !applied && !reload) continue;
     if (applied || reload || clean) {
-      if (reload) editor.reload = false;
+      if (reload) {
+        editor.reload = false;
+        editor.reloadFloor = null;
+      }
       editor.block = '';
       editor.reconcileRevision = false;
       if (applied) editor.notice = 'Configuration accepted.';
       if (applied && submitted) {
-        reconcileAppliedDraft(editor, config, submitted, edit.rawAtSubmit.get(editor));
+        reconcileDraft(editor, config, submitted, edit.rawAtSubmit.get(editor));
         if (editor.conflicts.length) editor.notice = '';
       } else if (reload || applied || !editor.base ||
           (editor === editors.display && editor.base.body.schemaVersion !== config.body.schemaVersion) ||
@@ -1745,28 +2167,20 @@ function observeConfig(config, edit, reloads = [], manual = false, sameBootRecov
     }
     if (editor.base.tag !== config.tag && (!editor.block || editor.reconcileRevision)) {
       editor.reconcileRevision = false;
-      if (onlyResolvedLocationChanged(editor.base, config)) {
-        editor.base = config;
-        editor.block = '';
-        if (mutation && mutation.tag !== config.tag) {
-          mutation.editor.notice = 'Location resolved. Apply again to submit your edits.';
-          mutation = null;
-        }
-      } else {
-        editor.block = 'Configuration changed externally.';
-        mutation = null;
-      }
+      editor.block = externalConfigChange;
+      mutation = null;
     }
   }
 }
 
 const unknownMutation = 'Mutation outcome unknown. Reload to apply.';
+const externalConfigChange = 'Configuration changed externally.';
 
 function mutationFailed(edit, error) {
   const editor = edit.editor;
   if (error.status === 412) {
     for (const participant of edit.editors ?? [editor]) {
-      participant.block = 'Configuration changed externally.';
+      participant.block = externalConfigChange;
       participant.reconcileRevision = true;
     }
     urgent.add('config');
@@ -1799,6 +2213,11 @@ function configurationConflictReview(drafts, tag) {
   return { tag, fields };
 }
 
+function verifiedConfiguration(config) {
+  return mode === 'connected' && !confirmingBoot && config && !errors.config &&
+    !adminRecovery && (!administration || administration.action === 'password');
+}
+
 function renderEditors(config) {
   editors.display.appearanceUpdates?.forEach(update => update());
   const display = editors.display.effective;
@@ -1815,8 +2234,7 @@ function renderEditors(config) {
   const invalid = pending.some(draft => draft.invalid);
   const busy = Boolean(mutation || deferredReconciliation || administration || adminRecovery || wifiJob ||
     drafts.some(({ editor }) => editor.reload));
-  const verified = mode === 'connected' && !confirmingBoot && config && !errors.config &&
-    !adminRecovery && (!administration || administration.action === 'password');
+  const verified = verifiedConfiguration(config);
   const persistenceWarning = { pending: 'Accepted, awaiting persistence',
     failed: 'Device persistence failed' }[config?.persistence];
   const review = configurationConflictReview(drafts, config?.tag);
@@ -1847,10 +2265,10 @@ function renderEditors(config) {
     editor.content.disabled = Boolean(mutation || administration || adminRecovery || wifiJob || editor.reload);
     editor.review.hidden = !unresolved;
     editor.review.disabled = !verified || busy || invalid || Boolean(block || stale || preserved.length);
-    editor.apply.disabled = !pending.length || invalid || busy || unresolved || Boolean(preserved.length || block || stale ||
-      confirmingBoot || mode !== 'connected' || !config);
-    editor.discard.disabled = (!changed && !editor.preservedDraft && !deferredReconciliation?.editors.includes(editor)) ||
-      Boolean(mutation || adminRecovery || editor.reload);
+    editor.apply.disabled = !pending.length || invalid || busy || unresolved || !verified ||
+      Boolean(preserved.length || block || stale);
+    editor.discard.disabled = (!changed && !editor.preservedDraft && !hasRawDraft(editor) &&
+      !deferredReconciliation?.editors.includes(editor)) || Boolean(mutation || adminRecovery || editor.reload);
     editor.load.disabled = Boolean(mutation || administration || adminRecovery ||
       wifiJob || editor.reload || mode === 'auth');
   }
@@ -1867,6 +2285,15 @@ function sizeActionBar() {
 function warnBeforeLeaving(event) {
   event.preventDefault();
   event.returnValue = true;
+}
+
+function reloadEditor(editor, floor = null) {
+  editor.reload = true;
+  editor.reloadFloor = floor;
+  editor.notice = '';
+  urgent.add('config');
+  render();
+  schedule();
 }
 
 function addEditor(id, build) {
@@ -1890,10 +2317,20 @@ function addEditor(id, build) {
     render();
   });
   editor.discard = button('Discard', () => {
+    const appliedTag = deferredReconciliation?.editors.includes(editor) && deferredReconciliation.appliedTag;
+    const floor = appliedTag ? { boot: appliedTag.slice(1, 33), tag: appliedTag } : null;
     resolveDeferredEditor(editor);
-    confirmedPatch = null;
-    if (editor.preservedDraft) editor.block = '';
-    populate(editor, editor.base);
+    const config = snapshots.config?.data;
+    if (!verifiedConfiguration(config) || configRetryAt || editor.reconcileRevision ||
+        config.boot !== editor.base?.boot ||
+        olderConfig(config, editor.base) || olderConfig(config, floor) ||
+        (editor.block && editor.block !== externalConfigChange && !editor.preservedDraft)) {
+      reloadEditor(editor, floor);
+      return;
+    }
+    editor.block = '';
+    editor.reconcileRevision = false;
+    populate(editor, config);
     editor.notice = '';
     render();
   });
@@ -1901,11 +2338,7 @@ function addEditor(id, build) {
     if ((dirty(editor) || editor.preservedDraft) && !window.confirm('Reload and discard these edits?')) return;
     resolveDeferredEditor(editor);
     confirmedPatch = null;
-    editor.reload = true;
-    editor.notice = '';
-    urgent.add('config');
-    render();
-    schedule();
+    reloadEditor(editor);
   });
   actions.append(editor.apply, editor.review, editor.discard, editor.load, editor.status);
   form.append(editor.content, actions);
@@ -2061,6 +2494,7 @@ async function runAdministration() {
       }
       const data = decode('config', await readRest('config', null, null, null, op.until));
       if (!op.failed && data.boot === op.boot) return;
+      if (olderConfig(data, snapshots.config?.data)) return;
       invalidateRuntime();
       snapshots.config = { data, at: Date.now() };
       observeConfig(data);
@@ -2275,7 +2709,11 @@ async function runWifiJob() {
         wifiMessage('Request accepted. Waiting for verified connection or rollback.' + reconnect);
       }
     } else {
-      const data = decode('system/network', await readRest('system/network'));
+      const now = Date.now();
+      if (now >= job.wait || now < (job.retryAt ?? 0)) return;
+      delete job.retryAt;
+      const until = performance.now() + job.wait - now;
+      const data = decode('system/network', await readRest('system/network', null, null, null, until));
       snapshots['system/network'] = { data, at: Date.now() };
       if (data.id === job.id && stationResult[data.state]) {
         wifiMessage(stationResult[data.state], data.state === 'connected' ? 'success' : 'problem');
@@ -2283,7 +2721,9 @@ async function runWifiJob() {
       }
     }
   } catch (error) {
-    if (job.id && error.kind === 'network') {
+    if (job.wait && schedulerBusy(error)) {
+      job.retryAt = schedulerRetryDeadline(error);
+    } else if (job.id && error.kind === 'network') {
       job.wait ||= Date.now() + 60000;
       wifiMessage('Connection interrupted. Waiting for the device to report the outcome.' + reconnect);
     } else {

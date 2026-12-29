@@ -34,23 +34,14 @@ uint32_t PowerLimiter::estimateCurrentMa(
         const MatrixColor color =
             pixels[i].scaled(brightness);
 
-        channelCurrent +=
-            static_cast<uint32_t>(color.r) *
-            _config.redCurrentMa;
-
-        channelCurrent +=
-            static_cast<uint32_t>(color.g) *
-            _config.greenCurrentMa;
-
-        channelCurrent +=
-            static_cast<uint32_t>(color.b) *
-            _config.blueCurrentMa;
-
-        channelCurrent +=
-            static_cast<uint32_t>(color.w) *
-            _config.whiteCurrentMa;
+        channelCurrent += weightedChannelCurrent(color);
     }
 
+    return currentFromWeightedChannelsMa(channelCurrent);
+}
+
+uint32_t PowerLimiter::currentFromWeightedChannelsMa(uint64_t channelCurrent) const
+{
     // Round estimated channel current upwards.
     const uint32_t activeCurrentMa =
         static_cast<uint32_t>(
@@ -99,10 +90,7 @@ PowerStatus PowerLimiter::evaluate(
 
     status.limitingActive = true;
 
-    const uint32_t idleCurrentMa =
-        static_cast<uint32_t>(
-            FrameBuffer::PixelCount
-        ) * _config.idleCurrentMa;
+    const uint32_t idleCurrentMa = currentFromWeightedChannelsMa(0);
 
     // A brightness of zero cannot eliminate
     // the idle current of powered LEDs.

@@ -540,7 +540,8 @@ bool initializeApplicationConfiguration()
 
 #if MATRIX_CLOCK_HTTP
     restDevelopmentServer.initialize(*config, credentialStorage, configurationManager, dateTimeService,
-                                     wifiService, settingsMailbox, operationScheduler);
+                                     weatherService, wifiService, settingsMailbox, operationScheduler,
+                                     flashWriteCoordinator);
 #endif
     if (!initializeServices(config->services))
     {

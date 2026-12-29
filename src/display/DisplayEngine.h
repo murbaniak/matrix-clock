@@ -193,6 +193,11 @@ private:
     std::atomic<uint8_t> _targetBrightness;
 
     uint8_t _previousBrightness;
+    uint8_t _gammaTenths = 10;
+    uint8_t _gammaTable[256]{};
+
+    void configureGammaCorrection(uint8_t gammaTenths);
+    uint8_t mapBrightness(uint8_t brightness) const;
 
     uint64_t _lastTransmissionMs = 0;
     uint64_t _completedDrainGeneration = 0;

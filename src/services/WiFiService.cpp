@@ -168,6 +168,67 @@ uint64_t WiFiService::monotonicMs()
     ) / 1000ULL;
 }
 
+void WiFiService::recordAssociationEvent(WiFiEvent_t event, const WiFiEventInfo_t& info)
+{
+    if (event != ARDUINO_EVENT_WIFI_STA_CONNECTED &&
+        event != ARDUINO_EVENT_WIFI_STA_DISCONNECTED &&
+        event != ARDUINO_EVENT_WIFI_STA_STOP)
+        return;
+
+    const bool connected = event == ARDUINO_EVENT_WIFI_STA_CONNECTED;
+    portENTER_CRITICAL(&_associationLock);
+    if (connected != _associationActive)
+    {
+        _associationActive = connected;
+        if (connected)
+        {
+            _associationStartMs = monotonicMs();
+            ++_successfulAssociations;
+        }
+        else
+        {
+            ++_associationDisconnections;
+            if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
+                _lastAssociationDisconnectionReason = info.wifi_sta_disconnected.reason;
+            else
+                _lastAssociationDisconnectionReason.reset();
+        }
+    }
+    portEXIT_CRITICAL(&_associationLock);
+}
+
+WiFiService::AssociationStatistics WiFiService::associationStatistics() const
+{
+    AssociationStatistics snapshot;
+    portENTER_CRITICAL(&_associationLock);
+    snapshot.active = _associationActive;
+    snapshot.successfulAssociations = _successfulAssociations;
+    snapshot.disconnections = _associationDisconnections;
+    snapshot.lastDisconnectionReason = _lastAssociationDisconnectionReason;
+    if (snapshot.active)
+        snapshot.durationMs = monotonicMs() - _associationStartMs;
+    portEXIT_CRITICAL(&_associationLock);
+
+    if (snapshot.successfulAssociations)
+        snapshot.reconnects = snapshot.successfulAssociations - 1;
+
+    if (snapshot.active)
+    {
+        wifi_ap_record_t ap{};
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK && ap.primary != 0)
+        {
+            // Discard a channel read that overlaps an observed association change.
+            portENTER_CRITICAL(&_associationLock);
+            const bool sameAssociation = _associationActive &&
+                _successfulAssociations == snapshot.successfulAssociations;
+            portEXIT_CRITICAL(&_associationLock);
+            if (sameAssociation)
+                snapshot.channel = ap.primary;
+        }
+    }
+    return snapshot;
+}
+
 void WiFiService::changeState(State state)
 {
     _state = state;
@@ -665,7 +726,10 @@ void WiFiService::run()
 
     STARTUP_HEAP_POINT("wifi.driver.before");
     WiFi.persistent(false);
-    WiFi.onEvent(logStationEvent);
+    WiFi.onEvent([this](WiFiEvent_t event, WiFiEventInfo_t info) {
+        recordAssociationEvent(event, info);
+        logStationEvent(event, info);
+    });
 
     if (_config.enabled)
         WiFi.mode(WIFI_STA);

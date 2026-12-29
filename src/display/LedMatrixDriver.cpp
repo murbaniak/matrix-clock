@@ -3,10 +3,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <esp_timer.h>
 
 #if MATRIX_FLASH_PROTECTION_TRACE
 #include "../core/FlashWriteCoordinator.h"
-#include <esp_timer.h>
 
 namespace
 {
@@ -43,6 +43,16 @@ namespace
 }
 #endif
 
+namespace
+{
+    uint32_t currentToMilliwatts(uint32_t currentMa)
+    {
+        const uint64_t milliwatts =
+            (static_cast<uint64_t>(currentMa) * BoardConfig::PSU_VOLTAGE_MV + 500) / 1000;
+        return static_cast<uint32_t>(std::min<uint64_t>(milliwatts, UINT32_MAX));
+    }
+}
+
 LedMatrixDriver::LedMatrixDriver()
     :
       _brightness(
@@ -55,7 +65,11 @@ LedMatrixDriver::LedMatrixDriver()
 
 bool LedMatrixDriver::begin()
 {
-    if (!_backend.begin(BoardConfig::LED_DATA, PayloadBytes))
+    if (!_backend.begin(BoardConfig::LED_DATA, PayloadBytes,
+        [](void* context, uint32_t milliwatts)
+        {
+            static_cast<LedMatrixDriver*>(context)->accountCompletedPower(milliwatts);
+        }, this))
         return false;
 
 #if defined(WOKWI_SIMULATION)
@@ -95,6 +109,72 @@ uint8_t LedMatrixDriver::getEffectiveBrightness() const
 const PowerStatus& LedMatrixDriver::getPowerStatus() const
 {
     return _powerStatus;
+}
+
+uint64_t LedMatrixDriver::PowerStatistics::energyThrough(uint64_t sampleUs) const
+{
+    if (!valid || sampleUs <= lastAccountedUs || currentMilliwatts == 0)
+        return cumulativeMilliwattMicroseconds;
+
+    const uint64_t elapsedUs = sampleUs - lastAccountedUs;
+    const uint64_t remaining = UINT64_MAX - cumulativeMilliwattMicroseconds;
+    if (elapsedUs > remaining / currentMilliwatts)
+        return UINT64_MAX;
+    return cumulativeMilliwattMicroseconds + elapsedUs * currentMilliwatts;
+}
+
+LedMatrixDriver::PowerStatistics LedMatrixDriver::powerStatistics() const
+{
+    portENTER_CRITICAL(&_powerStatisticsLock);
+    const auto snapshot = _powerStatistics;
+    portEXIT_CRITICAL(&_powerStatisticsLock);
+    return snapshot;
+}
+
+LedMatrixDriver::DisplayStatistics LedMatrixDriver::displayStatistics() const
+{
+    portENTER_CRITICAL(&_powerStatisticsLock);
+    const auto snapshot = _displayStatistics;
+    portEXIT_CRITICAL(&_powerStatisticsLock);
+    return snapshot;
+}
+
+void LedMatrixDriver::setDisplayStatisticsTargetFps(uint32_t targetFps)
+{
+    portENTER_CRITICAL(&_powerStatisticsLock);
+    _displayStatistics.targetFps = targetFps;
+    portEXIT_CRITICAL(&_powerStatisticsLock);
+}
+
+RmtTxBackend::Diagnostics LedMatrixDriver::transmissionDiagnostics() const
+{
+    return _backend.diagnostics();
+}
+
+void LedMatrixDriver::publishDisplayStatistics(const DisplayStatistics& statistics)
+{
+    portENTER_CRITICAL(&_powerStatisticsLock);
+    _displayStatistics = statistics;
+    portEXIT_CRITICAL(&_powerStatisticsLock);
+}
+
+void LedMatrixDriver::accountCompletedPower(uint32_t milliwatts)
+{
+    // Only the serialized transmission owner writes statistics.
+    const auto nowUs = static_cast<uint64_t>(esp_timer_get_time());
+    auto next = _powerStatistics;
+    if (!next.valid)
+    {
+        next.valid = true;
+        next.firstRetirementUs = nowUs;
+    }
+    next.cumulativeMilliwattMicroseconds = _powerStatistics.energyThrough(nowUs);
+    next.lastAccountedUs = nowUs;
+    next.currentMilliwatts = milliwatts;
+
+    portENTER_CRITICAL(&_powerStatisticsLock);
+    _powerStatistics = next;
+    portEXIT_CRITICAL(&_powerStatisticsLock);
 }
 
 // --------------------------------------------------
@@ -145,9 +225,10 @@ bool LedMatrixDriver::isTransmissionComplete() const
     return _backend.poll() == RmtTxBackend::Status::Idle;
 }
 
-LedMatrixDriver::SubmissionResult LedMatrixDriver::submitPrepared(bool force, bool& attempted)
+LedMatrixDriver::SubmissionResult LedMatrixDriver::submitPrepared(bool force, bool& attempted,
+                                                                  uint32_t milliwatts)
 {
-    switch (_backend.submitStaged(PayloadBytes, force, attempted))
+    switch (_backend.submitStaged(PayloadBytes, force, attempted, milliwatts))
     {
         case RmtTxBackend::SubmitResult::Accepted: return SubmissionResult::Accepted;
         case RmtTxBackend::SubmitResult::Unchanged: return SubmissionResult::Unchanged;
@@ -182,6 +263,9 @@ LedMatrixDriver::SubmissionResult LedMatrixDriver::show(
 #endif
     auto* payload = _backend.stagingBuffer();
     const auto rows = payload ? BoardConfig::MATRIX_HEIGHT : 0;
+#ifdef WOKWI_SIMULATION
+    uint64_t channelCurrent = 0;
+#endif
     for (uint8_t y = 0;
          y < rows;
          y++)
@@ -196,15 +280,26 @@ LedMatrixDriver::SubmissionResult LedMatrixDriver::show(
             const MatrixColor scaled =
                 color.scaled(effectiveBrightness);
 
-            serializePixel(payload + physicalIndex(x, y) * PixelBytes, scaled);
+            auto* pixel = payload + physicalIndex(x, y) * PixelBytes;
+            serializePixel(pixel, scaled);
+#ifdef WOKWI_SIMULATION
+            channelCurrent += _powerLimiter.weightedChannelCurrent(
+                MatrixColor(pixel[1], pixel[0], pixel[2]));
+#endif
         }
     }
 
+#ifdef WOKWI_SIMULATION
+    const uint32_t currentMa = _powerLimiter.currentFromWeightedChannelsMa(channelCurrent);
+#else
+    const uint32_t currentMa = _powerStatus.effectiveCurrentMa;
+#endif
+    const uint32_t milliwatts = currentToMilliwatts(currentMa);
 #if MATRIX_FLASH_PROTECTION_TRACE
     trace.beforeShow();
 #endif
     bool attempted = false;
-    const auto result = submitPrepared(force, attempted);
+    const auto result = submitPrepared(force, attempted, milliwatts);
 #if MATRIX_FLASH_PROTECTION_TRACE
     trace.finish(&frameBuffer, force, attempted);
 #endif
@@ -226,19 +321,16 @@ LedMatrixDriver::SubmissionResult LedMatrixDriver::clear(bool force)
     if (auto* payload = _backend.stagingBuffer())
         std::memset(payload, 0, PayloadBytes);
 
+    const uint32_t idleCurrentMa = _powerLimiter.currentFromWeightedChannelsMa(0);
+    const uint32_t milliwatts = currentToMilliwatts(idleCurrentMa);
 #if MATRIX_FLASH_PROTECTION_TRACE
     trace.beforeShow();
 #endif
     bool attempted = false;
-    const auto result = submitPrepared(force, attempted);
+    const auto result = submitPrepared(force, attempted, milliwatts);
 
     const PowerConfig& config =
         _powerLimiter.getConfig();
-
-    const uint32_t idleCurrentMa =
-        static_cast<uint32_t>(
-            BoardConfig::PIXEL_COUNT
-        ) * config.idleCurrentMa;
 
     _powerStatus = PowerStatus{};
 

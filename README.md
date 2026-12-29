@@ -13,6 +13,9 @@ open. See the [roadmap](docs/ROADMAP.md) and [acceptance history](docs/PROJECT_S
 
 ## Features
 
+- Live matrix power estimates and system diagnostics, with global brightness
+  and gamma controls in the Web editor.
+
 - ESP32 clock with a 27 × 9 addressable matrix, physical GRBW output and Wokwi GRB simulation.
 - Time, date, indoor and outdoor temperature, and configurable TextView with scrolling and solid or animated backgrounds.
 - NTP synchronization, Open-Meteo Weather and runtime location configuration.

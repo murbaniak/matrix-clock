@@ -51,6 +51,17 @@ public:
         uint8_t brightness
     ) const;
 
+    // Weighted channel bytes before division by full-scale PWM (255).
+    uint32_t weightedChannelCurrent(const MatrixColor& color) const
+    {
+        return static_cast<uint32_t>(color.r) * _config.redCurrentMa +
+               static_cast<uint32_t>(color.g) * _config.greenCurrentMa +
+               static_cast<uint32_t>(color.b) * _config.blueCurrentMa +
+               static_cast<uint32_t>(color.w) * _config.whiteCurrentMa;
+    }
+
+    uint32_t currentFromWeightedChannelsMa(uint64_t channelCurrent) const;
+
     PowerStatus evaluate(
         const FrameBuffer& frameBuffer,
         uint8_t brightness

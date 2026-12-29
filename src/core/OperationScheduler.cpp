@@ -1,5 +1,6 @@
 #include "OperationScheduler.h"
 #include <esp_timer.h>
+#include <algorithm>
 #include <utility>
 
 namespace
@@ -25,7 +26,7 @@ namespace
 OperationScheduler::IntentToken OperationScheduler::request(
     Producer producer, Operation operation, Priority priority, uint32_t nowMs)
 {
-    if (producer > Producer::HTTP || operation > Operation::FactoryResetPersistence ||
+    if (producer > Producer::HTTP || operation > Operation::RestRead ||
         priority > Priority::Low)
         return {};
 
@@ -59,6 +60,7 @@ OperationScheduler::PermitToken OperationScheduler::tryAcquire(IntentToken inten
         return {};
 
     const uint32_t waitMs = nowMs - selected.requestedMs;
+    _totalWaitMs += std::min<uint64_t>(waitMs, UINT64_MAX - _totalWaitMs);
     if (waitMs > _status.maximumWaitMs)
         _status.maximumWaitMs = waitMs;
     _status.active = {selected.generation, selected.producer};
@@ -99,6 +101,7 @@ bool OperationScheduler::release(PermitToken permit, uint32_t nowMs)
         return false;
 
     const uint32_t holdMs = nowMs - _acquiredMs;
+    _totalHoldMs += std::min<uint64_t>(holdMs, UINT64_MAX - _totalHoldMs);
     if (holdMs > _status.maximumHoldMs)
         _status.maximumHoldMs = holdMs;
     _status.active = {};
@@ -108,8 +111,25 @@ bool OperationScheduler::release(PermitToken permit, uint32_t nowMs)
 
 OperationScheduler::Status OperationScheduler::status() const
 {
-    const CriticalGuard guard(_lock);
-    return _status;
+    Status snapshot;
+    uint64_t totalWaitMs;
+    uint64_t totalHoldMs;
+    {
+        const CriticalGuard guard(_lock);
+        static_cast<StatusState&>(snapshot) = _status;
+        totalWaitMs = _totalWaitMs;
+        totalHoldMs = _totalHoldMs;
+    }
+
+    // An active lease already contributed wait time but has not completed yet.
+    uint64_t acquired = snapshot.completed;
+    if (snapshot.active.generation && acquired != UINT64_MAX)
+        ++acquired;
+    if (acquired)
+        snapshot.averageWaitMs = static_cast<uint32_t>(totalWaitMs / acquired);
+    if (snapshot.completed)
+        snapshot.averageHoldMs = static_cast<uint32_t>(totalHoldMs / snapshot.completed);
+    return snapshot;
 }
 
 uint8_t OperationScheduler::nextPending() const

@@ -10,6 +10,7 @@
 #include "ProvisioningInput.h"
 #include "../app/SettingsMailbox.h"
 #include "DateTimeService.h"
+#include "WeatherService.h"
 #include "RestBasicAuth.h"
 #include "RestRuntimeCommand.h"
 #include "WebAssets.h"
@@ -25,17 +26,46 @@
 #include "../config/ConfigurationSerializer.h"
 #include "../config/ConfigurationManager.h"
 #include "../config/ConfigurationHeapDiagnostics.h"
+#include "../display/LedMatrixDriver.h"
+#include "../core/FlashWriteCoordinator.h"
 
 RestDevelopmentServer restDevelopmentServer;
+extern LedMatrixDriver display;
 
 namespace
 {
     using RestReadModel::Route;
     constexpr unsigned WaitMs = 2000;
     constexpr unsigned RetryMs = 2000;
-    constexpr unsigned AdmissionBudgetMs = 500;
+    constexpr unsigned WebAssetAdmissionMs = 50;
+    constexpr unsigned RestReadAdmissionMs = 25;
     constexpr unsigned BodyBudgetMs = 5000;
     constexpr auto InternalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+
+    struct ResponseSelection
+    {
+        char statusClass = '\0';
+        bool schedulerBusy = false;
+    };
+
+    // Response helpers execute synchronously on the single HTTP server task.
+    ResponseSelection* currentResponse = nullptr;
+
+    void selectResponseStatus(httpd_req_t* request, const char* status, bool schedulerBusy = false)
+    {
+        if (currentResponse)
+        {
+            currentResponse->statusClass = status[0];
+            currentResponse->schedulerBusy = schedulerBusy;
+        }
+        httpd_resp_set_status(request, status);
+    }
+
+    void increment(uint32_t& count)
+    {
+        if (count != UINT32_MAX)
+            ++count;
+    }
 
     void logHeap(const char* phase)
     {
@@ -47,6 +77,64 @@ namespace
 
     uint64_t nowMs() { return static_cast<uint64_t>(esp_timer_get_time()) / 1000; }
 
+    const char* persistenceStatus(ConfigurationPersistence status)
+    {
+        return status == ConfigurationPersistence::Saved ? "saved" :
+            status == ConfigurationPersistence::Pending ? "pending" : "failed";
+    }
+
+    const char* weatherStatus(WeatherStatus status)
+    {
+        switch (status)
+        {
+            case WeatherStatus::Valid: return "valid";
+            case WeatherStatus::Stale: return "stale";
+            case WeatherStatus::Unavailable: return "unavailable";
+        }
+        return "unavailable";
+    }
+
+    const char* locationStatus(WeatherService::LocationStatus status)
+    {
+        using Status = WeatherService::LocationStatus;
+        switch (status)
+        {
+            case Status::Pending: return "pending";
+            case Status::AwaitingSave: return "awaiting-save";
+            case Status::Terminal: return "terminal";
+            case Status::Resolved: return "resolved";
+        }
+        return "unknown";
+    }
+
+    const char* operationName(OperationScheduler::Operation operation)
+    {
+        using Operation = OperationScheduler::Operation;
+        switch (operation)
+        {
+            case Operation::WeatherGeocoding: return "geocode";
+            case Operation::WeatherRetrieval: return "weather";
+            case Operation::ConfigurationSave: return "config-save";
+            case Operation::LocationSave: return "location-save";
+            case Operation::ConfigurationRead: return "config-read";
+            case Operation::ConfigurationPatch: return "config-patch";
+            case Operation::RestartPersistence: return "restart";
+            case Operation::FactoryResetPersistence: return "factory-reset";
+            case Operation::WebAssetRead: return "web-asset";
+            case Operation::RestRead: return "rest-read";
+        }
+        return "unknown";
+    }
+
+    template<typename T>
+    void setOptionalMs(JsonObject object, const char* key, const std::optional<T>& value)
+    {
+        if (value.has_value())
+            object[key] = *value;
+        else
+            object[key] = nullptr;
+    }
+
     esp_err_t send(httpd_req_t* request, const char* data, size_t size)
     {
         httpd_resp_set_type(request, "application/json");
@@ -55,10 +143,19 @@ namespace
         return httpd_resp_send(request, data, size);
     }
 
+    esp_err_t restReadBusy(httpd_req_t* request)
+    {
+        static constexpr char body[] =
+            R"({"error":{"code":"scheduler_busy","message":"REST read operation deferred"}})";
+        selectResponseStatus(request, "503 Service Unavailable", true);
+        httpd_resp_set_hdr(request, "Retry-After", "1");
+        return send(request, body, sizeof(body) - 1);
+    }
+
     esp_err_t error(httpd_req_t* request, const char* status, const char* code, const char* message,
                     uint64_t operation = 0)
     {
-        httpd_resp_set_status(request, status);
+        selectResponseStatus(request, status, std::strcmp(code, "scheduler_busy") == 0);
         char body[224];
         const auto size = operation
             ? std::snprintf(body, sizeof(body),
@@ -75,6 +172,111 @@ namespace
     constexpr char MutationOperationsPrefix[] = "/api/v1/config/operations/";
     constexpr char PatchOperationsRoute[] = "/api/v1/config/operations/*";
     static_assert(ConfigurationPatchParser::MaxPayloadSize == AsyncMutationSlot::PayloadCapacity);
+
+#if defined(MATRIX_HTTP_HEAP_TRACE) && MATRIX_HTTP_HEAP_TRACE
+    // Dispatch and its helpers run on the single HTTP server task.
+    constexpr uint8_t HttpHeapDispatchLimit = 32;
+    uint8_t httpHeapDispatchCount = 0;
+
+    const char* httpHeapRoute(Route route)
+    {
+        switch (route)
+        {
+            case Route::Config: return "config";
+            case Route::System: return "system";
+            case Route::Display: return "display";
+            case Route::Sensors: return "sensors";
+            case Route::Diagnostics: return "diagnostics";
+            default: return "unknown";
+        }
+    }
+
+    const char* httpHeapRoute(const httpd_req_t& request)
+    {
+        if (request.method != HTTP_GET)
+            return "non-get";
+        if (WebAssets::find(request.uri))
+            return "asset";
+        if (RestRequestPath::matches(request.uri, NetworkPath))
+            return "network";
+        if (std::strncmp(request.uri, MutationOperationsPrefix, sizeof(MutationOperationsPrefix) - 1) == 0)
+            return "mutation-status";
+        return httpHeapRoute(RestReadModel::route(request.uri));
+    }
+
+    const char* activeHeapOperation(const OperationScheduler* scheduler)
+    {
+        if (!scheduler)
+            return "unavailable";
+        const auto status = scheduler->status();
+        if (!status.active.generation)
+            return "idle";
+        return operationName(status.activeOperation);
+    }
+
+    void httpHeapPoint(const char* route, const char* phase, const char* operation = "-")
+    {
+        if (httpHeapDispatchCount == 0 || httpHeapDispatchCount > HttpHeapDispatchLimit)
+            return;
+
+        const auto timestamp = static_cast<unsigned long long>(esp_timer_get_time());
+        const auto free = static_cast<unsigned>(heap_caps_get_free_size(InternalHeap));
+        const auto minimum = static_cast<unsigned>(heap_caps_get_minimum_free_size(InternalHeap));
+        const auto largest = static_cast<unsigned>(heap_caps_get_largest_free_block(InternalHeap));
+        // Print directly to avoid a formatting buffer or a long printf allocation.
+        Serial.print("[HEAP-HTTP] us=");
+        Serial.print(timestamp);
+        Serial.print(" dispatch=");
+        Serial.print(httpHeapDispatchCount);
+        Serial.print(" route=");
+        Serial.print(route);
+        Serial.print(" phase=");
+        Serial.print(phase);
+        Serial.print(" active=");
+        Serial.print(operation);
+        Serial.print(" free=");
+        Serial.print(free);
+        Serial.print(" min=");
+        Serial.print(minimum);
+        Serial.print(" largest=");
+        Serial.println(largest);
+    }
+
+    class HttpHeapDispatch
+    {
+    public:
+        HttpHeapDispatch(const httpd_req_t& request, const OperationScheduler* scheduler)
+            : _scheduler(scheduler)
+        {
+            if (httpHeapDispatchCount <= HttpHeapDispatchLimit)
+                ++httpHeapDispatchCount;
+            if (httpHeapDispatchCount <= HttpHeapDispatchLimit)
+            {
+                _route = httpHeapRoute(request);
+                httpHeapPoint(_route, "entry", activeHeapOperation(_scheduler));
+            }
+        }
+
+        ~HttpHeapDispatch()
+        {
+            if (_route)
+                httpHeapPoint(_route, "exit", activeHeapOperation(_scheduler));
+        }
+
+        void authenticated() const
+        {
+            if (_route)
+                httpHeapPoint(_route, "authenticated");
+        }
+
+    private:
+        const OperationScheduler* _scheduler;
+        const char* _route = nullptr;
+    };
+#define HTTP_HEAP_POINT(route, phase) httpHeapPoint(route, phase)
+#else
+#define HTTP_HEAP_POINT(route, phase) do {} while (false)
+#endif
 
     void formatMutationId(const AsyncMutationSlot::OperationId& id, char (&text)[54])
     {
@@ -144,49 +346,44 @@ namespace
         }
     }
 
-    esp_err_t sendAsset(httpd_req_t* request, const WebAssets::Asset& asset)
+    constexpr char BusyDocument[] = R"HTML(<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matrix Clock busy</title>
+<p>The device is temporarily busy.</p>
+<a id="retry" href="/">Retry</a>
+<script>
+(() => {
+  const key = 'matrix-clock-root-retry';
+  document.getElementById('retry').onclick = () => {
+    try { sessionStorage.removeItem(key); } catch {}
+  };
+  try {
+    const now = Date.now();
+    const saved = sessionStorage.getItem(key);
+    const [deadline, delay] = saved === null ? [now + 60000, 1000] : saved.split(':').map(Number);
+    if (!Number.isSafeInteger(deadline) || deadline > now + 60000 ||
+        ![1000, 2000, 4000].includes(delay) || now + delay >= deadline) return;
+    const next = deadline + ':' + Math.min(delay * 2, 4000);
+    sessionStorage.setItem(key, next);
+    if (sessionStorage.getItem(key) !== next) return;
+    setTimeout(() => {
+      if (Date.now() < deadline) location.reload();
+    }, delay);
+  } catch {}
+})();
+</script></html>)HTML";
+
+    esp_err_t assetSchedulerBusy(httpd_req_t* request, const WebAssets::Asset& asset, bool identity)
     {
-        char encodings[WebAssets::MaxAcceptEncodingBytes + 1]{};
-        const auto header = httpd_req_get_hdr_value_str(request, "Accept-Encoding", encodings, sizeof(encodings));
-        if (header != ESP_OK && header != ESP_ERR_NOT_FOUND)
-            return error(request, "400 Bad Request", "invalid_request", "Accept-Encoding header is too long");
-        const auto encoding = WebAssets::acceptEncoding(header == ESP_OK ? encodings : nullptr);
-        httpd_resp_set_hdr(request, "Vary", "Accept-Encoding");
-        if (!encoding.gzip)
-        {
-            if (encoding.identity)
-                return error(request, "406 Not Acceptable", "not_acceptable", "Web assets require gzip");
-            httpd_resp_set_status(request, "406 Not Acceptable");
-            httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-            httpd_resp_set_hdr(request, "Connection", "close");
-            return httpd_resp_send(request, nullptr, 0);
-        }
-
-        if (!LittleFS.exists(asset.file))
-            return error(request, "404 Not Found", "not_found", "Web asset unavailable");
-
-        auto file = LittleFS.open(asset.file, FILE_READ);
-        if (!file || file.isDirectory() || !file.size())
-            return error(request, "500 Internal Server Error", "unavailable", "Web asset unreadable");
-
-        struct Chunk { unsigned char bytes[WebAssets::ChunkBytes]; };
-        auto buffer = std::unique_ptr<Chunk>(new (std::nothrow) Chunk);
-        if (!buffer)
-            return error(request, "503 Service Unavailable", "unavailable", "Web response buffer unavailable");
-
-        httpd_resp_set_type(request, asset.type);
-        httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
+        selectResponseStatus(request, "503 Service Unavailable", true);
+        httpd_resp_set_hdr(request, "Retry-After", "1");
         httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-        httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
         httpd_resp_set_hdr(request, "Connection", "close");
-        const bool sent = WebAssets::stream(file, file.size(), buffer->bytes,
-            [request](const unsigned char* bytes, size_t size)
-            {
-                return httpd_resp_send_chunk(request, reinterpret_cast<const char*>(bytes), size) == ESP_OK;
-            });
-        if (!sent)
-            return ESP_FAIL;
-        return httpd_resp_send_chunk(request, nullptr, 0);
+        if (!identity || std::strcmp(asset.route, "/") != 0)
+            return httpd_resp_send(request, nullptr, 0);
+        httpd_resp_set_type(request, asset.type);
+        httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+        return httpd_resp_send(request, BusyDocument, sizeof(BusyDocument) - 1);
     }
 
     bool parseEtag(const char* tag, ConfigurationRevision& revision)
@@ -333,12 +530,84 @@ namespace
     };
 }
 
+class RestDevelopmentServer::RequestStatisticsScope
+{
+public:
+    explicit RequestStatisticsScope(RestDevelopmentServer& server)
+        : _server(server), _startedUs(esp_timer_get_time())
+    {
+        currentResponse = &_response;
+        portENTER_CRITICAL(&_server._lock);
+        increment(_server._httpCounts.totalRequests);
+        portEXIT_CRITICAL(&_server._lock);
+    }
+
+    ~RequestStatisticsScope()
+    {
+        const auto durationUs = static_cast<uint64_t>(esp_timer_get_time() - _startedUs);
+        currentResponse = nullptr;
+        portENTER_CRITICAL(&_server._lock);
+        auto& counts = _server._httpCounts;
+        if (asset)
+            increment(counts.assetRequests);
+        if (rest)
+            increment(counts.restRequests);
+        if (_response.statusClass == '4')
+            increment(counts.clientErrorResponses);
+        if (_response.statusClass == '5')
+            increment(counts.serverErrorResponses);
+        if (_response.schedulerBusy)
+            increment(counts.schedulerBusyResponses);
+        if (authenticationFailed)
+            increment(counts.authenticationFailures);
+        if (_server._completedRequests != UINT64_MAX)
+            ++_server._completedRequests;
+        _server._lastRequestDurationUs = durationUs;
+        _server._maxRequestDurationUs = std::max(_server._maxRequestDurationUs, durationUs);
+        _server._totalRequestDurationUs += std::min(durationUs, UINT64_MAX - _server._totalRequestDurationUs);
+        portEXIT_CRITICAL(&_server._lock);
+    }
+
+    bool asset = false;
+    bool rest = false;
+    bool authenticationFailed = false;
+
+private:
+    RestDevelopmentServer& _server;
+    int64_t _startedUs;
+    ResponseSelection _response;
+};
+
+RestDevelopmentServer::HttpStatistics RestDevelopmentServer::httpStatistics() const
+{
+    HttpStatistics snapshot;
+    portENTER_CRITICAL(&_lock);
+    static_cast<RequestCounts&>(snapshot) = _httpCounts;
+    const auto completed = _completedRequests;
+    const auto totalUs = _totalRequestDurationUs;
+    const auto lastUs = _lastRequestDurationUs;
+    const auto maxUs = _maxRequestDurationUs;
+    portEXIT_CRITICAL(&_lock);
+
+    if (completed)
+    {
+        snapshot.lastRequestDurationMs = lastUs / 1000;
+        snapshot.averageRequestDurationMs = totalUs / completed / 1000;
+        snapshot.maxRequestDurationMs = maxUs / 1000;
+    }
+    return snapshot;
+}
+
 void RestDevelopmentServer::initialize(const ApplicationConfig& config, const CredentialStorage& credentials,
                                        const ConfigurationManager& configuration, const DateTimeService& dateTime,
-                                       WiFiService& wifi, SettingsMailbox& settings, OperationScheduler& scheduler)
+                                        const WeatherService& weather,
+                                       WiFiService& wifi, SettingsMailbox& settings, OperationScheduler& scheduler,
+                                       const FlashWriteCoordinator& flashWriteCoordinator)
 {
     _scheduler = &scheduler;
     _dateTime = &dateTime;
+    _weather = &weather;
+    _flashWriteCoordinator = &flashWriteCoordinator;
     _credentials = &credentials;
     _configuration = &configuration;
     _wifi = &wifi;
@@ -354,7 +623,7 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     if (_wifiReservation.load() && !_wifi->stationBusy() && _wifiReservation.exchange(false))
         _settings->releaseSystemOperation();
     _address.store(address);
-    const bool allowed = address && _permitted.load();
+    const bool allowed = address && _permitted.load() && _flashWriteCoordinator;
     if (_mdnsAddress && (!allowed || address != _mdnsAddress))
     {
         _mdnsReady = false;
@@ -527,6 +796,10 @@ esp_err_t RestDevelopmentServer::handle(httpd_req_t* request)
 
 esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredRoute)
 {
+    RequestStatisticsScope statistics(*this);
+#if defined(MATRIX_HTTP_HEAP_TRACE) && MATRIX_HTTP_HEAP_TRACE
+    HttpHeapDispatch heapTrace(*request, _scheduler);
+#endif
     if (!_serving.load() || !_permitted.load())
         return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
 
@@ -552,6 +825,10 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
             return valid;
         });
     mbedtls_platform_zeroize(authorization, sizeof(authorization));
+#if defined(MATRIX_HTTP_HEAP_TRACE) && MATRIX_HTTP_HEAP_TRACE
+    if (authenticated)
+        heapTrace.authenticated();
+#endif
 
     // The configuration owner withdraws permission before marking a reset.
     // An overlapping verification must still pass the live permission gate.
@@ -561,6 +838,7 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
     esp_err_t result;
     if (!authenticated)
     {
+        statistics.authenticationFailed = true;
         if (++_consecutiveFailures == 3)
         {
             _consecutiveFailures = 0;
@@ -582,6 +860,8 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
                                   RestRequestPath::matches(request->uri, ConnectPath);
         const bool postPath = RestRequestPath::matches(request->uri, PasswordPath) ||
             RestRuntimeCommand::route(request->uri) != RestRuntimeCommand::Route::None || networkWrite;
+        statistics.asset = asset != nullptr;
+        statistics.rest = !asset && (route != Route::Unknown || postPath || networkRead || mutationStatus);
         if (route == Route::Unknown && !postPath && !asset && !networkRead && !mutationStatus)
             result = error(request, "404 Not Found", "not_found", "Unknown API endpoint");
         else if (!registeredRoute)
@@ -619,10 +899,64 @@ esp_err_t RestDevelopmentServer::dispatch(httpd_req_t* request, bool registeredR
     return request->content_len ? ESP_FAIL : result;
 }
 
-OperationScheduler::PermitToken RestDevelopmentServer::tryAcquire(
-    OperationScheduler::Operation operation, OperationScheduler::Priority priority)
+esp_err_t RestDevelopmentServer::sendAsset(httpd_req_t* request, const WebAssets::Asset& asset)
 {
-    const auto deadline = nowMs() + AdmissionBudgetMs;
+    char encodings[WebAssets::MaxAcceptEncodingBytes + 1]{};
+    const auto header = httpd_req_get_hdr_value_str(request, "Accept-Encoding", encodings, sizeof(encodings));
+    if (header != ESP_OK && header != ESP_ERR_NOT_FOUND)
+        return error(request, "400 Bad Request", "invalid_request", "Accept-Encoding header is too long");
+    const auto encoding = WebAssets::acceptEncoding(header == ESP_OK ? encodings : nullptr);
+    httpd_resp_set_hdr(request, "Vary", "Accept-Encoding");
+    if (!encoding.gzip)
+    {
+        if (encoding.identity)
+            return error(request, "406 Not Acceptable", "not_acceptable", "Web assets require gzip");
+        selectResponseStatus(request, "406 Not Acceptable");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(request, "Connection", "close");
+        return httpd_resp_send(request, nullptr, 0);
+    }
+
+    using Scheduler = OperationScheduler;
+    Scheduler::Lease permit(*_scheduler, tryAcquire(Scheduler::Operation::WebAssetRead,
+                                                     Scheduler::Priority::Normal, WebAssetAdmissionMs));
+    if (!_serving.load() || !_permitted.load())
+        return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
+    if (!permit)
+        return assetSchedulerBusy(request, asset, encoding.identity);
+
+    if (!LittleFS.exists(asset.file))
+        return error(request, "404 Not Found", "not_found", "Web asset unavailable");
+
+    auto file = LittleFS.open(asset.file, FILE_READ);
+    if (!file || file.isDirectory() || !file.size())
+        return error(request, "500 Internal Server Error", "unavailable", "Web asset unreadable");
+
+    struct Chunk { unsigned char bytes[WebAssets::ChunkBytes]; };
+    auto buffer = std::unique_ptr<Chunk>(new (std::nothrow) Chunk);
+    if (!buffer)
+        return error(request, "503 Service Unavailable", "unavailable", "Web response buffer unavailable");
+    HTTP_HEAP_POINT("asset", "file-and-chunk-live");
+
+    httpd_resp_set_type(request, asset.type);
+    httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+    httpd_resp_set_hdr(request, "Connection", "close");
+    const bool sent = WebAssets::stream(file, file.size(), buffer->bytes,
+        [request](const unsigned char* bytes, size_t size)
+        {
+            return httpd_resp_send_chunk(request, reinterpret_cast<const char*>(bytes), size) == ESP_OK;
+        });
+    if (!sent)
+        return ESP_FAIL;
+    return httpd_resp_send_chunk(request, nullptr, 0);
+}
+
+OperationScheduler::PermitToken RestDevelopmentServer::tryAcquire(
+    OperationScheduler::Operation operation, OperationScheduler::Priority priority, unsigned budgetMs)
+{
+    const auto deadline = nowMs() + budgetMs;
     if (!_serving.load() || !_permitted.load())
         return {};
 
@@ -646,7 +980,7 @@ esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
 {
     using Scheduler = OperationScheduler;
     Scheduler::Lease permit(*_scheduler, tryAcquire(Scheduler::Operation::ConfigurationRead,
-                                                     Scheduler::Priority::Normal));
+                                                     Scheduler::Priority::Normal, RestReadAdmissionMs));
     if (!_serving.load() || !_permitted.load())
         return error(request, "503 Service Unavailable", "unavailable", "Configuration snapshot unavailable");
     if (!permit)
@@ -661,6 +995,7 @@ esp_err_t RestDevelopmentServer::respondConfig(httpd_req_t* request)
     if (!_serving.load() || !_permitted.load() || !_configuration ||
         !_configuration->copySnapshot(exchange->data.emplace<ConfigurationSnapshot>()))
         return error(request, "503 Service Unavailable", "unavailable", "Configuration snapshot unavailable");
+    HTTP_HEAP_POINT("config", "snapshot-copied");
     exchange->permit.swap(permit);
     return respondSnapshot(request, std::move(exchange));
 }
@@ -738,6 +1073,14 @@ esp_err_t RestDevelopmentServer::network(httpd_req_t* request)
     {
         if (request->content_len)
             return rejectMutation(request, "400 Bad Request", "invalid_request", "GET requires an empty body");
+        using Scheduler = OperationScheduler;
+        Scheduler::Lease permit(*_scheduler, tryAcquire(Scheduler::Operation::RestRead,
+            Scheduler::Priority::Normal, RestReadAdmissionMs));
+        if (!_serving.load() || !_permitted.load())
+            return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
+        if (!permit)
+            return restReadBusy(request);
+
         JsonDocument document;
         auto root = document.to<JsonObject>();
         _wifi->stationStatus(root);
@@ -750,8 +1093,29 @@ esp_err_t RestDevelopmentServer::network(httpd_req_t* request)
             root["hostname"] = String(_hostname) + ".local";
             root["mdns"] = _mdnsReady.load();
         }
+
+        const auto snapshot = _wifi->associationStatistics();
+        auto association = root["associationStatistics"].to<JsonObject>();
+        association["connected"] = snapshot.active;
+        association["successfulConnections"] = snapshot.successfulAssociations;
+        association["reconnects"] = snapshot.reconnects;
+        association["disconnections"] = snapshot.disconnections;
+        if (snapshot.durationMs)
+            association["connectionDurationSeconds"] = *snapshot.durationMs / 1000;
+        else
+            association["connectionDurationSeconds"] = nullptr;
+        if (snapshot.lastDisconnectionReason)
+            association["lastDisconnectionReason"] = *snapshot.lastDisconnectionReason;
+        else
+            association["lastDisconnectionReason"] = nullptr;
+        if (snapshot.channel)
+            association["channel"] = *snapshot.channel;
+        else
+            association["channel"] = nullptr;
+
         String encoded;
         serializeJson(document, encoded);
+        HTTP_HEAP_POINT("network", "encoded");
         return send(request, encoded.c_str(), encoded.length());
     }
     if (!sameOrigin(request))
@@ -762,7 +1126,7 @@ esp_err_t RestDevelopmentServer::network(httpd_req_t* request)
             return rejectMutation(request, "400 Bad Request", "invalid_request", "Scan requires an empty body");
         if (!_wifi->requestStationScan())
             return error(request, "409 Conflict", "busy", "Wi-Fi is busy");
-        httpd_resp_set_status(request, "202 Accepted");
+        selectResponseStatus(request, "202 Accepted");
         return send(request, "{\"status\":\"accepted\"}", 21);
     }
     char type[32]{};
@@ -796,7 +1160,7 @@ esp_err_t RestDevelopmentServer::network(httpd_req_t* request)
         return error(request, "409 Conflict", "busy", "Wi-Fi is busy");
     }
     _wifiReservation = true;
-    httpd_resp_set_status(request, "202 Accepted");
+    selectResponseStatus(request, "202 Accepted");
     const auto sent = send(request, "{\"status\":\"accepted\"}", 21);
     _wifi->acknowledgeStation(sent == ESP_OK);
     return sent;
@@ -851,7 +1215,7 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
         char body[96];
         const auto size = std::snprintf(body, sizeof(body),
             "{\"operationId\":\"%s\",\"status\":\"queued\"}", operationId);
-        httpd_resp_set_status(request, "202 Accepted");
+        selectResponseStatus(request, "202 Accepted");
         return send(request, body, static_cast<size_t>(size));
     }
 
@@ -902,7 +1266,7 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
             const auto size = std::snprintf(response, sizeof(response),
                 "{\"operationId\":\"%s\",\"kind\":\"%s\",\"status\":\"queued\"}",
                 operationId, factoryReset ? "factory-reset" : "restart");
-            httpd_resp_set_status(request, "202 Accepted");
+            selectResponseStatus(request, "202 Accepted");
             const auto sent = send(request, response, static_cast<size_t>(size));
             slot.finishSystemAdmission(id, sent == ESP_OK);
             return sent;
@@ -982,7 +1346,7 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         return error(request, "503 Service Unavailable", "unavailable", "Owner operation unavailable");
     if (password)
     {
-        httpd_resp_set_status(request, "204 No Content");
+        selectResponseStatus(request, "204 No Content");
         httpd_resp_set_hdr(request, "Cache-Control", "no-store");
         httpd_resp_set_hdr(request, "Connection", "close");
         return httpd_resp_send(request, nullptr, 0);
@@ -1015,6 +1379,10 @@ esp_err_t RestDevelopmentServer::respondSnapshot(httpd_req_t* request, Configura
         const auto size = measureJson(document);
         if (!body.reserve(size) || serializeJson(document, body) != size)
             return error(request, "500 Internal Server Error", "serialization_failed", "Configuration JSON unavailable");
+#if defined(MATRIX_HTTP_HEAP_TRACE) && MATRIX_HTTP_HEAP_TRACE
+        if (request->method == HTTP_GET)
+            HTTP_HEAP_POINT("config", "encoded");
+#endif
 #ifdef WOKWI_SIMULATION
         static bool reported = false; // HTTP task only.
         logConfigurationHeapSample("HTTP config encoded", size, reported);
@@ -1022,10 +1390,8 @@ esp_err_t RestDevelopmentServer::respondSnapshot(httpd_req_t* request, Configura
     }
     char tag[46];
     RestReadModel::etag(snapshot.revision, tag);
-    const char* persistence = snapshot.persistence == ConfigurationPersistence::Saved ? "saved" :
-        snapshot.persistence == ConfigurationPersistence::Pending ? "pending" : "failed";
     httpd_resp_set_hdr(request, "ETag", tag);
-    httpd_resp_set_hdr(request, "X-Config-Persistence", persistence);
+    httpd_resp_set_hdr(request, "X-Config-Persistence", persistenceStatus(snapshot.persistence));
     httpd_resp_set_hdr(request, "X-Config-Restart-Required", snapshot.restartRequired ? "true" : "false");
     exchange.reset();
     return body.reply(request);
@@ -1035,15 +1401,47 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
 {
     if (route == Route::Config)
         return respondConfig(request);
+    if (route == Route::Unknown)
+        return error(request, "404 Not Found", "not_found", "Unknown API endpoint");
+
+    using Scheduler = OperationScheduler;
+    Scheduler::Lease permit(*_scheduler, tryAcquire(Scheduler::Operation::RestRead,
+        Scheduler::Priority::Normal, RestReadAdmissionMs));
+    if (!_serving.load() || !_permitted.load())
+        return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
+    if (!permit)
+        return restReadBusy(request);
 
     JsonDocument document;
     auto root = document.to<JsonObject>();
     switch (route)
     {
         case Route::System:
-            RestReadModel::system(root, _deviceName, MATRIX_FIRMWARE_VERSION "-" __DATE__ " " __TIME__, nowMs(),
+        {
+            const auto power = ::display.powerStatistics();
+            const auto sampleUs = std::max(static_cast<uint64_t>(esp_timer_get_time()), power.lastAccountedUs);
+            RestReadModel::system(root, _deviceName, MATRIX_FIRMWARE_VERSION "-" __DATE__ " " __TIME__, sampleUs / 1000,
                                   _address.load());
+            auto matrixPower = root["matrixPower"].to<JsonObject>();
+            if (power.valid)
+            {
+                const auto energy = static_cast<double>(power.energyThrough(sampleUs));
+                const auto elapsedUs = sampleUs - power.firstRetirementUs;
+                matrixPower["currentWatts"] = power.currentMilliwatts / 1000.0;
+                matrixPower["totalEnergyWh"] = energy / 3.6e12;
+                if (elapsedUs)
+                    matrixPower["averageWatts"] = energy / static_cast<double>(elapsedUs) / 1000.0;
+                else
+                    matrixPower["averageWatts"] = nullptr;
+            }
+            else
+            {
+                matrixPower["currentWatts"] = nullptr;
+                matrixPower["averageWatts"] = nullptr;
+                matrixPower["totalEnergyWh"] = nullptr;
+            }
             break;
+        }
         case Route::Display:
         case Route::Sensors:
         {
@@ -1087,14 +1485,140 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
                 ntp["activeSyncIntervalMs"] = sync.intervalMs;
             else
                 ntp["activeSyncIntervalMs"] = nullptr;
+
+            const auto performance = ::display.displayStatistics();
+            auto displayPerformance = root["displayPerformance"].to<JsonObject>();
+            displayPerformance["targetFps"] = performance.targetFps;
+            if (performance.ratesValid)
+            {
+                const auto sampleNowMs = nowMs();
+                displayPerformance["renderingFps"] = performance.renderingFps;
+                displayPerformance["transmissionFps"] = performance.completedFps;
+                displayPerformance["measurementIntervalMs"] = performance.intervalMs;
+                displayPerformance["sampleAgeMs"] = std::max(sampleNowMs, performance.sampleMs) -
+                    performance.sampleMs;
+            }
+            else
+            {
+                displayPerformance["renderingFps"] = nullptr;
+                displayPerformance["transmissionFps"] = nullptr;
+                displayPerformance["measurementIntervalMs"] = nullptr;
+                displayPerformance["sampleAgeMs"] = nullptr;
+            }
+            displayPerformance["acceptedTransmissions"] = performance.accepted;
+            displayPerformance["completedTransmissions"] = performance.completed;
+            displayPerformance["transmissionFailures"] = performance.failed;
+            displayPerformance["transmissionTimeouts"] = performance.timedOut;
+
+            const auto flash = _flashWriteCoordinator->statistics();
+            auto flashProtection = root["flashProtection"].to<JsonObject>();
+            flashProtection["successfulAcquisitions"] = flash.successfulAcquisitions;
+            flashProtection["completedCycles"] = flash.completedCycles;
+            flashProtection["acquisitionTimeouts"] = flash.acquisitionTimeouts;
+            const double totalProtectedMs = flash.totalProtectedUs / 1000.0;
+            flashProtection["totalProtectedMs"] = totalProtectedMs;
+            if (flash.completedCycles)
+            {
+                flashProtection["averageProtectedMs"] = totalProtectedMs / flash.completedCycles;
+                flashProtection["maxProtectedMs"] = flash.maxProtectedUs / 1000.0;
+            }
+            else
+            {
+                flashProtection["averageProtectedMs"] = nullptr;
+                flashProtection["maxProtectedMs"] = nullptr;
+            }
+
+            ConfigurationManager::PersistenceDiagnostics persistence;
+            if (_configuration && _configuration->copyPersistenceDiagnostics(persistence))
+            {
+                const auto& stats = persistence.statistics;
+                auto configurationPersistence = root["configurationPersistence"].to<JsonObject>();
+                configurationPersistence["status"] = persistenceStatus(persistence.status);
+                configurationPersistence["savePending"] = persistence.savePending;
+                configurationPersistence["saveAttempts"] = stats.saveAttempts;
+                configurationPersistence["successfulSaves"] = stats.successfulSaves;
+                configurationPersistence["failedSaves"] = stats.failedSaves;
+                if (stats.successfulSaves || stats.failedSaves)
+                {
+                    configurationPersistence["lastSaveDurationMs"] = stats.lastSaveDurationMs;
+                    configurationPersistence["averageSaveDurationMs"] = stats.averageSaveDurationMs;
+                    configurationPersistence["maxSaveDurationMs"] = stats.maxSaveDurationMs;
+                }
+                else
+                {
+                    configurationPersistence["lastSaveDurationMs"] = nullptr;
+                    configurationPersistence["averageSaveDurationMs"] = nullptr;
+                    configurationPersistence["maxSaveDurationMs"] = nullptr;
+                }
+                if (stats.successfulSaves)
+                    configurationPersistence["lastSuccessfulSaveAgeMs"] = stats.lastSuccessfulSaveAgeMs;
+                else
+                    configurationPersistence["lastSuccessfulSaveAgeMs"] = nullptr;
+            }
+            {
+                const auto services = _weather->diagnostics();
+                const auto& weather = services.weather;
+                auto output = root["weather"].to<JsonObject>();
+                output["status"] = weatherStatus(weather.status);
+                output["retrievalAttempts"] = weather.retrievalAttempts;
+                output["successfulRetrievals"] = weather.successfulRetrievals;
+                output["failedRetrievals"] = weather.failedRetrievals;
+                output["discardedRetrievals"] = weather.discardedRetrievals;
+                setOptionalMs(output, "lastRetrievalDurationMs", weather.lastRetrievalDurationMs);
+                setOptionalMs(output, "averageRetrievalDurationMs", weather.averageRetrievalDurationMs);
+                setOptionalMs(output, "maxRetrievalDurationMs", weather.maxRetrievalDurationMs);
+                setOptionalMs(output, "lastSuccessfulRetrievalAgeMs", weather.lastSuccessfulRetrievalAgeMs);
+                setOptionalMs(output, "nextRetrievalInMs", weather.nextRetrievalInMs);
+
+                const auto& location = services.location;
+                output = root["locationResolution"].to<JsonObject>();
+                output["status"] = locationStatus(location.status);
+                output["resolved"] = location.resolved;
+                output["resolutionAttempts"] = location.resolutionAttempts;
+                output["successfulResolutions"] = location.successfulResolutions;
+                output["failedResolutions"] = location.failedResolutions;
+                output["discardedResolutions"] = location.discardedResolutions;
+                setOptionalMs(output, "lastResolutionDurationMs", location.lastResolutionDurationMs);
+            }
+            {
+                const auto scheduler = _scheduler->status();
+                auto output = root["operationScheduler"].to<JsonObject>();
+                if (scheduler.active.generation)
+                    output["activeOperation"] = operationName(scheduler.activeOperation);
+                else
+                    output["activeOperation"] = nullptr;
+                output["pendingCount"] = scheduler.pendingCount;
+                output["completedLeases"] = scheduler.completed;
+                output["deferredIntents"] = scheduler.deferred;
+                output["cancelledIntents"] = scheduler.cancelled;
+                output["maximumWaitMs"] = scheduler.maximumWaitMs;
+                output["maximumHoldMs"] = scheduler.maximumHoldMs;
+                setOptionalMs(output, "averageWaitMs", scheduler.averageWaitMs);
+                setOptionalMs(output, "averageHoldMs", scheduler.averageHoldMs);
+            }
+            {
+                const auto http = httpStatistics();
+                auto output = root["http"].to<JsonObject>();
+                output["totalRequests"] = http.totalRequests;
+                output["restRequests"] = http.restRequests;
+                output["assetRequests"] = http.assetRequests;
+                output["clientErrorResponses"] = http.clientErrorResponses;
+                output["serverErrorResponses"] = http.serverErrorResponses;
+                output["schedulerBusyResponses"] = http.schedulerBusyResponses;
+                output["authenticationFailures"] = http.authenticationFailures;
+                setOptionalMs(output, "lastRequestDurationMs", http.lastRequestDurationMs);
+                setOptionalMs(output, "averageRequestDurationMs", http.averageRequestDurationMs);
+                setOptionalMs(output, "maxRequestDurationMs", http.maxRequestDurationMs);
+            }
             break;
         }
         default:
             return error(request, "404 Not Found", "not_found", "Unknown API endpoint");
     }
-    Body body(2048);
+    Body body(route == Route::Diagnostics ? 2560 : 2048);
     if (document.overflowed() || serializeJson(document, body) != measureJson(document))
         return error(request, "500 Internal Server Error", "serialization_failed", "Response JSON unavailable");
+    HTTP_HEAP_POINT(httpHeapRoute(route), "encoded");
     return body.reply(request);
 }
 #endif

@@ -52,7 +52,6 @@
     <main id="main" tabindex="-1">
       <noscript><p class="notice">Enable JavaScript to use the navigation.</p></noscript>
       <p id="navigation-error" class="notice" role="alert" hidden>Page unavailable. Select a page from the navigation.</p>
-      <p id="request-error" class="notice" role="status" hidden></p>
       <section id="dashboard" aria-labelledby="dashboard-title">
         <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
         <div class="dashboard">
@@ -202,10 +201,9 @@
             <div><dt>Signal strength</dt><dd data-value="network-rssi">—</dd></div>
             <div><dt>mDNS hostname</dt><dd data-value="network-hostname">—</dd></div>
           </dl>
-          <div class="network-actions"><button id="configure-wifi" type="button">Configure Wi-Fi</button></div>
-          <div id="wifi-notice" class="network-notice" hidden>
-            <p id="wifi-status" role="status"></p>
-            <button id="wifi-dismiss" type="button" hidden>Dismiss</button>
+          <div class="network-actions">
+            <button id="wifi-dismiss" type="button" hidden>Dismiss Wi-Fi message</button>
+            <button id="configure-wifi" type="button">Configure Wi-Fi</button>
           </div>
           </div>
           <div class="panel">
@@ -237,7 +235,6 @@
         </section>
         <section class="administration" data-system-panel="administration" aria-labelledby="admin-title" hidden>
           <h2 id="admin-title"><svg class="icon" aria-hidden="true"><use href="#icon-config"/></svg> Administration</h2>
-          <p id="admin-status" role="status"></p>
           <div class="dashboard">
             <div class="panel"><h3><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg> Administrator password</h3><p>Use 1–64 printable ASCII characters. Spaces count.</p>
               <button data-admin="password">Change password</button></div>
@@ -245,6 +242,30 @@
               <button data-admin="restart">Restart device</button></div>
             <div class="panel danger"><h3><svg class="icon" aria-hidden="true"><use href="#icon-warning"/></svg> Factory reset</h3><p>Restore factory defaults, clear custom administrator and stored Wi-Fi credentials, and restart. Manual reconnection may be needed.</p>
               <button data-admin="factory-reset">Factory reset</button></div>
+            <div class="panel led-matrix-test">
+              <h3>LED matrix test</h3>
+              <p>Test the LED matrix colours, individual pixels and brightness. Normal display operation resumes when the test finishes or is stopped. Tests stop automatically after two minutes.</p>
+              <label class="edit-field">Pattern
+                <select id="led-test-pattern" disabled>
+                  <option value="full" selected>Full sequence</option>
+                  <option value="red">Red</option>
+                  <option value="green">Green</option>
+                  <option value="blue">Blue</option>
+                  <option value="white">White</option>
+                  <option value="checkerboard">Checkerboard</option>
+                  <option value="inverseCheckerboard">Inverse checkerboard</option>
+                  <option value="horizontalBar">Horizontal moving bar</option>
+                  <option value="verticalBar">Vertical moving bar</option>
+                  <option value="serpentineChase">Serpentine pixel chase</option>
+                  <option value="brightnessRamp">Brightness ramp</option>
+                  <option value="off">All LEDs off</option>
+                </select>
+              </label>
+              <div class="edit-grid">
+                <button type="button" id="led-test-start" disabled>Start</button>
+                <button type="button" id="led-test-stop" disabled>Stop</button>
+              </div>
+            </div>
           </div>
           <dialog aria-labelledby="operation-title">
             <form>
@@ -264,6 +285,7 @@
           </dialog>
         </section>
       </section>
+      <div class="edit-actions" id="page-status-bar"><p role="status"></p></div>
     </main>
   </div>
   <script>

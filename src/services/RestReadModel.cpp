@@ -2,6 +2,7 @@
 #if MATRIX_CLOCK_HTTP
 
 #include "RestReadModel.h"
+#include "RestRuntimeCommand.h"
 #include "RestRequestPath.h"
 #include "LocalAddress.h"
 #include "../display/effects/EffectRegistry.h"
@@ -67,6 +68,11 @@ namespace RestReadModel
         root["outputBrightness"] = runtime.outputBrightness;
         root["presence"] = Presence[runtime.presence];
         root["brightnessOverlay"] = runtime.overlay;
+        root["enabled"] = runtime.enabled;
+        auto test = root["test"].to<JsonObject>();
+        test["active"] = runtime.testActive;
+        test["selection"] = RestRuntimeCommand::ledMatrixTestToken(runtime.testSelection);
+        test["pattern"] = RestRuntimeCommand::ledMatrixTestToken(runtime.testPattern);
     }
 
     namespace

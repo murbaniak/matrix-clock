@@ -1,5 +1,75 @@
 # Embedded web interface design
 
+## Display runtime controls
+
+**System → Administration → LED matrix test** provides Start and Stop with a
+choice of the full sequence or an individual pattern. The full sequence runs
+once and resumes the paused presentation automatically.
+
+| Order | Pattern | Duration |
+| ---: | --- | --- |
+| 1–6 | Red, green, blue, white, checkerboard, inverse checkerboard | 2 s each |
+| 7 | Horizontal moving bar | 200 ms per row, 1.8 s total |
+| 8 | Vertical moving bar | 100 ms per column, 2.7 s total |
+| 9 | Serpentine pixel chase | 50 ms per pixel, 12.15 s total |
+| 10 | Brightness ramp | 5 s |
+| 11 | All LEDs off | 2 s |
+
+Individual selections repeat until stopped or until the 120-second safety
+timeout. Fixed lit patterns use the existing power-on self-test (POST)
+brightness, and the ramp independently requests 0 through 255. Test rendering
+bypasses manual and automatic brightness, gamma and presence restrictions,
+while retaining the existing current limiter and flash write protection.
+The test requires an enabled display. A non-temperature modal blocks test
+start and ends a running test when activated. A temporary temperature view
+can pause and resume around the test.
+
+Any supported AUX gesture (short, long or double press) can be assigned
+**LED matrix test** to start the full sequence or stop an active test.
+Test commands leave configuration drafts, revisions and persistence alone.
+The AUX assignment uses existing schema 25 configuration.
+
+**Display → General → Display behavior** places **Display enabled** on the
+left, below its label, and **Manual view timeout** on the right, with aligned
+helper text. The checkbox caption reads **Applies immediately**. The checkbox
+operates independently of Apply and Discard. The Web UI follows the device
+snapshot after AUX changes, and subsequent AUX toggles use the same device
+state as Web commands. OFF ends an active LED matrix test and ON resumes
+normal presentation. Existing non-temperature modal exceptions still apply.
+[REST commands](REST_API.md#display-runtime-commands)
+
+Routine polling previously set `activeRequest`, which rendering treated as
+a command lock and repeatedly disabled the controls. Ordinary reads now
+retain the authoritative snapshot and use separate command admission rules.
+One runtime command can be reserved while a read is in flight. Its eligibility
+is rechecked before transmission, preserving overlap protection. An uncertain
+outcome triggers status recovery through existing reads without blind replay.
+Controls retain their DOM identity and keyboard focus during ordinary reads,
+and properties are updated only when their values change. The correction
+uses the existing polling mechanism and timers.
+
+## Shared status bar
+
+Every page uses one bottom status bar with a consistent minimum height,
+responsive expansion, status text on the left and contextual actions on
+the right. A resize observer measures the rendered height to reserve
+clearance for page content and scrolling.
+
+A bounded collection uses keys from the known message sources. From highest
+to lowest, the eight priorities are critical, error, validation, progress,
+pending, information, runtime and normal. The most recently published
+message wins ties. One expiry timer removes messages independently, even
+while hidden. Transient errors expire after 10 seconds and transient
+success or information after 5 seconds. Persistent messages remain until
+their conditions resolve.
+
+Operation feedback, progress, recovery, persistence and runtime status
+are global. Editor validation, conflicts and unsaved edits are scoped to
+their page. Failures use human-friendly guidance. LED test status appears
+while active, with a “last reported” qualifier for stale snapshots outside
+the existing display polling scopes. The bar uses existing polling and
+backend responses.
+
 Step 34.1 approved design. Baseline `552703a33997113ab63e5ca2bb2b274794ef3a07`
 was clean on `main` and matched the tracking ref and live GitHub `main`.
 The [REST contract](REST_API.md), [OpenAPI](openapi.yaml), and
@@ -127,7 +197,7 @@ structured error message without assuming per-field errors.
 ### AUX and Copyright
 
 **Display → General → AUX Button** shows independent Short press, Long
-press and Double press selectors. Each offers all 12 actions. The target
+press and Double press selectors. Each offers all 13 actions. The target
 selector appears only for Select view and lists Time, Date, Indoor
 Temperature, Outdoor Temperature, Humidity, Pressure, Copyright and Text
 in that order, regardless of view mode or sequence membership.

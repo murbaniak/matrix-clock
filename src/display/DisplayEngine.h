@@ -38,6 +38,20 @@ enum class DisplayMode : uint8_t
 
 enum class ModalExitBehavior : uint8_t { RestartSequence, ResumeSequence };
 
+enum class LedMatrixTestPattern : uint8_t
+{
+    None, Full, Red, Green, Blue, White, Checkerboard, InverseCheckerboard,
+    HorizontalBar, VerticalBar, SerpentineChase, BrightnessRamp, Off
+};
+
+struct LedMatrixTestState
+{
+    LedMatrixTestPattern selected = LedMatrixTestPattern::None;
+    LedMatrixTestPattern current = LedMatrixTestPattern::None;
+
+    bool active() const { return selected != LedMatrixTestPattern::None; }
+};
+
 struct BrightnessOverlayConfig;
 class FlashWriteCoordinator;
 class ProvisioningView;
@@ -109,6 +123,11 @@ public:
     void configureMeasurementFreshness(const MeasurementFreshness::Policy& policy);
     bool registerButtonActivity();
     bool toggleDisplay();
+    // Display-task-only operations. Select Full to run the complete sequence.
+    bool startLedMatrixTest(LedMatrixTestPattern selection);
+    bool stopLedMatrixTest();
+    // Returns inactive outside the display task.
+    LedMatrixTestState ledMatrixTestState() const;
     bool isDisplayEnabled() const { return !_displayDisabled; }
     bool isDisplayBlanked() const { return _displayBlanked; }
     bool isPresenceBlanked() const
@@ -169,6 +188,8 @@ private:
     ]{};
 
     bool _previousFrameValid = false;
+    uint64_t _ledMatrixTestStartedMs = 0;
+    LedMatrixTestState _ledMatrixTest;
 
     BrightnessController _brightnessController;
     BrightnessMode _brightnessMode = BrightnessMode::Automatic;
@@ -216,6 +237,9 @@ private:
     void run();
     bool processFlashWriteCoordination();
     bool pendingRefreshReady() const;
+    void finishLedMatrixTest(uint64_t nowMs);
+    void updateLedMatrixTest(uint64_t nowMs, uint32_t& patternElapsedMs);
+    uint8_t renderLedMatrixTest(uint32_t patternElapsedMs);
     void updateProvisioningView();
     void exitModalTarget(uint64_t nowMs);
     void restoreTemporaryUnderlying(uint64_t nowMs);

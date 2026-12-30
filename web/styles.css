@@ -103,6 +103,8 @@ h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
 .administration h3 { margin: 0; }
 .administration .panel p { margin-bottom: .65rem; }
 .administration .panel button { margin-top: auto; align-self: start; }
+.administration .led-matrix-test .edit-field { margin-top: auto; }
+.administration .led-matrix-test .edit-grid { margin-bottom: 0; }
 :is(.administration dialog, #wifi-dialog) {
   width: min(28rem, calc(100% - 2rem));
   padding: 1.25rem;
@@ -239,19 +241,29 @@ meter { width: 100%; margin-top: .65rem; }
 .edit-actions p {
   flex: 1 1 min(100%, 16rem);
   min-width: 0;
+  min-height: 1lh;
   margin: 0;
   color: var(--muted);
-  text-align: right;
+  text-align: left;
 }
-.config-editor button, .config-editor input, .config-editor select, .administration .edit-field input,
+.status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: inherit;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+:is(.config-editor, .status-actions) button, .config-editor input, .config-editor select, .administration .edit-field input,
+.led-matrix-test .edit-field > select,
 #wifi-dialog :is(input, select) {
   background: var(--canvas); border: 1px solid var(--line); border-radius: .35rem;
-  padding: .35rem .6rem; min-height: 2.5rem;
+  padding: .35rem .6rem; min-height: var(--status-action-height, 2.5rem);
 }
-.config-editor button:not(:disabled), .config-editor summary { cursor: pointer; }
-.config-editor button:hover:not(:disabled) { border-color: var(--accent); }
-.config-editor button:disabled { opacity: .6; }
-.config-editor [type=submit]:not(:disabled), .administration dialog:not(.danger) [type=submit],
+:is(.config-editor, .status-actions) button:not(:disabled), .config-editor summary { cursor: pointer; }
+:is(.config-editor, .status-actions) button:hover:not(:disabled) { border-color: var(--accent); }
+:is(.config-editor, .status-actions) button:disabled { opacity: .6; }
+:is(.config-editor, .status-actions) [type=submit]:not(:disabled), .administration dialog:not(.danger) [type=submit],
 #wifi-dialog [type=submit] {
   background: var(--active); color: var(--accent);
 }
@@ -266,11 +278,19 @@ meter { width: 100%; margin-top: .65rem; }
   gap: .65rem 1rem;
   margin-block: .5rem;
 }
+.led-matrix-test .edit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.led-matrix-test .edit-grid > button { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .edit-field { display: grid; align-content: start; gap: .15rem; min-width: 0; color: var(--muted); }
 .edit-field > span { line-height: 1.25; }
 .edit-field > small { font-size: .78rem; line-height: 1.25; overflow-wrap: anywhere; }
 .edit-field > input, .edit-field > select { width: 100%; min-width: 0; height: 2.5rem; color: var(--text); }
 .edit-field:has([type=checkbox]) { display: flex; align-items: center; gap: .4rem; min-height: 2.5rem; }
+.edit-field:has(> [data-runtime-control]) {
+  display: grid;
+  grid-template-rows: auto 2.5rem auto;
+  gap: .15rem;
+}
+.edit-field > [data-runtime-control] { justify-self: start; align-self: center; }
 .edit-field > input[type=checkbox] { width: 1.1rem; height: 1.1rem; min-height: 0; margin: 0; accent-color: var(--accent); }
 .edit-field > input[type=color] { width: 3.4rem; padding: .2rem; }
 .edit-slider { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; }
@@ -323,14 +343,18 @@ table.edit-array { table-layout: fixed; border-collapse: collapse; }
 .edit-array li button { margin: .2rem; }
 .config-editor canvas { display: block; width: min(100%, 440px); color: var(--accent); margin-top: .65rem; }
 
-html.editing { scroll-padding-bottom: calc(var(--action-height, 0px) + 1rem); }
-.editing main { padding-bottom: calc(var(--action-height, 0px) + 2rem); }
+html.has-status-bar { scroll-padding-bottom: calc(var(--action-height, 0px) + 1rem); }
+.has-status-bar main { padding-bottom: calc(var(--action-height, 0px) + 2rem); }
 .edit-actions {
+  --status-action-height: 2.5rem;
+  --status-padding: .55rem;
   position: fixed;
   z-index: 2;
   inset: auto 0 0;
   margin: 0;
-  padding: .55rem clamp(.75rem, 4vw, 3rem) calc(.55rem + env(safe-area-inset-bottom));
+  padding: var(--status-padding) clamp(.75rem, 4vw, 3rem)
+    calc(var(--status-padding) + env(safe-area-inset-bottom));
+  min-height: calc(var(--status-action-height) + 2 * var(--status-padding) + env(safe-area-inset-bottom) + 1px);
   background: var(--surface);
   border-top: 1px solid var(--line);
   max-height: 45vh;
@@ -347,9 +371,8 @@ html.editing { scroll-padding-bottom: calc(var(--action-height, 0px) + 1rem); }
 .system-diagnostics-nav a { padding: .3rem .55rem; font-size: .9rem; overflow-wrap: anywhere; }
 #wifi-dialog h2, #wifi-dialog p { margin: 0; }
 .network-settings { display: grid; gap: 1rem; }
-.network-actions, .network-notice { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }
+.network-actions { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }
 .network-actions, #wifi-dialog .dialog-actions { justify-content: flex-end; }
-.network-notice { flex-wrap: wrap; }
 #wifi-dialog form { grid-template-columns: minmax(0, 1fr); }
 #wifi-dialog .edit-field:has([type=checkbox]) { min-height: 1.5rem; }
 .wifi-scan-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: end; }

@@ -1,5 +1,26 @@
 # Step 33.1 lightweight REST API contract
 
+## Display runtime commands
+
+`POST /api/v1/display/navigation` accepts exactly one of
+`{"action":"next"}`, `{"enabled":true}` or `{"enabled":false}`.
+Setting the current desired state is idempotent. Changes reuse the display
+owner task, mailbox exchange and `toggleDisplay()`, with existing modal
+rules. OFF terminates an active matrix test and ON resumes normal presentation.
+
+`POST /api/v1/display/test` accepts `{"action":"start","pattern":"full"}`
+or a start request with one individual pattern token: `red`, `green`,
+`blue`, `white`, `checkerboard`, `inverseCheckerboard`, `horizontalBar`,
+`verticalBar`, `serpentineChase`, `brightnessRamp` or `off`. Send
+`{"action":"stop"}` to stop. An unavailable display command returns an
+operation conflict.
+
+The display runtime snapshot includes authoritative boolean `enabled` and
+`test` with boolean `active` and nullable `selection` and `pattern` tokens.
+Use the snapshot to recover from an uncertain command outcome before sending
+another command. Runtime controls do not change configuration revision,
+content, persistence or schema 25.
+
 **Approved Step 33.1 design.** Baseline `f5874114e84dc7271d89469cf6bb438345059f44`.
 The API version is v1 and its persistent configuration is schema 25.
 

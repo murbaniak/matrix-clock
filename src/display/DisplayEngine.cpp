@@ -4,6 +4,7 @@
 #include "BrightnessAdjustment.h"
 #include "../config/ViewsConfig.h"
 #include "../core/FlashWriteCoordinator.h"
+#include "../diagnostics/PowerOnSelfTest.h"
 #include "../app/AppEvents.h"
 #include "../app/InputController.h"
 #include "../services/ButtonService.h"
@@ -24,6 +25,24 @@ namespace
 #endif
     constexpr uint32_t TemporaryStaticDurationMs = 5000;
     constexpr size_t SequenceSlotCount = DisplaySequence::MaxEntries + NormalViewCount;
+
+    constexpr uint32_t LedMatrixTestTimeoutMs = 120000;
+    constexpr uint32_t HorizontalBarStepMs = 200;
+    constexpr uint32_t VerticalBarStepMs = 100;
+    constexpr uint32_t SerpentineChaseStepMs = 50;
+    constexpr uint32_t BrightnessRampMs = 5000;
+    // Indexed from Red through Off, in full-sequence order.
+    constexpr uint32_t LedMatrixTestDurationsMs[] = {
+        2000, 2000, 2000, 2000, 2000, 2000,
+        HorizontalBarStepMs * FrameBuffer::Height,
+        VerticalBarStepMs * FrameBuffer::Width,
+        SerpentineChaseStepMs * FrameBuffer::PixelCount,
+        BrightnessRampMs, 2000
+    };
+    constexpr auto FirstTestPattern = static_cast<uint8_t>(LedMatrixTestPattern::Red);
+    constexpr auto LastTestPattern = static_cast<uint8_t>(LedMatrixTestPattern::Off);
+    static_assert(sizeof(LedMatrixTestDurationsMs) / sizeof(LedMatrixTestDurationsMs[0]) ==
+                  LastTestPattern - FirstTestPattern + 1);
 
     constexpr uint32_t TaskStackBytes = 4096;
 
@@ -166,7 +185,7 @@ void DisplayEngine::activateView(
     _activeSequenceIndex = index;
     _viewStartMs = nowMs;
 
-    entry->view->activateBackground(monotonicMs());
+    entry->view->activateBackground(_ledMatrixTest.active() ? nowMs : monotonicMs());
     entry->view->onEnter(nowMs);
 
     Serial.printf(
@@ -277,7 +296,7 @@ bool DisplayEngine::activateTemporaryView(const char* id)
     if (target == (replacing ? _temporaryUnderlyingView : getUnderlyingView()))
         return !replacing || dismissTemporaryView();
 
-    const uint64_t nowMs = monotonicMs();
+    const uint64_t nowMs = _ledMatrixTest.active() ? _ledMatrixTestStartedMs : monotonicMs();
     if (replacing)
         exitModalTarget(nowMs);
     else
@@ -393,6 +412,7 @@ bool DisplayEngine::activateModalView(View& view, ModalExitBehavior exit)
         monotonicMs();
 
     // End the normal view's blank interval before handing visibility to the legacy modal.
+    finishLedMatrixTest(nowMs);
     resumeDisplayBlanking(nowMs);
     resumeNormalAfterPause(_overlay.dismiss(nowMs));
 
@@ -438,9 +458,7 @@ bool DisplayEngine::dismissModalView()
         return false;
     }
 
-    const uint64_t nowMs =
-        monotonicMs();
-
+    const uint64_t nowMs = _ledMatrixTest.active() ? _ledMatrixTestStartedMs : monotonicMs();
     exitModalTarget(nowMs);
 
     Serial.printf(
@@ -603,7 +621,7 @@ bool DisplayEngine::advanceManualView(SequenceDirection direction, bool requireU
                                             nextIndex, requireUnobstructed ? current : nullptr))
     {
         _mode = DisplayMode::Manual;
-        selectSequenceEntry(nextIndex, monotonicMs());
+        selectSequenceEntry(nextIndex, _ledMatrixTest.active() ? _ledMatrixTestStartedMs : monotonicMs());
         return true;
     }
     return false;
@@ -637,6 +655,8 @@ uint64_t DisplayEngine::normalPresentationTime() const
 {
     if (_mode == DisplayMode::Modal)
         return _modalStartedMs;
+    if (_ledMatrixTest.active())
+        return _ledMatrixTestStartedMs;
     if (_overlay.active())
         return _overlay.startedAt();
     return _displayBlanked ? _displayBlankedAt : monotonicMs();
@@ -645,7 +665,11 @@ uint64_t DisplayEngine::normalPresentationTime() const
 uint64_t DisplayEngine::configurationPresentationTime(const View& view, uint64_t normalTime) const
 {
     if (temporaryViewActive() && _modalView == &view)
+    {
+        if (_ledMatrixTest.active())
+            return _ledMatrixTestStartedMs;
         return _displayBlanked ? _displayBlankedAt : monotonicMs();
+    }
     return normalTime;
 }
 
@@ -914,7 +938,7 @@ void DisplayEngine::submitBrightnessPolicy(const BrightnessConfig& config, uint3
 void DisplayEngine::showOverlay(const ContentRun* runs, size_t count,
                                 const ViewAppearanceConfig& appearance, uint32_t durationMs)
 {
-    if (!isDisplayTaskContext() || isModalViewActive() || _displayDisabled)
+    if (!isDisplayTaskContext() || isModalViewActive() || _displayDisabled || _ledMatrixTest.active())
         return;
     const auto nowMs = monotonicMs();
     if (_overlay.show(_graphics, runs, count, appearance, durationMs, nowMs))
@@ -940,8 +964,165 @@ bool DisplayEngine::toggleDisplay()
 
     _displayDisabled = !_displayDisabled;
     if (_displayDisabled)
+    {
+        if (_ledMatrixTest.active())
+            finishLedMatrixTest(monotonicMs());
         dismissOverlay();
+    }
     return true;
+}
+
+bool DisplayEngine::startLedMatrixTest(LedMatrixTestPattern selection)
+{
+    if (!isDisplayTaskContext() || _ledMatrixTest.active() ||
+        selection == LedMatrixTestPattern::None || selection > LedMatrixTestPattern::Off ||
+        _displayDisabled || (isModalViewActive() && !temporaryViewActive()))
+        return false;
+
+    const auto nowMs = monotonicMs();
+    // Close existing pauses before freezing presentation time for the test.
+    resumeDisplayBlanking(nowMs);
+    resumeNormalAfterPause(_overlay.dismiss(nowMs));
+    _ledMatrixTestStartedMs = nowMs;
+    _ledMatrixTest = {selection, LedMatrixTestPattern::None};
+    _previousFrameValid = false;
+    return true;
+}
+
+bool DisplayEngine::stopLedMatrixTest()
+{
+    if (!isDisplayTaskContext())
+        return false;
+    if (_ledMatrixTest.active())
+        finishLedMatrixTest(monotonicMs());
+    return true;
+}
+
+LedMatrixTestState DisplayEngine::ledMatrixTestState() const
+{
+    return isDisplayTaskContext() ? _ledMatrixTest : LedMatrixTestState{};
+}
+
+void DisplayEngine::finishLedMatrixTest(uint64_t nowMs)
+{
+    if (!_ledMatrixTest.active())
+        return;
+
+    const auto pausedMs = nowMs - _ledMatrixTestStartedMs;
+    if (temporaryViewActive())
+    {
+        // The underlying view remains suspended until the temporary view exits.
+        _temporaryStatusStartedMs += pausedMs;
+        _modalView->resumeAfterPause(pausedMs);
+    }
+    else
+        resumeNormalAfterPause(pausedMs);
+
+    _ledMatrixTest = {};
+    _previousFrameValid = false;
+}
+
+void DisplayEngine::updateLedMatrixTest(uint64_t nowMs, uint32_t& patternElapsedMs)
+{
+    if (!_ledMatrixTest.active())
+        return;
+
+    const auto elapsedMs = nowMs - _ledMatrixTestStartedMs;
+    if (elapsedMs >= LedMatrixTestTimeoutMs)
+    {
+        finishLedMatrixTest(nowMs);
+        return;
+    }
+
+    patternElapsedMs = static_cast<uint32_t>(elapsedMs);
+    if (_ledMatrixTest.selected != LedMatrixTestPattern::Full)
+    {
+        _ledMatrixTest.current = _ledMatrixTest.selected;
+        const auto index = static_cast<uint8_t>(_ledMatrixTest.current) - FirstTestPattern;
+        patternElapsedMs %= LedMatrixTestDurationsMs[index];
+        return;
+    }
+
+    for (auto pattern = FirstTestPattern; pattern <= LastTestPattern; ++pattern)
+    {
+        const auto duration = LedMatrixTestDurationsMs[pattern - FirstTestPattern];
+        if (patternElapsedMs < duration)
+        {
+            _ledMatrixTest.current = static_cast<LedMatrixTestPattern>(pattern);
+            return;
+        }
+        patternElapsedMs -= duration;
+    }
+    finishLedMatrixTest(nowMs);
+}
+
+uint8_t DisplayEngine::renderLedMatrixTest(uint32_t patternElapsedMs)
+{
+    using Pattern = LedMatrixTestPattern;
+    auto white = MatrixColors::Black;
+    white.w = 255;
+    switch (_ledMatrixTest.current)
+    {
+        case Pattern::Red:
+            _frameBuffer.clear(MatrixColors::Red);
+            break;
+        case Pattern::Green:
+            _frameBuffer.clear(MatrixColors::Green);
+            break;
+        case Pattern::Blue:
+            _frameBuffer.clear(MatrixColors::Blue);
+            break;
+        case Pattern::White:
+            _frameBuffer.clear(white);
+            break;
+        case Pattern::Checkerboard:
+        case Pattern::InverseCheckerboard:
+        {
+            const int parity = _ledMatrixTest.current == Pattern::InverseCheckerboard ? 1 : 0;
+            _frameBuffer.clear();
+            for (int16_t y = 0; y < FrameBuffer::Height; ++y)
+                for (int16_t x = (y + parity) % 2; x < FrameBuffer::Width; x += 2)
+                    _frameBuffer.setPixel(x, y, white);
+            break;
+        }
+        case Pattern::HorizontalBar:
+        {
+            const auto row = static_cast<int16_t>(patternElapsedMs / HorizontalBarStepMs);
+            _frameBuffer.clear();
+            for (int16_t x = 0; x < FrameBuffer::Width; ++x)
+                _frameBuffer.setPixel(x, row, white);
+            break;
+        }
+        case Pattern::VerticalBar:
+            _frameBuffer.clear();
+            _graphics.drawVerticalLine(static_cast<int16_t>(patternElapsedMs / VerticalBarStepMs),
+                                       0, FrameBuffer::Height, white);
+            break;
+        case Pattern::SerpentineChase:
+        {
+            const auto index = patternElapsedMs / SerpentineChaseStepMs;
+            const auto row = static_cast<int16_t>(index / FrameBuffer::Width);
+            const auto offset = static_cast<int16_t>(index % FrameBuffer::Width);
+            const auto column = row % 2 == 0 ? offset : FrameBuffer::Width - 1 - offset;
+            _frameBuffer.clear();
+            _frameBuffer.setPixel(column, row, white);
+            break;
+        }
+        case Pattern::BrightnessRamp:
+        {
+            _frameBuffer.clear(white);
+            // Leave one nominal frame at each endpoint within the five-second phase.
+            constexpr uint32_t FrameMs = (1000 + TargetFps - 1) / TargetFps;
+            const auto elapsed = std::clamp(patternElapsedMs, FrameMs, BrightnessRampMs - FrameMs);
+            return static_cast<uint8_t>((elapsed - FrameMs) * 255 / (BrightnessRampMs - 2 * FrameMs));
+        }
+        case Pattern::Off:
+        case Pattern::None:
+        case Pattern::Full:
+            _frameBuffer.clear();
+            return 0;
+    }
+    return PostConfig{}.brightness;
 }
 
 bool DisplayEngine::toggleBackgroundEffects()
@@ -1254,6 +1435,25 @@ void DisplayEngine::run()
         _eventDispatcher.refreshRetainedEvents();
         if (_inputController)
             _inputController->updateGestures(cutoffValid && dequeued < EventQueue::Capacity, gestureCutoffMs);
+#if MATRIX_CLOCK_HTTP
+        auto* displayCommand = configurationMailbox.claim(true);
+        const auto* testCommand = displayCommand ? std::get_if<DisplayTestCommand>(&displayCommand->data) : nullptr;
+        const auto* navigation = displayCommand ? std::get_if<DisplayNavigation>(&displayCommand->data) : nullptr;
+        const bool setEnabled = navigation && navigation->setEnabled;
+        if (setEnabled)
+        {
+            const bool accepted = navigation->enabled == isDisplayEnabled() || toggleDisplay();
+            displayCommand->result = accepted ? ConfigurationUpdateResult::Success :
+                ConfigurationUpdateResult::OperationConflict;
+        }
+        if (testCommand)
+        {
+            const bool accepted = testCommand->selection == LedMatrixTestPattern::None
+                ? stopLedMatrixTest() : startLedMatrixTest(testCommand->selection);
+            displayCommand->result = accepted ? ConfigurationUpdateResult::Success :
+                ConfigurationUpdateResult::OperationConflict;
+        }
+#endif
         const uint64_t nowMs = monotonicMs();
         _automaticBrightness.update(nowMs);
         const bool manual = _brightnessMode == BrightnessMode::Manual;
@@ -1285,9 +1485,13 @@ void DisplayEngine::run()
                                          _overlay.active(), nowMs);
         _presence.update(nowMs);
         const auto output = _presence.outputState();
-        const bool blankOutput = explicitDisableApplies() || output == PresenceController::State::Off;
-        const uint8_t restricted = blankOutput ? 0
-            : _presence.restrictBrightness(mapBrightness(currentBrightness), output);
+        uint32_t patternElapsedMs = 0;
+        updateLedMatrixTest(nowMs, patternElapsedMs);
+        const bool testing = _ledMatrixTest.active();
+        const bool blankOutput = !testing &&
+            (explicitDisableApplies() || output == PresenceController::State::Off);
+        const uint8_t restricted = testing ? renderLedMatrixTest(patternElapsedMs)
+            : blankOutput ? 0 : _presence.restrictBrightness(mapBrightness(currentBrightness), output);
         _driver.setBrightness(restricted);
         const bool transmissionAllowed = processFlashWriteCoordination();
         if (blankOutput)
@@ -1301,7 +1505,7 @@ void DisplayEngine::run()
                 Serial.println("[PRESENCE-DISPLAY] presentation suspended");
             }
         }
-        else
+        else if (!testing)
         {
             if (resumeDisplayBlanking(nowMs) || _presenceResumed)
                 reconcileAvailability(nowMs);
@@ -1327,6 +1531,9 @@ void DisplayEngine::run()
                 if (activeView)
                     activeView->renderFrame(_graphics, nowMs);
             }
+        }
+        if (!blankOutput)
+        {
             ++renderedFrames;
 
             if (BoardConfig::LED_FRAME_REFRESH_INTERVAL_MS > 0 &&
@@ -1359,7 +1566,7 @@ void DisplayEngine::run()
                 ++transmittedFrames;
             }
         }
-        if (!blankOutput)
+        if (!blankOutput && !testing)
             updateTemporaryCompletion(nowMs);
 
 #if MATRIX_FLASH_PROTECTION_TRACE
@@ -1368,11 +1575,10 @@ void DisplayEngine::run()
 #endif
 
 #if MATRIX_CLOCK_HTTP
-        auto* navigation = configurationMailbox.claim(true);
-        if (navigation)
-            navigation->result = advanceToNextView(true) ? ConfigurationUpdateResult::Success :
+        if (navigation && !setEnabled)
+            displayCommand->result = advanceToNextView(true) ? ConfigurationUpdateResult::Success :
                 ConfigurationUpdateResult::OperationConflict;
-        if (navigation || restDevelopmentServer.needsRuntime())
+        if (displayCommand || restDevelopmentServer.needsRuntime())
         {
             RestReadModel::Runtime runtime;
             if (!isModalViewActive() && !_overlay.active())
@@ -1387,6 +1593,11 @@ void DisplayEngine::run()
             runtime.outputBrightness = blankOutput ? 0 : _driver.getEffectiveBrightness();
             runtime.automatic = !manual;
             runtime.overlay = _overlay.active();
+            runtime.enabled = isDisplayEnabled();
+            const auto test = ledMatrixTestState();
+            runtime.testActive = test.active();
+            runtime.testSelection = test.selected;
+            runtime.testPattern = test.current;
             runtime.ready = true;
             runtime.policy = _measurementFreshness.policy();
             _eventDispatcher.getRetainedEvent(AppEvents::IndoorTemperatureChanged, runtime.indoor);
@@ -1394,9 +1605,9 @@ void DisplayEngine::run()
             _eventDispatcher.getRetainedEvent(AppEvents::PresenceChanged, runtime.radar);
             _eventDispatcher.getRetainedEvent(AppEvents::WeatherChanged, runtime.weather);
             restDevelopmentServer.publishRuntime(runtime);
-            if (navigation)
+            if (displayCommand)
             {
-                std::get<DisplayNavigation>(navigation->data) = runtime;
+                displayCommand->data.emplace<DisplayNavigation>(static_cast<const DisplayNavigation&>(runtime));
                 configurationMailbox.complete();
             }
 

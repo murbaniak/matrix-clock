@@ -16,7 +16,80 @@ Step 32 remains open for final hardware assembly, peripherals, electrical
 validation and sustained resource testing. D32-05 application investigation is
 complete, and native acceptance remains deferred.
 Retain diagnostics through commissioning. Steps 39.5 and 39.6 are functionally
-closed. [BOW-01 is next](ROADMAP.md#integrated-checkpoint-and-next-work).
+closed. BOW-01 and BOW-04 are closed. The read-only architecture deep dive is
+mandatory before further backlog implementation.
+[Execution order](ROADMAP.md#integrated-checkpoint-and-next-work)
+
+## BOW-01 and BOW-04 checkpoint
+
+BOW-01 is **CLOSED**, with functional and Wokwi operational acceptance **PASS**.
+BT12 configuration isolation passed 12/12. BT13 final acceptance recorded
+14 PASS, 1 DEFERRED and 0 PENDING. The shared Web UI status bar passed functional
+acceptance.
+
+BOW-04 is **CLOSED**, with functional and Wokwi acceptance **PASS**.
+Source acceptance passed 14/14, compilation and packaging 6/6, functional
+validation 22/22, runtime control stability 10/10, and REST and persistence
+isolation 20/20. The final layout was visually accepted. The runtime control
+flickering correction was accepted.
+[Web controls](WEB_INTERFACE.md#display-runtime-controls) ·
+[REST contract](REST_API.md#display-runtime-commands)
+
+### Resource baseline
+
+| Checkpoint | Static RAM | Firmware | Raw Web assets | Compressed Web assets |
+| --- | ---: | ---: | ---: | ---: |
+| Step 39.6 | 84,952 B | 1,460,421 B | 168,967 B | 44,061 B |
+| BOW-01 final | 84,968 B | 1,462,133 B | 183,420 B | 47,580 B |
+| BOW-04 final | 84,968 / 327,680 B | 1,462,477 / 1,966,080 B | 186,535 B | 48,319 / 65,536 B |
+
+BOW-01 LittleFS runtime usage was 106,496 / 131,072 B. BOW-04 compressed asset
+headroom was 17,217 B. Final `buildfs` succeeded in 6.247 seconds and the
+verified LittleFS image was 131,072 B. The BOW-04 firmware figures come from the
+successful firmware build. Subsequent corrections were frontend-only.
+
+| Final asset | Raw | Gzip |
+| --- | ---: | ---: |
+| `index.html` | 22,997 B | 4,862 B |
+| `styles.css` | 14,801 B | 3,550 B |
+| `app.js` | 142,744 B | 37,518 B |
+| `provision.html` | 5,993 B | 2,389 B |
+
+### Runtime observations and native deferrals
+
+| Metric | BOW-01 BT13 | BOW-04 final REST acceptance |
+| --- | ---: | ---: |
+| Free heap | 79,720 B | 78,916 → 77,112 B |
+| Minimum free heap | 7,724 B | 7,708 B, unchanged |
+| Largest free block | 51,188 B | 69,620 B, unchanged |
+| Display / weather / HTTP stack headroom | 1,112 / 3,080 / 2,076 B | 1,048 / 3,080 / 2,172 B, unchanged |
+| Rendering | 30 FPS | 30 FPS |
+| Accepted / completed transmissions | 1,271 / 1,271 | 394 / 394 |
+| Transmission failures / timeouts | 0 / 0 | 0 / 0 |
+
+BT13 recorded six successful saves and zero failures, six completed flash
+protection cycles and zero acquisition timeouts, a maximum save duration of
+2,645 ms and a maximum flash protection duration of 2,592.591 ms. The scheduler
+returned busy for 25 of 200 HTTP requests. BOW-04 REST acceptance confirmed
+unchanged configuration revision, content, save counters and flash protection
+counters.
+
+The snapshots are from separate boot sessions. Evidence is insufficient to
+establish a progressive leak, increased fragmentation or an architectural cause.
+The following items remain deferred:
+
+- D32-05.6 and SD-12-R01, including minimum heap below the 8,192 B target.
+- Native dedicated RGBW white-channel and physical LED matrix pattern validation.
+- BT06.10 intermittent LED test activation delay immediately after configuration Apply.
+- Intermittent physical button responsiveness degradation in Wokwi, including
+  possible accumulated presses executing rapidly afterward.
+- Previously observed intermittent visual corruption.
+- Native comparison of flash protection duration, resource use and responsiveness.
+
+A common root cause remains unconfirmed. This checkpoint records prior
+acceptance and measurements without new runtime validation.
+
+## Earlier status and acceptance
 
 During the earlier temporary execution order, Step 33 moved ahead of Step 32
 while hardware delivery was pending. The [REST design](REST_API.md) and

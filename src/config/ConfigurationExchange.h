@@ -30,6 +30,8 @@ struct ConfigurationEdit
     ServicesConfig services;
 };
 
+enum class LedMatrixTestPattern : uint8_t;
+
 struct DisplayNavigation
 {
     const char* viewId = nullptr;
@@ -38,4 +40,15 @@ struct DisplayNavigation
     uint8_t presence = 0;
     bool automatic = false;
     bool overlay = false;
+    bool testActive = false;
+    LedMatrixTestPattern testSelection{};
+    LedMatrixTestPattern testPattern{};
+    bool enabled = true;
+    bool setEnabled = false; // Request only. Otherwise the navigation command advances the view.
+};
+
+struct DisplayTestCommand
+{
+    // None stops the current test; every other selection starts a test.
+    LedMatrixTestPattern selection{};
 };

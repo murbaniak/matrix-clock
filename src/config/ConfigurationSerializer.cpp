@@ -360,7 +360,8 @@ namespace
         {AuxAction::DecreaseBrightness, "decreaseBrightness"},
         {AuxAction::ToggleBackgroundEffects, "toggleBackgroundEffects"},
         {AuxAction::RefreshWeather, "refreshWeather"},
-        {AuxAction::Restart, "restart"}
+        {AuxAction::Restart, "restart"},
+        {AuxAction::LedMatrixTest, "ledMatrixTest"}
     };
 
     const char* serializeAuxAction(AuxAction action)

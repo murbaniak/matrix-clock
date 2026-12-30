@@ -16,7 +16,8 @@ enum class AuxAction : uint8_t
     DecreaseBrightness,
     ToggleBackgroundEffects,
     RefreshWeather,
-    Restart
+    Restart,
+    LedMatrixTest
 };
 
 struct AuxActionAssignment

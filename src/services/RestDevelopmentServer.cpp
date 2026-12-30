@@ -674,7 +674,8 @@ void RestDevelopmentServer::updateNetwork(uint32_t address, uint64_t now)
     config.recv_wait_timeout = 2;
     config.send_wait_timeout = 2;
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 14 + sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
+    config.max_uri_handlers = 11 + sizeof(RestRuntimeCommand::Paths) / sizeof(*RestRuntimeCommand::Paths) +
+        sizeof(WebAssets::Files) / sizeof(*WebAssets::Files);
     logHeap("before listener start");
     STARTUP_HEAP_ONCE("httpd.before");
     const auto serverStarted = httpd_start(&_server, &config);
@@ -1246,7 +1247,11 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
                 return error(request, "400 Bad Request", "invalid_request", "A complete JSON object is required");
         }
         const size_t members = parsed.members;
-        if (!password && (members != 1 || !RestRuntimeCommand::valid(runtime, document.as<JsonObjectConst>())))
+        const auto object = document.as<JsonObjectConst>();
+        LedMatrixTestPattern testSelection = LedMatrixTestPattern::None;
+        if (!password && !(runtime == Route::DisplayTest
+            ? RestRuntimeCommand::parseDisplayTest(object, members, testSelection)
+            : members == 1 && RestRuntimeCommand::valid(runtime, object)))
             return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid runtime command");
         if (runtime == Route::Restart || runtime == Route::FactoryReset)
         {
@@ -1293,8 +1298,17 @@ esp_err_t RestDevelopmentServer::mutate(httpd_req_t* request)
             if (!valid)
                 return error(request, "422 Unprocessable Entity", "validation_failed", "Invalid password request");
         }
+        else if (runtime == Route::DisplayTest)
+            command->data.emplace<DisplayTestCommand>().selection = testSelection;
         else
-            command->data.emplace<DisplayNavigation>();
+        {
+            auto& navigation = command->data.emplace<DisplayNavigation>();
+            if (object["enabled"].is<bool>())
+            {
+                navigation.setEnabled = true;
+                navigation.enabled = object["enabled"].as<bool>();
+            }
+        }
     }
     return exchange(request, std::move(command), password);
 }
@@ -1306,7 +1320,7 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         return error(request, "503 Service Unavailable", "unavailable", "Server is stopping");
     if (auto* change = std::get_if<AdministratorPasswordChange>(&exchange->data))
         change->submittedUs = esp_timer_get_time();
-    const bool navigation = std::holds_alternative<DisplayNavigation>(exchange->data);
+    const bool displayCommand = exchange->isDisplayCommand();
     bool suspended = false;
     const auto id = configurationMailbox.submit(exchange, &suspended);
     if (!id)
@@ -1334,7 +1348,7 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         return error(request, "503 Service Unavailable", "unavailable", "Owner response unavailable");
     using Update = ConfigurationUpdateResult;
     if (exchange->result == Update::OperationConflict ||
-        (exchange->result == Update::ResetPending && navigation))
+        (exchange->result == Update::ResetPending && displayCommand))
         return error(request, "409 Conflict", "operation_conflict", "Runtime command unavailable in the current state");
     if (exchange->result == Update::RevisionConflict)
         return error(request, "412 Precondition Failed", "revision_mismatch", "Configuration revision changed");
@@ -1351,7 +1365,7 @@ esp_err_t RestDevelopmentServer::exchange(httpd_req_t* request, ConfigurationMai
         httpd_resp_set_hdr(request, "Connection", "close");
         return httpd_resp_send(request, nullptr, 0);
     }
-    if (navigation)
+    if (displayCommand)
     {
         JsonDocument document;
         RestReadModel::display(document.to<JsonObject>(), std::get<DisplayNavigation>(exchange->data));

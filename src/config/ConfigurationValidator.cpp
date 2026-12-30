@@ -109,8 +109,7 @@ bool ConfigurationValidator::validate(
     for (const auto& gesture : AuxGestures)
     {
         const auto& assignment = config.aux.*gesture.assignment;
-        // AuxAction defines a contiguous range from None through Restart.
-        if (assignment.action > AuxAction::Restart)
+        if (assignment.action > AuxAction::LedMatrixTest)
         {
             result.addError(ValidationErrorCode::InvalidEnumValue, gesture.actionPath, "Unsupported AUX action");
             continue;

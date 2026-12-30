@@ -318,9 +318,15 @@ struct ConfigurationRequest
     OperationScheduler::Lease permit;
     // A snapshot request starts empty. An edit becomes a snapshot on success.
     std::variant<std::monostate, ConfigurationEdit, ConfigurationSnapshot,
-                 JsonDocument, AdministratorPasswordChange, DisplayNavigation> data;
+                  JsonDocument, AdministratorPasswordChange, DisplayNavigation, DisplayTestCommand> data;
     ConfigurationRevision expected;
     ConfigurationUpdateResult result = ConfigurationUpdateResult::NotInitialized;
+
+    bool isDisplayCommand() const
+    {
+        return std::holds_alternative<DisplayNavigation>(data) ||
+               std::holds_alternative<DisplayTestCommand>(data);
+    }
 };
 
 class ConfigurationMailbox
@@ -354,7 +360,7 @@ public:
     {
         portENTER_CRITICAL(&_lock);
         auto* request = !_suspended && _state == State::Pending &&
-            std::holds_alternative<DisplayNavigation>(_slot->data) == display ? _slot.get() : nullptr;
+            _slot->isDisplayCommand() == display ? _slot.get() : nullptr;
         if (request)
             _state = State::Claimed;
         portEXIT_CRITICAL(&_lock);

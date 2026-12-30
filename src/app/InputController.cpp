@@ -323,6 +323,12 @@ void InputController::dispatchAuxAction(const AuxActionAssignment& assignment)
         case AuxAction::Restart:
             requestRestart();
             break;
+        case AuxAction::LedMatrixTest:
+            if (_displayEngine.ledMatrixTestState().active())
+                _displayEngine.stopLedMatrixTest();
+            else
+                _displayEngine.startLedMatrixTest(LedMatrixTestPattern::Full);
+            break;
         case AuxAction::None:
         default:
             break;

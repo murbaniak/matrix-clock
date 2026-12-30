@@ -4,6 +4,11 @@
 An ESP32-based smart LED matrix clock built using C++, PlatformIO and the Arduino framework. The project aims to provide a configurable, extensible clock with environmental sensing, network services and an interactive user interface.
 ## Project status
 
+BOW-01 LED matrix test and BOW-04 immediate display ON/OFF are closed with
+functional and Wokwi acceptance. The read-only architecture review is next.
+[Checkpoint results](docs/PROJECT_STATUS.md#bow-01-and-bow-04-checkpoint) ·
+[Execution order](docs/ROADMAP.md#integrated-checkpoint-and-next-work)
+
 Steps 33–37 and 38.1–38.3 are complete within their accepted software and
 Wokwi scope. Step 38 is complete and the
 [software candidate](docs/RELEASE_CANDIDATE.md) is accepted for commissioning.
@@ -21,8 +26,10 @@ open. See the [roadmap](docs/ROADMAP.md) and [acceptance history](docs/PROJECT_S
 - NTP synchronization, Open-Meteo Weather and runtime location configuration.
 - Ambient-light brightness control and presence-based dimming, blanking and wake.
 - Physical settings, Wi-Fi setup and authenticated REST and web administration in Production Basic for trusted intranets.
-- Schema 20 configuration in LittleFS and application credentials in NVS. Supported restart and confirmed factory reset.
-- SELECT, PLUS, MINUS and SET controls. Optional AUX generates button events and can wake the display. It has no assigned application action.
+- Schema 25 configuration in LittleFS and application credentials in NVS. Supported restart and confirmed factory reset.
+- SELECT, PLUS, MINUS and SET controls, plus configurable AUX gestures.
+- LED matrix test in System → Administration, immediate display ON/OFF in
+  Display → General, and a shared status bar across the five Web UI pages.
 
 [Future enhancements](docs/ROADMAP.md#future-bow) are outside the initial release.
 Google Calendar integration is indefinitely deferred.

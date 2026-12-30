@@ -8,21 +8,33 @@ D32-05.6, SD-12-R01, intermittent visual corruption, physical power accuracy
 and gamma perception, persistence across power cycles, and the 24–48-hour
 endurance test. See the [acceptance record](PROJECT_STATUS.md#sd-12-r01-native-resource-acceptance).
 
-The next implementation task is **BOW-01**, an LED matrix visual test in
-System → Administration. The identifiers below refer to the current follow-up
-backlog; historical assignments and dispositions are retained later in this file.
+The mandatory execution order is:
 
-- **BOW-02:** Configurable device name.
-- **BOW-03:** Hostname and network configuration, subject to design approval.
-- **BOW-04:** Immediate display OFF/ON in Display → General and via AUX double press.
-- **BOW-05:** Local favicon.
-- **BOW-06:** Convert remaining Web brightness controls to sliders. The global
-  manual slider is already implemented.
+1. **BOW-01 — CLOSED.** LED matrix test.
+2. **BOW-04 — CLOSED.** Immediate display ON/OFF.
+3. **Architecture deep dive — NEXT.** EventQueue, EventDispatcher, Mailbox and Operation Scheduler.
+4. **BOW-02.** Configurable device name.
+5. **BOW-03.** Network addressing, subject to design approval.
+6. **BOW-05.** Local favicon.
+7. **BOW-06.** Convert remaining Web brightness controls to sliders.
+8. Integrate SHT31-D while retaining MAX6675 support.
+9. **Step 40.** OTA and portable Backup/Restore, including gamma and excluding credentials and protected Copyright text.
+10. **Step 41.** Documentation.
+11. **Step 42.** Final commissioning.
 
-Then enhance indoor temperature sensing with SHT31-D while retaining MAX6675
-support. Step 40 covers OTA and portable configuration backup and restore,
-including gamma and excluding credentials and protected Copyright text.
-Step 41 covers project documentation deliverables and Step 42 final commissioning.
+Complete the architecture review before further backlog implementation. Start
+read-only and assess the current design from first principles:
+
+- Event queue capacities, payload sizes, retained events and replacement policies.
+- Dispatcher execution context, reentrancy and coupling.
+- Mailbox request/response semantics, ownership, copies and allocations.
+- Operation Scheduler responsibilities and boundaries.
+- Cross-core synchronization, blocking, timeouts and execution latency.
+- Static and transient memory, peak concurrency and fragmentation.
+- Simpler alternatives and proportionality to a resource-constrained home appliance.
+
+Discuss the findings and alternatives and obtain explicit approval before any
+architectural implementation changes.
 
 ## Completed in the baseline
 

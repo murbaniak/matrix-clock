@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <cstddef>
 
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
 #include "Event.h"
 #include "EventQueue.h"
 #include "EventListener.h"
@@ -83,4 +86,45 @@ private:
     void dispatch(const Event& event);
 
     bool retain(const Event& event);
+};
+
+// Startup routing for the scheduler. The caller synchronizes registration and
+// publishes the frozen table to its readers. Registered listeners and tasks
+// must remain valid while referenced by the scheduler.
+class SchedulerEventDispatcher
+{
+public:
+    static constexpr size_t MaxConsumers = 16;
+    static constexpr size_t TopicSlots = 64;
+    static constexpr uint8_t InvalidConsumer = 0xFF;
+
+    struct ConsumerEntry
+    {
+        SchedulerEventListener* listener = nullptr;
+        TaskHandle_t task = nullptr;
+    };
+
+    SchedulerEventDispatcher();
+    SchedulerEventDispatcher(const SchedulerEventDispatcher&) = delete;
+    SchedulerEventDispatcher& operator=(const SchedulerEventDispatcher&) = delete;
+
+    uint8_t registerConsumer(SchedulerEventListener& listener, TaskHandle_t task);
+    bool subscribeNotification(uint8_t topic, uint8_t consumerIndex);
+    bool registerRequestConsumer(uint8_t topic, uint8_t consumerIndex);
+    void freezeRegistration() { _frozen = true; }
+    bool registrationFrozen() const { return _frozen; }
+
+    const ConsumerEntry* consumer(uint8_t index) const;
+    uint16_t subscriberBit(uint8_t index) const;
+    uint16_t notificationSubscribers(uint8_t topic) const;
+    uint8_t requestConsumer(uint8_t topic) const;
+
+private:
+    static bool validTopic(uint8_t topic);
+
+    ConsumerEntry _consumers[MaxConsumers]{};
+    uint16_t _notificationSubscribers[TopicSlots]{};
+    uint8_t _requestConsumers[TopicSlots];
+    uint8_t _consumerCount = 0;
+    bool _frozen = false;
 };

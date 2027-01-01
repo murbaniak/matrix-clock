@@ -308,3 +308,95 @@ size_t EventDispatcher::retainedEventCount() const
 {
     return _retainedEventCount;
 }
+
+// --------------------------------------------------
+// Scheduler routing
+// --------------------------------------------------
+
+SchedulerEventDispatcher::SchedulerEventDispatcher()
+{
+    for (auto& index : _requestConsumers)
+    {
+        index = InvalidConsumer;
+    }
+}
+
+bool SchedulerEventDispatcher::validTopic(uint8_t topic)
+{
+    return topic != 0 && topic < TopicSlots;
+}
+
+uint8_t SchedulerEventDispatcher::registerConsumer(SchedulerEventListener& listener, TaskHandle_t task)
+{
+    if (_frozen || task == nullptr)
+    {
+        return InvalidConsumer;
+    }
+    for (uint8_t index = 0; index < _consumerCount; ++index)
+    {
+        const auto& entry = _consumers[index];
+        if (entry.listener == &listener)
+        {
+            return entry.task == task ? index : InvalidConsumer;
+        }
+    }
+    if (_consumerCount == MaxConsumers)
+    {
+        return InvalidConsumer;
+    }
+
+    const uint8_t index = _consumerCount++;
+    _consumers[index].listener = &listener;
+    _consumers[index].task = task;
+    return index;
+}
+
+bool SchedulerEventDispatcher::subscribeNotification(uint8_t topic, uint8_t consumerIndex)
+{
+    if (_frozen || !validTopic(topic))
+    {
+        return false;
+    }
+    const uint16_t bit = subscriberBit(consumerIndex);
+    if (bit == 0)
+    {
+        return false;
+    }
+    _notificationSubscribers[topic] |= bit;
+    return true;
+}
+
+bool SchedulerEventDispatcher::registerRequestConsumer(uint8_t topic, uint8_t consumerIndex)
+{
+    if (_frozen || !validTopic(topic) || consumer(consumerIndex) == nullptr)
+    {
+        return false;
+    }
+    auto& registered = _requestConsumers[topic];
+    if (registered != InvalidConsumer && registered != consumerIndex)
+    {
+        return false;
+    }
+    registered = consumerIndex;
+    return true;
+}
+
+const SchedulerEventDispatcher::ConsumerEntry* SchedulerEventDispatcher::consumer(uint8_t index) const
+{
+    return index < _consumerCount ? &_consumers[index] : nullptr;
+}
+
+uint16_t SchedulerEventDispatcher::subscriberBit(uint8_t index) const
+{
+    return consumer(index) ? static_cast<uint16_t>(uint16_t{1} << index) : 0;
+}
+
+uint16_t SchedulerEventDispatcher::notificationSubscribers(uint8_t topic) const
+{
+    return validTopic(topic) ? _notificationSubscribers[topic] : 0;
+}
+
+uint8_t SchedulerEventDispatcher::requestConsumer(uint8_t topic) const
+{
+    return validTopic(topic) ? _requestConsumers[topic] : InvalidConsumer;
+}

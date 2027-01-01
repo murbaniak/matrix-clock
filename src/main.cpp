@@ -1,3 +1,20 @@
+#if defined(MATRIX_PAYLOAD_STORAGE_BENCHMARK) && MATRIX_PAYLOAD_STORAGE_BENCHMARK == 1
+#include <Arduino.h>
+#include "BoardConfig.h"
+#include "core/PayloadStorageBenchmark.h"
+
+void setup()
+{
+    Serial.begin(BoardConfig::SERIAL_BAUD);
+    delay(200);
+    runPayloadStorageBenchmark();
+}
+
+void loop()
+{
+    delay(1000);
+}
+#else
 #include "diagnostics/StartupHeapTrace.h"
 #include "diagnostics/OperationHeapTrace.h"
 
@@ -12,6 +29,7 @@
 #include <esp_random.h>
 #include <memory>
 #include <new>
+#include <cstdio>
 #include <cstring>
 
 #include "BoardConfig.h"
@@ -1214,3 +1232,4 @@ void loop()
 #endif
     vTaskDelay(pdMS_TO_TICKS(1000));
 }
+#endif

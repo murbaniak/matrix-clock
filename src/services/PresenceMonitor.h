@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../config/PresenceConfig.h"
-#include "PresenceMeasurement.h"
+#include "PresenceData.h"
 
 class PresenceMonitor
 {
@@ -10,9 +10,9 @@ public:
 
     static constexpr uint32_t ReportWindowMs = 500;
 
-    bool configure(const PresenceConfig& config, uint64_t now)
+    bool configure(const PresenceConfig& config, uint64_t now, bool resetRequested = false)
     {
-        const bool reset = !_configured || _config.enabled != config.enabled;
+        const bool reset = resetRequested || !_configured || _config.enabled != config.enabled;
         _config = config;
         if (reset)
         {
@@ -87,11 +87,11 @@ public:
     }
 
     bool running() const { return _started; }
-    const PresenceMeasurement& measurement() const { return _sample; }
+    const PresenceData& measurement() const { return _sample; }
 
 private:
     PresenceConfig _config;
-    PresenceMeasurement _sample;
+    PresenceData _sample;
     uint64_t _lastWindow = 0;
     uint32_t _generation;
     bool _hasObservation = false;

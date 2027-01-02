@@ -1,8 +1,8 @@
 # Project status
 
-AR-07.26.3.2–3.4 are complete within the reported source, host and Wokwi Basic
-scope. AR-07.26.3.5 TelemetryService migration is next. See the
-[implementation record](#ar-07263234-event-scheduler-checkpoint) and
+AR-07.26.3 notification migration is functionally complete within the reported
+host and Wokwi Basic scope. See the
+[notification migration closure](#ar-072639-notification-migration-closure) and
 [execution order](ROADMAP.md#integrated-checkpoint-and-next-work).
 
 The D32 software stabilization cycle is complete through D32-01.6.7.13.8.
@@ -74,11 +74,35 @@ observed after Settings progressed from 804 B to 980 B to 1,268 B, recovering
   corrective changes were approved.
 - An unassigned AUX double press exhibits short-press behaviour. Configured
   gestures passed, and no regression was demonstrated.
-- The WeatherService host fixture build defect involving missing
-  `AutomaticBrightnessTest.h` is deferred to WeatherService migration. The
-  Wi-Fi host fixture's `ConfigurationManager` constructor issue is deferred
-  to WiFiService migration.
+- Deferred obsolete host fixture corrections include the WeatherService fixture
+  with missing `AutomaticBrightnessTest.h` and the Wi-Fi fixture's
+  `ConfigurationManager` constructor issue.
 - Native hardware validation remains deferred.
+
+### AR-07.26.3.9 notification migration closure
+
+AR-07.26.3.5–3.8 implementation and functional verification are complete.
+
+| Check | Reported result |
+| --- | --- |
+| TS-01–09 | PASS. Zero C++ `new` allocations in callbacks and getters. Host sizes were 112 B for `TelemetrySnapshot` and 208 B for `TelemetryService`. |
+| TS-10 | Startup PASS. |
+| TS-11–13 | PASS for observable subsets only. See [runner observability limits](DEVELOPMENT.md#notification-regression). |
+| TS-14 | Functional PASS. EventScheduler ES-INFRA and ES01–20 passed with inline enabled and disabled. TelemetryService host regression passed. |
+| TS-15 | Resource measurement PASS. Final resource acceptance remains open. |
+| Latest Wokwi Basic build | 89,944 B static RAM and 1,481,721 B flash. |
+
+IF-R01 recorded a 3,636 B minimum free heap and a DateTime publication failure
+during concurrent weather retrieval and HTTP activity. TS-14 reached 3,184 B
+minimum free heap and recorded one publication failure. TS15-R01 recorded a
+progressive 1,600 B heap reduction over five configuration mutations and
+restoration, still unrecovered after 30 seconds. Retained allocations or a
+leak are possible. The root cause remains unconfirmed.
+
+Final memory and resource acceptance is deferred until legacy infrastructure
+removal and AR-07.26.9.2–9.3. Continue monitoring the intermittent button latency
+and temporary FPS reductions recorded above. Obsolete host fixture corrections
+and native hardware verification remain outstanding.
 
 ## BOW-01 and BOW-04 checkpoint
 

@@ -58,8 +58,9 @@ class FlashWriteCoordinator;
 class ProvisioningView;
 class ButtonService;
 class InputController;
+class TelemetryService;
 
-class DisplayEngine : public EventListener
+class DisplayEngine : public SchedulerEventListener
 {
 public:
     DisplayEngine(
@@ -81,6 +82,7 @@ public:
 
     bool begin();
     TaskHandle_t taskHandle() const { return _taskHandle; }
+    // Called once during startup, before scheduler registration is frozen.
     void setSchedulerConsumer(EventScheduler::ConsumerId consumer)
     {
         _schedulerConsumer.store(consumer, std::memory_order_release);
@@ -125,7 +127,8 @@ public:
     void applyManualBrightness(uint8_t percent);
     void applyBrightnessMode(BrightnessMode mode, uint8_t manualPercent);
     void applyAutomaticCorrection(uint8_t percent);
-    void onEvent(const Event& event) override;
+    void onNotification(const NotificationContext& context) override;
+    void setTelemetryService(const TelemetryService& telemetry) { _telemetry = &telemetry; }
     void configurePresence(const PresenceConfig& config);
     void configureMeasurementFreshness(const MeasurementFreshness::Policy& policy);
     bool registerButtonActivity();
@@ -209,6 +212,7 @@ private:
     bool _brightnessPolicyReady = false;
 
     MeasurementFreshness _measurementFreshness{monotonicMs};
+    const TelemetryService* _telemetry = nullptr;
     MeasurementFreshness::Policy _pendingMeasurementPolicy;
     bool _measurementPolicyReady = false;
 

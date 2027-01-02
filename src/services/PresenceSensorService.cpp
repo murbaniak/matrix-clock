@@ -5,8 +5,8 @@
 #include "BoardConfig.h"
 #include "Ld2410Parser.h"
 #include "PresenceMonitor.h"
-#include "../app/AppEvents.h"
-#include "../events/EventQueue.h"
+#include "../app/AppTopics.h"
+#include "../events/EventScheduler.h"
 
 namespace
 {
@@ -70,7 +70,7 @@ namespace
 #endif
     };
 
-    const char* state(const PresenceMeasurement& sample)
+    const char* state(const PresenceData& sample)
     {
         if (!sample.available)
             return "unavailable";
@@ -90,6 +90,7 @@ bool PresenceSensorService::begin(const PresenceConfig& config)
 void PresenceSensorService::configure(const PresenceConfig& config)
 {
     portENTER_CRITICAL(&_lock);
+    _resetRequested |= _requested.enabled != config.enabled;
     _requested = config;
     portEXIT_CRITICAL(&_lock);
 }
@@ -103,14 +104,16 @@ void PresenceSensorService::run()
 {
     PresenceProvider provider;
     PresenceMonitor monitor;
-    bool pending = false;
+    enum class Pending { None, Sample, Reset };
+    Pending pending = Pending::None;
     bool everValid = false;
     bool waitingForFirst = true;
     uint64_t lastReport = 0;
     auto publish = [&]()
     {
-        const auto result = _events.publish(AppEvents::createPresenceChanged(monitor.measurement()));
-        pending = result != PublishResult::Enqueued && result != PublishResult::Replaced;
+        if (_events.publish<PresenceData>(AppTopics::PresenceChanged, monitor.measurement()) ==
+            EventScheduler::AdmissionResult::Accepted)
+            pending = Pending::None;
     };
 
     for (;;)
@@ -118,16 +121,27 @@ void PresenceSensorService::run()
         PresenceConfig config;
         portENTER_CRITICAL(&_lock);
         config = _requested;
+        const bool reset = _resetRequested;
+        _resetRequested = false;
         portEXIT_CRITICAL(&_lock);
         const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
         const bool wasRunning = monitor.running();
-        if (monitor.configure(config, now))
+        if (monitor.configure(config, now, reset))
         {
             if (wasRunning)
                 provider.stop();
-            pending = true;
+            pending = Pending::Reset;
             waitingForFirst = true;
             Serial.printf("[PRESENCE] %s\r\n", config.enabled ? "enabled" : "disabled");
+        }
+        if (pending == Pending::Reset)
+        {
+            publish();
+            if (pending == Pending::Reset)
+            {
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
         }
         if (monitor.readyToStart(now))
         {
@@ -151,12 +165,13 @@ void PresenceSensorService::run()
                     Serial.printf("[PRESENCE] %s\r\n", state(sample));
                 everValid = true;
                 waitingForFirst = false;
+                pending = Pending::Sample;
                 publish();
             });
             if (monitor.tick(now))
             {
                 Serial.printf("[PRESENCE] %s\r\n", state(monitor.measurement()));
-                pending = true;
+                pending = Pending::Sample;
             }
             if (!monitor.running())
             {
@@ -166,7 +181,7 @@ void PresenceSensorService::run()
                 provider.stop();
             }
         }
-        if (pending)
+        if (pending == Pending::Sample)
             publish();
 
         if (config.enabled && now - lastReport >= 5000)

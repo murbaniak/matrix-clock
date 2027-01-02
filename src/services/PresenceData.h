@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-struct PresenceMeasurement
+struct PresenceData
 {
     uint64_t monotonicMs = 0;
     bool moving = false;

@@ -2,13 +2,20 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
-#include "src/app/AppEvents.h"
+#include <esp_timer.h>
+#include "src/app/AppTopics.h"
+#include "src/core/FixedPoolBackend.h"
+#include "src/events/EventScheduler.h"
+#include "src/services/TelemetryService.h"
 #include "src/graphics/Font5x7.h"
 #include "src/services/HttpsJson.h"
 #include "src/services/OpenMeteoProvider.h"
 #include "src/services/RestReadModel.h"
 #include "src/views/OutdoorHumidityView.h"
 #include "src/views/PressureView.h"
+
+int64_t esp_timer_get_time() { return 0; }
+void captureSerial(const char*) {}
 
 FetchResult fetchOpenMeteoJson(const char *, uint32_t, std::size_t, JsonDocument &)
 {
@@ -50,8 +57,25 @@ int main()
     current["relative_humidity_2m"] = 100;
     assert(parse() == PressureTrend::Unknown && sample.humidityPercent == 100 &&
            std::isnan(sample.temperatureCelsius));
+    FixedPoolBackend backend;
+    PayloadManager payloads(backend);
+    TelemetryService telemetry;
+    tskTaskControlBlock task;
+    EventScheduler scheduler(payloads);
+    HostFreeRTOS::currentTask = &task;
+    const auto consumer = scheduler.registerConsumer(telemetry, &task);
+    assert(consumer != EventSchedulerTypes::InvalidConsumer);
+    assert(scheduler.registerNotificationPolicy(AppTopics::WeatherChanged, AppTopics::WeatherChangedPolicy));
+    assert(scheduler.subscribeNotification(consumer, AppTopics::WeatherChanged));
+    assert(scheduler.freezeRegistration());
+    const auto publish = [&] {
+        assert(scheduler.publish<WeatherData>(AppTopics::WeatherChanged, sample) ==
+               EventScheduler::AdmissionResult::Accepted);
+        assert(scheduler.dispatchPending(consumer) == 1);
+    };
     RestReadModel::Runtime runtime;
-    runtime.weather = AppEvents::createWeatherChanged(sample);
+    runtime.telemetry = &telemetry;
+    publish();
     JsonDocument sensors;
     RestReadModel::sensors(sensors.to<JsonObject>(), runtime, 0, true);
     assert(sensors["weather"]["celsius"].isNull() && sensors["weather"]["humidityPercent"] == 100);
@@ -66,7 +90,7 @@ int main()
     current["pressure_msl"] = 1018.2;
     current["relative_humidity_2m"] = 0;
     parse();
-    runtime.weather = AppEvents::createWeatherChanged(sample);
+    publish();
     RestReadModel::sensors(sensors.to<JsonObject>(), runtime, 1, true);
     assert(sensors["weather"]["humidityPercent"] == 0 && sensors["weather"]["pressureHpa"].is<float>());
     puts("PASS parser, thresholds, interpolation, REST status, stale and recovery");
@@ -76,8 +100,8 @@ int main()
     Font5x7 font;
     g.setFont(font);
     ref.setFont(font);
-    OutdoorHumidityView humidity;
-    PressureView pressure;
+    OutdoorHumidityView humidity(telemetry);
+    PressureView pressure(telemetry);
     DisplayConfig cfg;
     humidity.configure(cfg.views.humidity);
     pressure.configure(cfg.views.pressure, cfg.pressureUnit);
@@ -105,11 +129,11 @@ int main()
     for (int i = 0; i < 4; i++)
     {
         sample.trend = static_cast<PressureTrend>(i);
-        pressure.onEvent(AppEvents::createWeatherChanged(sample));
+        publish();
         frame(pressure, i, "1018", 29, 0, 0, yellow);
     }
     sample.trend = PressureTrend::Rising;
-    pressure.onEvent(AppEvents::createWeatherChanged(sample));
+    publish();
     frame(pressure, 1, "1018", 29, -2, 1200, yellow);
     frame(pressure, 1, "1018", 29, 0, 2400, yellow);
     cfg.pressureUnit = PressureUnit::InHg;
@@ -118,12 +142,12 @@ int main()
     cfg.pressureUnit = PressureUnit::HPa;
     pressure.configure(cfg.views.pressure, cfg.pressureUnit, 2450);
     sample.pressureHpa = 999.5f;
-    pressure.onEvent(AppEvents::createWeatherChanged(sample));
+    publish();
     frame(pressure, 1, "1000", 29, 0, 2450, yellow);
     cfg.pressureUnit = PressureUnit::InHg;
     pressure.configure(cfg.views.pressure, cfg.pressureUnit, 2500);
     sample.status = WeatherStatus::Stale;
-    pressure.onEvent(AppEvents::createWeatherChanged(sample));
+    publish();
     frame(pressure, 0, "--.-", 19, 1, 2500, yellow, 13);
     cfg.pressureUnit = PressureUnit::HPa;
     pressure.configure(cfg.views.pressure, cfg.pressureUnit);
@@ -133,16 +157,16 @@ int main()
     presentation.alignment = ContentAlignment::Center;
     presentation.overflow = ContentOverflow::Clip;
     humidity.configure(cfg.views.humidity);
-    humidity.onEvent(AppEvents::createWeatherChanged(sample));
+    publish();
     frame(humidity, 4, "--%", 19, 1, 0, cyan, 13);
     sample.status = WeatherStatus::Valid;
-    humidity.onEvent(AppEvents::createWeatherChanged(sample));
+    publish();
     frame(humidity, 4, "0%", 17, 1, 10, cyan, 15);
     sample.humidityPercent = 82;
-    humidity.onEvent(AppEvents::createWeatherChanged(sample));
+    publish();
     frame(humidity, 4, "82%", 23, 1, 15, cyan, 9);
     sample.humidityPercent = 100;
-    humidity.onEvent(AppEvents::createWeatherChanged(sample));
+    publish();
     frame(humidity, -1, "100%", 23, 0, 20, cyan, 2);
     presentation = scrolling;
     humidity.configure(cfg.views.humidity, 20);

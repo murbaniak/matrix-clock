@@ -5,8 +5,8 @@
 #include "BoardConfig.h"
 #include "IndoorTemperatureMonitor.h"
 #include "Max6675Protocol.h"
-#include "../app/AppEvents.h"
-#include "../events/EventQueue.h"
+#include "../app/AppTopics.h"
+#include "../events/EventScheduler.h"
 
 namespace
 {
@@ -64,6 +64,7 @@ bool IndoorTemperatureService::begin(const TemperatureSensorConfig& config)
 void IndoorTemperatureService::configure(const TemperatureSensorConfig& config)
 {
     portENTER_CRITICAL(&_lock);
+    _resetRequested |= _requested.enabled != config.enabled;
     _requested = config;
     portEXIT_CRITICAL(&_lock);
 }
@@ -78,7 +79,12 @@ void IndoorTemperatureService::run()
     using Change = IndoorTemperatureMonitor::Change;
     TemperatureProvider provider;
     IndoorTemperatureMonitor monitor;
-    bool pending = true;
+    enum class Pending { None, Sample, Reset };
+    Pending pending = Pending::Reset;
+    const auto publish = [&] {
+        return _events.publish<IndoorTemperatureData>(AppTopics::IndoorTemperatureChanged, monitor.measurement()) ==
+               EventScheduler::AdmissionResult::Accepted;
+    };
     bool everValid = false;
     uint64_t lastLog = 0;
     for (;;)
@@ -86,7 +92,27 @@ void IndoorTemperatureService::run()
         TemperatureSensorConfig config;
         portENTER_CRITICAL(&_lock);
         config = _requested;
+        const bool reset = _resetRequested;
+        _resetRequested = false;
         portEXIT_CRITICAL(&_lock);
+
+        if (reset)
+        {
+            monitor.reset();
+            pending = Pending::Reset;
+            if (!config.enabled)
+                Serial.println("[INDOOR] Disabled");
+        }
+
+        if (pending == Pending::Reset)
+        {
+            if (!publish())
+            {
+                vTaskDelay(pdMS_TO_TICKS(20));
+                continue;
+            }
+            pending = Pending::None;
+        }
         const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
         const bool wasValid = monitor.measurement().valid;
         const auto change = monitor.update(config, now, provider);
@@ -108,12 +134,10 @@ void IndoorTemperatureService::run()
             lastLog = now;
         }
 
-        pending |= change != Change::None && change != Change::Started;
-        if (pending)
-        {
-            const auto result = _events.publish(AppEvents::createIndoorTemperatureChanged(monitor.measurement()));
-            pending = result != PublishResult::Enqueued && result != PublishResult::Replaced;
-        }
+        if (change != Change::None && change != Change::Started)
+            pending = Pending::Sample;
+        if (pending == Pending::Sample && publish())
+            pending = Pending::None;
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 }

@@ -2,7 +2,7 @@
 
 #include <cmath>
 #include "../config/AmbientLightConfig.h"
-#include "AmbientLightMeasurement.h"
+#include "AmbientLightData.h"
 
 class AmbientLightMonitor
 {
@@ -12,9 +12,9 @@ public:
         None, Disabled, Enabled, Initialized, InitFailed, Sample, Invalid, Unavailable, Stale
     };
 
-    Change configure(const AmbientLightConfig& config, uint64_t now)
+    Change configure(const AmbientLightConfig& config, uint64_t now, bool reset = false)
     {
-        const bool restart = !_configured || _config.enabled != config.enabled;
+        const bool restart = reset || !_configured || _config.enabled != config.enabled;
         _config = config;
         _configured = true;
         if (!restart)
@@ -81,13 +81,13 @@ public:
         return wasValid ? Change::Invalid : Change::None;
     }
 
-    const AmbientLightMeasurement& measurement() const { return _measurement; }
+    const AmbientLightData& measurement() const { return _measurement; }
     uint8_t consecutiveFailures() const { return _failures; }
 
 private:
     enum class Phase : uint8_t { Disabled, Initialize, Retry, Warming, Sampling };
     AmbientLightConfig _config;
-    AmbientLightMeasurement _measurement;
+    AmbientLightData _measurement;
     uint64_t _lastActionMs = 0;
     Phase _phase = Phase::Disabled;
     uint8_t _failures = 0;

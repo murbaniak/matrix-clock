@@ -1,11 +1,16 @@
 #pragma once
 
 #include "HumidityView.h"
-#include "../events/EventListener.h"
 
-class OutdoorHumidityView final : public HumidityView, public EventListener
+class TelemetryService;
+
+class OutdoorHumidityView final : public HumidityView
 {
 public:
+    explicit OutdoorHumidityView(const TelemetryService& telemetry) : _telemetry(telemetry) {}
     const char* name() const override;
-    void onEvent(const Event& event) override;
+    void render(Graphics& graphics, uint64_t nowMs) override;
+
+private:
+    const TelemetryService& _telemetry;
 };

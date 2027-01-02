@@ -4,8 +4,8 @@
 #include <cstring>
 #include <Arduino.h>
 #include "../app/SettingsMailbox.h"
-#include "../app/AppEvents.h"
 #include "../services/LocalAddress.h"
+#include "../services/TelemetryService.h"
 #include "AmbientLightText.h"
 #include "TemperatureText.h"
 
@@ -195,14 +195,6 @@ void SettingsView::configure(const SettingsMenuConfig& config, EditableSettings 
     _config = config;
     _values = values;
     _mailbox = mailbox;
-}
-
-void SettingsView::onEvent(const Event& event)
-{
-    if (event.id() == AppEvents::AmbientLightChanged)
-        event.getPayload(_ambient);
-    else if (event.id() == AppEvents::IndoorTemperatureChanged)
-        event.getPayload(_temperature);
 }
 
 void SettingsView::onEnter(uint64_t nowMs)
@@ -403,10 +395,6 @@ void SettingsView::receive(const SettingsResult& result, uint64_t nowMs)
         return;
 
     const auto* previousItem = _navigation.selected();
-    if (_values.ambientLightEnabled != result.values.ambientLightEnabled)
-        _ambient = {};
-    if (_values.temperatureEnabled != result.values.temperatureEnabled)
-        _temperature = {};
     _values = result.values;
     _navigation.reconcile();
     if (_navigation.selected() != previousItem)
@@ -460,10 +448,12 @@ void SettingsView::render(Graphics& graphics, uint64_t nowMs)
             if (isIpItem(*item))
                 formatLocalAddress(_localAddress ? _localAddress() : 0, value, sizeof(value));
             else if (isLightLevelItem(*item))
-                formatAmbientLight(_ambient, _values.ambientLightEnabled, _values.ambientLightStaleTimeoutMs,
+                formatAmbientLight(_telemetry ? _telemetry->ambientLight() : AmbientLightData{},
+                                   _values.ambientLightEnabled, _values.ambientLightStaleTimeoutMs,
                                    nowMs, value, sizeof(value));
             else if (isTemperatureReadingItem(*item))
-                formatIndoorTemperature(_temperature, _values.temperatureEnabled, _values.temperatureStaleTimeoutMs,
+                formatIndoorTemperature(_telemetry ? _telemetry->indoorTemperature() : IndoorTemperatureData{},
+                                        _values.temperatureEnabled, _values.temperatureStaleTimeoutMs,
                                         nowMs, _values.temperatureUnit, value, sizeof(value));
             else if (item->information)
                 item->information(value, sizeof(value));

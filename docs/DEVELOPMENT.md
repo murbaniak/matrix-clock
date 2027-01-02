@@ -30,6 +30,25 @@ stages `boot_app0.bin` and verifies the simulator's flash artifacts.
 
 Launch Wokwi from the project in VS Code after building the simulation environment. [wokwi.toml](../wokwi.toml) points at the Wokwi ELF and [flasher_args.json](../flasher_args.json), which stages the bootloader at `0x1000`, partition table at `0x8000`, OTA initialization at `0xE000`, app at `0x10000` and LittleFS at `0x3D0000`. Both profiles use the same [4 MiB partition layout](HARDWARE.md#flash-layout). Recheck the manifest offsets if the board or partition table changes.
 
+### Notification regression
+
+Run the existing host and Wokwi regression runners from the repository root.
+
+```powershell
+python test/run-event-scheduler-host.py
+python test/run-telemetry-service-host.py
+python test/run-weather-views-host.py
+python test/notification-regression.py --scenario TS-11 --serial-port 4000
+```
+
+The notification runner supports TS-11 through TS-15 on Wokwi Basic. It uses
+RFC2217 serial and REST and automatically restores configuration. Evidence
+defaults to `.pio/ar072638-notification-regression`.
+
+TS-11 through TS-13 cover observable subsets through serial and REST. Exact
+internal notification latency, application-loop cadence and flash-write
+delivery latency remain unverified.
+
 ## Production deployment and recovery
 
 ### Initial serial installation
@@ -177,7 +196,7 @@ so routine builds continue to use `.pio/build`.
 
 The [engineering guide](../AGENTS.md#strict-token--execution-guardrails)
 requires explicit authorization for builds and tests. The default requested
-build is `pio run -s -e esp32dev_wokwi`. Limit authorized host tests and
+build is `pio run -e esp32dev_wokwi`. Limit authorized host tests and
 runtime checks to the requested scope. Reuse accepted results during
 finalization.
 

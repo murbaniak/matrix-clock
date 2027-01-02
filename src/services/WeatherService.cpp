@@ -6,7 +6,7 @@
 #include "DateTimeService.h"
 #include "LocationResolver.h"
 #include "../config/ConfigurationManager.h"
-#include "../app/AppEvents.h"
+#include "../app/AppTopics.h"
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -153,11 +153,11 @@ void WeatherService::setState(State state)
 
 void WeatherService::publishPending()
 {
-    if (!_pendingEvent)
+    if (!_pendingNotification || !_events.registrationFrozen())
         return;
-    const auto result = _events.publish(AppEvents::createWeatherChanged(_latest));
-    if (result == PublishResult::Enqueued || result == PublishResult::Replaced)
-        _pendingEvent = false;
+    const auto result = _events.publish<WeatherData>(AppTopics::WeatherChanged, _latest);
+    if (result == EventScheduler::AdmissionResult::Accepted)
+        _pendingNotification = false;
 }
 
 void WeatherService::run()
@@ -176,7 +176,7 @@ void WeatherService::run()
         _retrieved.store(_latest.status == WeatherStatus::Valid);
         _state.store(_config.enabled ? State::Ready : State::Disabled);
         _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
-        _pendingEvent = true;
+        _pendingNotification = true;
         publishPending();
         vTaskDelay(pdMS_TO_TICKS(250));
     }
@@ -255,9 +255,10 @@ void WeatherService::run()
         if (resetSample)
         {
             _latest = {};
+            _latest.configurationEpoch = _epoch;
             _sampleAgeMs = 0;
             _retrieved.store(false);
-            _pendingEvent = true;
+            _pendingNotification = true;
             retrievalFinishedMs = 0;
             retrievalRetrying = false;
             refreshPending = _config.enabled && durableGeneration;
@@ -266,7 +267,7 @@ void WeatherService::run()
         _location = request.location;
         _generation = request.generation;
     };
-    _pendingEvent = true;
+    _pendingNotification = true;
     for (;;)
     {
         refresh();
@@ -286,7 +287,7 @@ void WeatherService::run()
                 portENTER_CRITICAL(&_diagnosticsLock);
                 _status.store(status);
                 portEXIT_CRITICAL(&_diagnosticsLock);
-                _pendingEvent = true;
+                _pendingNotification = true;
             }
         }
         publishPending();
@@ -452,7 +453,7 @@ void WeatherService::run()
                                               static_cast<unsigned>(ESP.getFreeHeap()),
                                               static_cast<unsigned>(ESP.getMinFreeHeap()));
                             }
-                            _pendingEvent = true;
+                            _pendingNotification = true;
                             publishPending();
                             _stackFree.store(uxTaskGetStackHighWaterMark(nullptr));
                             setState(State::Ready);

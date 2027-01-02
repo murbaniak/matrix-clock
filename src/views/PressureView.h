@@ -2,17 +2,15 @@
 
 #include "View.h"
 #include "../config/DisplayConfig.h"
-#include "../events/EventListener.h"
-#include "../services/WeatherData.h"
 
-#include <cmath>
+class TelemetryService;
 
-class PressureView final : public View, public EventListener
+class PressureView final : public View
 {
 public:
+    explicit PressureView(const TelemetryService& telemetry) : _telemetry(telemetry) {}
     const char* name() const override;
     void configure(const WeatherViewConfig& config, PressureUnit unit, uint64_t nowMs = 0);
-    void onEvent(const Event& event) override;
     void render(Graphics& graphics, uint64_t nowMs) override;
 
 protected:
@@ -22,6 +20,5 @@ protected:
 private:
     WeatherViewConfig _config{MatrixColors::White};
     PressureUnit _unit = PressureUnit::HPa;
-    float _value = NAN;
-    PressureTrend _trend = PressureTrend::Unknown;
+    const TelemetryService& _telemetry;
 };

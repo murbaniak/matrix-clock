@@ -9,7 +9,7 @@
 #include "../core/OperationScheduler.h"
 #include "../config/WeatherConfig.h"
 #include "../config/LocationResolutionRequest.h"
-#include "../events/EventQueue.h"
+#include "../events/EventScheduler.h"
 
 class DateTimeService;
 class ConfigurationManager;
@@ -59,7 +59,7 @@ public:
         uint64_t generation = 0;
     };
 
-    WeatherService(EventQueue& events, const DateTimeService& clock, IWeatherProvider& provider,
+    WeatherService(EventScheduler& events, const DateTimeService& clock, IWeatherProvider& provider,
                    const ConfigurationManager& configuration, OperationScheduler& scheduler)
         : _events(events), _clock(clock), _provider(provider), _configuration(configuration),
           _scheduler(scheduler) {}
@@ -80,7 +80,7 @@ private:
 
     static constexpr uint32_t TaskStackBytes = 8192;
 
-    EventQueue& _events;
+    EventScheduler& _events;
     const DateTimeService& _clock;
     IWeatherProvider& _provider;
     const ConfigurationManager& _configuration;
@@ -92,7 +92,7 @@ private:
     uint64_t _generation = 0;
     uint32_t _sampleAgeMs = 0;
     WeatherData _latest{};
-    bool _pendingEvent = false;
+    bool _pendingNotification = false;
 
     StaticQueue_t _resolutionStorage{};
     uint8_t _resolutionBuffer[sizeof(Resolution)]{};

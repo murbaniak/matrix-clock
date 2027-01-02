@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include "../config/TemperatureUnit.h"
-#include "../services/IndoorTemperatureMeasurement.h"
+#include "../display/MeasurementFreshness.h"
 #include "MeasurementStatusText.h"
 
 inline float temperatureInUnit(float celsius, TemperatureUnit unit)
@@ -12,10 +12,11 @@ inline float temperatureInUnit(float celsius, TemperatureUnit unit)
     return unit == TemperatureUnit::Fahrenheit ? celsius * 9.0f / 5.0f + 32.0f : celsius;
 }
 
-inline void formatIndoorTemperature(const IndoorTemperatureMeasurement& sample, bool enabled,
+inline void formatIndoorTemperature(const IndoorTemperatureData& sample, bool enabled,
                                     uint32_t staleTimeoutMs, uint64_t nowMs, TemperatureUnit unit,
                                     char* output, size_t size)
 {
+    nowMs = MeasurementFreshness::sampleReadTime(sample.monotonicMs, nowMs);
     const auto* status = measurementStatusText(enabled, sample.available,
         sample.valid && std::isfinite(sample.celsius), sample.monotonicMs, staleTimeoutMs, nowMs, sample.stale);
     if (status)

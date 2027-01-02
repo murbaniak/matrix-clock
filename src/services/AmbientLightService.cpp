@@ -4,8 +4,8 @@
 #include <esp_timer.h>
 #include "BoardConfig.h"
 #include "AmbientLightMonitor.h"
-#include "../app/AppEvents.h"
-#include "../events/EventQueue.h"
+#include "../app/AppTopics.h"
+#include "../events/EventScheduler.h"
 
 #ifndef WOKWI_SIMULATION
 #include <Wire.h>
@@ -93,6 +93,7 @@ bool AmbientLightService::begin(const AmbientLightConfig& config)
 void AmbientLightService::configure(const AmbientLightConfig& config)
 {
     portENTER_CRITICAL(&_lock);
+    _resetRequested |= _requested.enabled != config.enabled;
     _requested = config;
     portEXIT_CRITICAL(&_lock);
 }
@@ -105,6 +106,7 @@ void AmbientLightService::taskEntry(void* context)
 void AmbientLightService::run()
 {
     using Change = AmbientLightMonitor::Change;
+    enum class Pending { None, Sample, Reset };
 #ifdef WOKWI_SIMULATION
     Serial.println("[LIGHT] Wokwi illumination and fault controls");
 #else
@@ -116,7 +118,12 @@ void AmbientLightService::run()
     AmbientLightProvider provider;
     AmbientLightMonitor monitor;
     AmbientLightConfig applied;
-    bool configured = false, pending = false, reportedInitFailure = false, firstAttempt = true;
+    bool configured = false, reportedInitFailure = false, firstAttempt = true;
+    Pending pending = Pending::None;
+    const auto publish = [&] {
+        return _events.publish<AmbientLightData>(AppTopics::AmbientLightChanged, monitor.measurement()) ==
+               EventScheduler::AdmissionResult::Accepted;
+    };
 #if defined(WOKWI_SIMULATION)
     uint32_t goodReads = 0, failedReads = 0, retries = 0;
     uint64_t lastReport = 0;
@@ -126,17 +133,19 @@ void AmbientLightService::run()
         AmbientLightConfig requested;
         portENTER_CRITICAL(&_lock);
         requested = _requested;
+        const bool reset = _resetRequested;
+        _resetRequested = false;
         portEXIT_CRITICAL(&_lock);
 
         const auto now = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
-        if (!configured || !(applied == requested))
+        if (!configured || reset || !(applied == requested))
         {
-            const auto change = monitor.configure(requested, now);
+            const auto change = monitor.configure(requested, now, reset);
             applied = requested;
             configured = true;
             if (change != Change::None)
             {
-                pending = true;
+                pending = Pending::Reset;
                 firstAttempt = true;
                 reportedInitFailure = false;
             }
@@ -146,6 +155,16 @@ void AmbientLightService::run()
                           static_cast<unsigned long>(applied.retryIntervalMs),
                           static_cast<unsigned long>(applied.staleTimeoutMs),
                           static_cast<unsigned>(applied.failureThreshold));
+        }
+
+        if (pending == Pending::Reset)
+        {
+            if (!publish())
+            {
+                vTaskDelay(pdMS_TO_TICKS(20));
+                continue;
+            }
+            pending = Pending::None;
         }
 
         const bool wasAvailable = monitor.measurement().available;
@@ -169,7 +188,7 @@ void AmbientLightService::run()
         }
         else if (change != Change::None)
         {
-            pending = true;
+            pending = Pending::Sample;
             if (change == Change::Unavailable)
             {
                 if (wasAvailable || !reportedInitFailure)
@@ -210,11 +229,8 @@ void AmbientLightService::run()
 #endif
         if (change == Change::InitFailed || change == Change::Unavailable)
             firstAttempt = false;
-        if (pending)
-        {
-            const auto result = _events.publish(AppEvents::createAmbientLightChanged(monitor.measurement()));
-            pending = result != PublishResult::Enqueued && result != PublishResult::Replaced;
-        }
+        if (pending == Pending::Sample && publish())
+            pending = Pending::None;
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 }

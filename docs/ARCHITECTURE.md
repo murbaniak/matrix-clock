@@ -6,7 +6,7 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 
 1. Initialize hardware and run the power-on self-test synchronously.
 2. Initialize the event queue and subscriptions, register views, establish LED transmission quiescence before initializing LittleFS and credentials.
-3. Load and apply the configuration and register scheduler topic policies centrally before starting services. DateTimeService starts before the display task and waits for registration to freeze before publishing scheduler notifications. Once the display task exists, register and subscribe its scheduler consumers, then freeze registration before starting ButtonService. Print the serial startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
+3. Load and apply the configuration and register scheduler topic policies centrally before starting services. DateTimeService starts before the display task and waits for registration to freeze before publishing scheduler notifications. Once the display task exists, register and subscribe its scheduler consumers. Register TelemetryService on the existing application task and subscribe it to `AmbientLightChanged`, `PresenceChanged`, `IndoorTemperatureChanged` and `WeatherChanged` before freezing scheduler registration. Start ButtonService after the freeze and print the serial startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
 
 Standard application execution is unconditional in both profiles.
 
@@ -20,12 +20,22 @@ Standard application execution is unconditional in both profiles.
 | Arduino setup and loop | 1 | Own ConfigurationManager and commit validated resolution results |
 
 [AppTopics](../src/app/AppTopics.h) defines scheduler topics and policies.
-[EventScheduler](../src/events/EventScheduler.cpp) delivers migrated notifications
-on the display task. The current integration uses `PayloadManager` with
+[EventScheduler](../src/events/EventScheduler.cpp) carries migrated notifications
+from DateTimeService, ButtonService, AmbientLightService, PresenceSensorService,
+IndoorTemperatureService and WeatherService. Display consumers run on the display
+task. The approved topic names, IDs, priorities and replacement policies are
+recorded in [ADR revision 9](EVENT_SCHEDULER_ADR_Rev9.md#2-topic-and-execution-decisions-ar-0711).
+The current integration uses `PayloadManager` with
 `ManagedHeapBackend` provisionally and the inline payload fast path disabled.
 Legacy `AppEvents`, `EventQueue` and `EventDispatcher` temporarily coexist for
 unmigrated paths, including `SettingsUpdated`. Migrated topics use a single
 publication and delivery path.
+
+TelemetryService runs in the existing application task with no dedicated task.
+It provides canonical typed snapshots, single-writer/multiple-reader
+synchronization, typed freshness evaluation and typed admission policies.
+Views and REST read the canonical snapshots. DisplayEngine subscribes directly
+to ambient light and presence notifications for display control.
 
 The fields in `SettingsResult` were reordered to fit the legacy 64-byte event payload.
 
@@ -324,9 +334,9 @@ The Arduino loop waits for five seconds of inactivity and asks ConfigurationMana
 patch the latest configuration. A generation check protects newer adjustments during
 a save, and failures retry after five seconds. LittleFS remains on the configuration owner.
 
-[OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) listens for retained
-`WeatherChanged` events, including while inactive. [IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp)
-consumes retained `IndoorTemperatureChanged` events from the acquisition service.
+[OutdoorTemperatureView](../src/views/OutdoorTemperatureView.cpp) and
+[IndoorTemperatureView](../src/views/IndoorTemperatureView.cpp) read the
+weather and indoor temperature snapshots from TelemetryService.
 The existing `indoor` and `outdoor` registry IDs still select the two views. Their shared
 [TemperatureView](../src/views/TemperatureView.cpp) handles formatting, units, unavailable data
 and drawing. It reserves one pixel at each edge and leaves at least one blank column between
@@ -338,15 +348,16 @@ the icon-disabled layout.
 WeatherService keeps its existing task and waits for enablement, Wi-Fi and successful NTP synchronization.
 The task shares idle priority on core 0 so certificate verification can run without starving the idle watchdog in Wokwi. It calls LocationResolver once a suitable unresolved lookup is due, then uses an
 `IWeatherProvider` with a resolved location snapshot. OpenMeteoProvider translates the remote
-response into a bounded, provider-independent WeatherData payload. WeatherChanged uses
-ReplacePending and RetainLatest. The display task renders updates and performs no network work.
+response into a bounded, provider-independent WeatherData payload. WeatherService
+publishes `WeatherChanged` at Low priority with ReplacePending. The display task
+renders updates and performs no network work.
 
 The single request includes current humidity and mean sea-level pressure
 plus five hourly pressure values. The provider selects the three-hour target
 by timestamp and publishes only the trend with the current values. Nonfinite
-measurements are unavailable independently. The retained event still fits
-64 bytes. [WeatherView](../src/views/WeatherView.cpp) renders both new views
-on the display task. Inline 5 by 7 masks share a layout key so changing a
+measurements are unavailable independently. [WeatherView](../src/views/WeatherView.cpp)
+renders both views from the canonical weather snapshot on the display task.
+Inline 5 by 7 masks share a layout key so changing a
 trend does not restart horizontal movement. See [weather settings](CONFIGURATION.md#outdoor-humidity-and-atmospheric-pressure).
 
 Dedicated one-slot FreeRTOS queues carry the latest location request and result
@@ -369,11 +380,11 @@ uses bounded BH1750 transactions. Wokwi reads only its simulated controls.
 
 `AmbientLightChanged` carries lux, the monotonic timestamp of the last valid
 sample, measurement validity and sensor availability. Every valid sample is
-published, including unchanged lux. The FIFO slot can replace a pending
-ambient event and the dispatcher retains the latest event. A rejected publish
+published, including unchanged lux. The Low-priority topic uses ReplacePending.
+A rejected publish
 leaves the latest state pending for retry. Stale and individual invalid samples
 can coexist with an available sensor. Recovery is announced on a valid read.
-The display task subscribes to the retained ambient measurement in Step 29.
+DisplayEngine and TelemetryService subscribe to the notification.
 AutomaticBrightness updates an asymmetric elapsed-time EMA for each fresh sample,
 including in manual mode. It applies logarithmic interpolation, user correction,
 limits and hysteresis against the accepted target. The existing BrightnessController
@@ -404,9 +415,8 @@ Disabling stops acquisition and retries and publishes invalid, unavailable state
 
 `PresenceChanged` carries moving and stationary flags, validity, availability,
 the last valid monotonic timestamp, a transition generation and the current
-absence interval's start timestamp. The queue replaces pending samples and
-the dispatcher retains the latest. The payload grew from 16 to 24 bytes within
-the existing 64-byte event capacity. The 32-slot queue allocation is unchanged.
+absence interval's start timestamp. The Normal-priority topic uses ReplacePending.
+DisplayEngine and TelemetryService subscribe to the notification.
 A valid absent report has both target flags
 clear. The monitor advances the generation on a valid presence transition or
 the first valid observation in a new epoch. Stale gaps, unavailability and
@@ -416,7 +426,7 @@ window preserve the previous observation for hold behaviour.
 
 ## Presence-driven display inactivity
 
-PresenceController runs on the display task and consumes retained presence
+PresenceController runs on the display task and consumes scheduler-delivered presence
 reports. The first fresh absence starts inactivity timing. Repeated absences
 renew freshness and leave the original deadline intact. A fresh presence clears
 the inactivity timer. Temporary invalid reports retain the last valid state

@@ -13,11 +13,15 @@ The mandatory execution order is:
 1. **BOW-01 — CLOSED.** LED matrix test.
 2. **BOW-04 — CLOSED.** Immediate display ON/OFF.
 3. **Event scheduler migration.** The architecture deep dive is complete.
-   AR-07.26.3.2–3.4 are complete through scheduler integration, DateTimeService
-   and ButtonService migration. **AR-07.26.3.5 TelemetryService migration is next.**
-   Subsequent migration steps remain open.
+   AR-07.26.3 notification migration is functionally closed.
+   **Next is AR-07.26.4 — Settings and display command migration.**
+   Continue in the approved order through configuration, typed PATCH and REST,
+   then weather, Wi-Fi, location, persistence and wake-up, then restart and
+   factory reset. Legacy infrastructure removal precedes functional regression,
+   backend benchmarks and resource acceptance, followed by native validation,
+   documentation and ADR closure.
    [Migration plan](EVENT_SCHEDULER_ADR_Rev9.md#23-final-implementation-roadmap-and-remaining-verification) ·
-   [Checkpoint evidence](PROJECT_STATUS.md#ar-07263234-event-scheduler-checkpoint)
+   [Checkpoint evidence](PROJECT_STATUS.md#ar-072639-notification-migration-closure)
 4. **BOW-02.** Configurable device name.
 5. **BOW-03.** Network addressing, subject to design approval.
 6. **BOW-05.** Local favicon.
@@ -39,6 +43,9 @@ The completed architecture review covered:
 
 The approved decisions and remaining implementation gates are recorded in
 [ADR revision 9](EVENT_SCHEDULER_ADR_Rev9.md).
+Design and implementation of proper end-to-end automation are deferred until
+after ADR closure and precede the comprehensive C++ architecture and code
+optimization review.
 
 ## Completed in the baseline
 

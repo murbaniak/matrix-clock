@@ -1,5 +1,6 @@
 #include "PressureView.h"
-#include "../app/AppEvents.h"
+#include "../services/TelemetryService.h"
+#include <esp_timer.h>
 #include "../graphics/Graphics.h"
 
 #include <cstdio>
@@ -25,27 +26,21 @@ void PressureView::configure(const WeatherViewConfig& config, PressureUnit unit,
     _unit = unit;
 }
 
-void PressureView::onEvent(const Event& event)
-{
-    WeatherData sample;
-    if (event.id() != AppEvents::WeatherChanged || !event.getPayload(sample))
-        return;
-    _value = sample.status == WeatherStatus::Valid ? sample.pressureHpa : NAN;
-    _trend = std::isfinite(_value) ? sample.trend : PressureTrend::Unknown;
-}
-
 void PressureView::render(Graphics& graphics, uint64_t nowMs)
 {
+    const auto sample = _telemetry.weather(static_cast<uint64_t>(esp_timer_get_time()) / 1000);
+    const float value = sample.status == WeatherStatus::Valid ? sample.pressureHpa : NAN;
+    const auto trend = std::isfinite(value) ? sample.trend : PressureTrend::Unknown;
     const bool inches = _unit == PressureUnit::InHg;
-    const auto* icon = _trend == PressureTrend::Rising ? Rising :
-        _trend == PressureTrend::Falling ? Falling : _trend == PressureTrend::Stable ? Stable : Unknown;
+    const auto* icon = trend == PressureTrend::Rising ? Rising :
+        trend == PressureTrend::Falling ? Falling : trend == PressureTrend::Stable ? Stable : Unknown;
     char text[12];
-    if (!std::isfinite(_value))
+    if (!std::isfinite(value))
         std::snprintf(text, sizeof(text), "%s", inches ? "--.-" : "----");
     else if (inches)
-        std::snprintf(text, sizeof(text), "%.1f", _value * 0.029529983);
+        std::snprintf(text, sizeof(text), "%.1f", value * 0.029529983);
     else
-        std::snprintf(text, sizeof(text), "%d", static_cast<int>(std::round(_value)));
+        std::snprintf(text, sizeof(text), "%d", static_cast<int>(std::round(value)));
 
     const auto color = foregroundColor();
     const ContentRun runs[] = {{nullptr, color, 0, true, icon}, {text, color}};

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../config/BrightnessConfig.h"
-#include "../services/AmbientLightMeasurement.h"
+#include "../services/AmbientLightData.h"
 
 // Display-task state. The sensor supplies measurements and has no knowledge of brightness.
 class AutomaticBrightness
@@ -12,7 +12,7 @@ public:
     void configure(const BrightnessConfig& config, uint32_t staleTimeoutMs);
     void setCorrection(uint8_t percent);
     void update(uint64_t now);
-    void observe(const AmbientLightMeasurement& sample, uint64_t now);
+    void observe(const AmbientLightData& sample, uint64_t now);
     void acceptCurrentCandidate() { _force = true; }
 
     static float curvePercent(const BrightnessConfig& config, float lux);
@@ -24,11 +24,11 @@ public:
     float filteredLux() const { return _filteredLux; }
     float basePercent() const { return _basePercent; }
     bool hasFilteredSample() const { return _hasFilter; }
-    const AmbientLightMeasurement& latest() const { return _latest; }
+    const AmbientLightData& latest() const { return _latest; }
 
 private:
     BrightnessConfig _config;
-    AmbientLightMeasurement _latest{};
+    AmbientLightData _latest{};
     uint64_t _lastSampleMs = 0;
     uint32_t _staleTimeoutMs = 3000;
     float _filteredLux = 0;

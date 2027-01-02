@@ -2,27 +2,25 @@
 
 #include "View.h"
 #include "../config/SettingsTransaction.h"
-#include "../events/EventListener.h"
-#include "../services/AmbientLightMeasurement.h"
-#include "../services/IndoorTemperatureMeasurement.h"
 #include "../config/SettingsMenuConfig.h"
 #include "../menu/MenuNavigation.h"
 #include "../menu/ValueEditor.h"
 
 class SettingsMailbox;
+class TelemetryService;
 
 enum class MenuCommand : uint8_t { Previous, Next, Enter, Back, HoldEnter };
 
-class SettingsView : public View, public EventListener
+class SettingsView : public View
 {
 public:
     const char* name() const override { return "Settings"; }
     void applyConfig(const SettingsMenuConfig& config) { _config = config; }
     void configure(const SettingsMenuConfig& config, EditableSettings values = {},
                    SettingsMailbox* mailbox = nullptr);
-    void onEvent(const Event& event) override;
     void onEnter(uint64_t nowMs) override;
     void setAddressProvider(uint32_t (*provider)()) { _localAddress = provider; }
+    void setTelemetryService(const TelemetryService& telemetry) { _telemetry = &telemetry; }
     void setWiFiSetupRequester(bool (*request)()) { _requestWiFiSetup = request; }
     void onExit(uint64_t nowMs) override;
     void render(Graphics& graphics, uint64_t nowMs) override;
@@ -50,8 +48,7 @@ private:
     ValueEditor _editor;
     ActionConfirmation _confirmation;
     EditableSettings _values;
-    AmbientLightMeasurement _ambient;
-    IndoorTemperatureMeasurement _temperature;
+    const TelemetryService* _telemetry = nullptr;
     SettingsMailbox* _mailbox = nullptr;
     uint32_t (*_localAddress)() = nullptr;
     bool (*_requestWiFiSetup)() = nullptr;

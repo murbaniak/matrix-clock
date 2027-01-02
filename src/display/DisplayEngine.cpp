@@ -8,6 +8,7 @@
 #include "../app/AppEvents.h"
 #include "../app/AppTopics.h"
 #include "../app/InputController.h"
+#include "../events/DeliveryContexts.h"
 #include "../services/ButtonService.h"
 #include "../services/RestDevelopmentServer.h"
 #include "../views/ProvisioningView.h"
@@ -82,7 +83,6 @@ DisplayEngine::DisplayEngine(
           BoardConfig::LED_DEFAULT_BRIGHTNESS)
 {
     _driver.setDisplayStatisticsTargetFps(TargetFps);
-    _eventDispatcher.setRetainedTransform(MeasurementFreshness::transform, &_measurementFreshness);
 }
 
 // --------------------------------------------------
@@ -887,20 +887,28 @@ void DisplayEngine::applyAutomaticCorrection(uint8_t percent)
         _automaticBrightness.setCorrection(percent);
 }
 
-void DisplayEngine::onEvent(const Event& event)
+void DisplayEngine::onNotification(const NotificationContext& context)
 {
-    if (event.id() == AppEvents::PresenceChanged)
+    if (context.topic() == AppTopics::PresenceChanged)
     {
-        PresenceMeasurement sample{};
-        if (event.getPayload(sample))
-            _presence.observe(sample, monotonicMs());
+        if (const auto* sample = context.get<PresenceData>())
+        {
+            const auto now = monotonicMs();
+            const auto sampleNow = MeasurementFreshness::sampleReadTime(sample->monotonicMs, now);
+            _presence.observe(MeasurementFreshness::evaluatePresence(
+                *sample, _measurementFreshness.policy().presence, sampleNow), sampleNow);
+        }
+        return;
     }
-    else if (event.id() == AppEvents::AmbientLightChanged)
-    {
-        AmbientLightMeasurement sample{};
-        if (event.getPayload(sample))
-            _automaticBrightness.observe(sample, monotonicMs());
-    }
+    if (context.topic() != AppTopics::AmbientLightChanged)
+        return;
+    const auto* sample = context.get<AmbientLightData>();
+    if (!sample || !MeasurementFreshness::admitAmbient(*sample, _automaticBrightness.latest()))
+        return;
+
+    const auto now = monotonicMs();
+    _automaticBrightness.observe(MeasurementFreshness::evaluateAmbient(
+        *sample, _measurementFreshness.policy().ambient, now), now);
 }
 
 void DisplayEngine::configurePresence(const PresenceConfig& config)
@@ -1360,6 +1368,13 @@ void DisplayEngine::applyPendingPolicies()
         _measurementPolicyReady = false;
     }
     portEXIT_CRITICAL(&_brightnessPolicyLock);
+    const auto ambientPolicy = _measurementFreshness.policy().ambient;
+    const auto& ambient = _automaticBrightness.latest();
+    if (!ambientPolicy.enabled && (ambient.valid || ambient.available))
+    {
+        const auto now = monotonicMs();
+        _automaticBrightness.observe(MeasurementFreshness::evaluateAmbient(ambient, ambientPolicy, now), now);
+    }
     if (presencePolicyReady)
         _presence.configure(nextPresencePolicy);
     if (policyReady)
@@ -1587,9 +1602,8 @@ void DisplayEngine::run()
         uint32_t gestureCutoffMs = 0;
         const bool cutoffValid = _buttonService && _buttonService->publicationWatermark(gestureCutoffMs);
         _eventDispatcher.dispatchPending();
-        _eventDispatcher.refreshRetainedEvents();
         const auto schedulerConsumer = _schedulerConsumer.load(std::memory_order_acquire);
-        if (_eventScheduler.registrationFrozen())
+        if (schedulerConsumer != EventSchedulerTypes::InvalidConsumer && _eventScheduler.registrationFrozen())
             _eventScheduler.dispatchPending(schedulerConsumer);
         if (_inputController)
             _inputController->updateGestures(cutoffValid &&
@@ -1760,10 +1774,7 @@ void DisplayEngine::run()
             runtime.testPattern = test.current;
             runtime.ready = true;
             runtime.policy = _measurementFreshness.policy();
-            _eventDispatcher.getRetainedEvent(AppEvents::IndoorTemperatureChanged, runtime.indoor);
-            _eventDispatcher.getRetainedEvent(AppEvents::AmbientLightChanged, runtime.ambient);
-            _eventDispatcher.getRetainedEvent(AppEvents::PresenceChanged, runtime.radar);
-            _eventDispatcher.getRetainedEvent(AppEvents::WeatherChanged, runtime.weather);
+            runtime.telemetry = _telemetry;
             restDevelopmentServer.publishRuntime(runtime);
             if (displayCommand)
             {

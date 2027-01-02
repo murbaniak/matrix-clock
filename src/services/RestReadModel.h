@@ -4,6 +4,8 @@
 #include "../config/ConfigurationExchange.h"
 #include "../display/MeasurementFreshness.h"
 
+class TelemetryService;
+
 namespace RestReadModel
 {
     enum class Route : uint8_t { Unknown, System, Config, Display, Sensors, Diagnostics };
@@ -15,7 +17,7 @@ namespace RestReadModel
     {
         bool ready = false;
         MeasurementFreshness::Policy policy;
-        Event indoor, ambient, radar, weather;
+        const TelemetryService* telemetry = nullptr;
     };
 
     Route route(const char* uri);

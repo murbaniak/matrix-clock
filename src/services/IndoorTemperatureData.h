@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-struct IndoorTemperatureMeasurement
+struct IndoorTemperatureData
 {
     uint64_t monotonicMs = 0;
     float celsius = 0;

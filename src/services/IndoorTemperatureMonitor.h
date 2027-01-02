@@ -2,7 +2,7 @@
 
 #include <cmath>
 #include "../config/TemperatureSensorConfig.h"
-#include "IndoorTemperatureMeasurement.h"
+#include "IndoorTemperatureData.h"
 
 class IndoorTemperatureMonitor
 {
@@ -62,12 +62,14 @@ public:
         return _failures == 1 ? Change::Invalid : Change::None;
     }
 
-    const IndoorTemperatureMeasurement& measurement() const { return _measurement; }
+    void reset() { *this = {}; }
+
+    const IndoorTemperatureData& measurement() const { return _measurement; }
 
 private:
     enum class Phase { Disabled, Converting, Sampling, Retry };
     Phase _phase = Phase::Disabled;
-    IndoorTemperatureMeasurement _measurement;
+    IndoorTemperatureData _measurement;
     uint64_t _lastAction = 0;
     uint8_t _failures = 0;
 };

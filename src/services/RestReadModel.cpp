@@ -2,11 +2,11 @@
 #if MATRIX_CLOCK_HTTP
 
 #include "RestReadModel.h"
+#include "TelemetryService.h"
 #include "RestRuntimeCommand.h"
 #include "RestRequestPath.h"
 #include "LocalAddress.h"
 #include "../display/effects/EffectRegistry.h"
-#include "../app/AppEvents.h"
 #include <cmath>
 #include <cstring>
 
@@ -78,10 +78,9 @@ namespace RestReadModel
     namespace
     {
         template<typename Sample>
-        bool sensor(JsonObject object, const Event& event, Sample& sample, uint64_t now,
+        bool sensor(JsonObject object, const Sample& sample, bool received, uint64_t now,
                     const MeasurementFreshness::StreamPolicy& policy)
         {
-            const bool received = event.getPayload(sample);
             const bool valid = policy.enabled && received && sample.valid && sample.available;
             const bool timestamp = received && (sample.available || sample.monotonicMs != 0);
             object["status"] = !policy.enabled ? "disabled" : !received || !sample.available ? "unavailable" :
@@ -96,30 +95,36 @@ namespace RestReadModel
 
     void sensors(JsonObject root, Runtime& runtime, uint64_t now, bool weatherEnabled)
     {
-        for (auto* event : {&runtime.indoor, &runtime.ambient, &runtime.radar, &runtime.weather})
-            MeasurementFreshness::transformAt(*event, nullptr, runtime.policy, now);
-
-        IndoorTemperatureMeasurement indoor;
+        const auto indoor = MeasurementFreshness::evaluateIndoor(
+            runtime.telemetry ? runtime.telemetry->indoorTemperature() : IndoorTemperatureData{},
+            runtime.policy.indoor, now);
+        const auto indoorNow = MeasurementFreshness::sampleReadTime(indoor.monotonicMs, now);
         auto temperature = root["indoorTemperature"].to<JsonObject>();
-        if (sensor(temperature, runtime.indoor, indoor, now, runtime.policy.indoor) && std::isfinite(indoor.celsius))
+        if (sensor(temperature, indoor, runtime.telemetry != nullptr, indoorNow, runtime.policy.indoor) &&
+            std::isfinite(indoor.celsius))
             temperature["celsius"] = indoor.celsius;
         else
             temperature["celsius"] = nullptr;
         if (runtime.policy.indoor.enabled && indoor.available && indoor.stale)
             temperature["status"] = "stale";
 
-        AmbientLightMeasurement ambient;
+        const auto ambient = MeasurementFreshness::evaluateAmbient(
+            runtime.telemetry ? runtime.telemetry->ambientLight() : AmbientLightData{}, runtime.policy.ambient, now);
         auto light = root["ambientLight"].to<JsonObject>();
-        if (sensor(light, runtime.ambient, ambient, now, runtime.policy.ambient) && std::isfinite(ambient.lux))
+        const auto ambientNow = MeasurementFreshness::ambientReadTime(ambient, now);
+        if (sensor(light, ambient, runtime.telemetry != nullptr, ambientNow, runtime.policy.ambient) &&
+            std::isfinite(ambient.lux))
             light["lux"] = ambient.lux;
         else
             light["lux"] = nullptr;
         if (runtime.policy.ambient.enabled && ambient.available && ambient.stale)
             light["status"] = "stale";
 
-        PresenceMeasurement radar;
+        const auto radar = MeasurementFreshness::evaluatePresence(
+            runtime.telemetry ? runtime.telemetry->presence() : PresenceData{}, runtime.policy.presence, now);
+        const auto presenceNow = MeasurementFreshness::sampleReadTime(radar.monotonicMs, now);
         auto presence = root["presence"].to<JsonObject>();
-        if (sensor(presence, runtime.radar, radar, now, runtime.policy.presence))
+        if (sensor(presence, radar, runtime.telemetry != nullptr, presenceNow, runtime.policy.presence))
         {
             presence["moving"] = radar.moving;
             presence["stationary"] = radar.stationary;
@@ -130,15 +135,14 @@ namespace RestReadModel
             presence["stationary"] = nullptr;
         }
 
-        WeatherData observation;
-        runtime.weather.getPayload(observation);
+        const auto observation = weatherEnabled && runtime.telemetry ? runtime.telemetry->weather(now) : WeatherData{};
         auto weather = root["weather"].to<JsonObject>();
         weather["status"] = !weatherEnabled ? "disabled" : observation.status == WeatherStatus::Valid ? "valid" :
             observation.status == WeatherStatus::Stale ? "stale" : "unavailable";
         if (observation.status == WeatherStatus::Unavailable)
             weather["ageMs"] = nullptr;
         else
-            weather["ageMs"] = now - observation.receivedMs;
+            weather["ageMs"] = MeasurementFreshness::sampleReadTime(observation.receivedMs, now) - observation.receivedMs;
         const bool valid = weatherEnabled && observation.status == WeatherStatus::Valid;
         weather["humidityPercent"] = nullptr;
         weather["pressureHpa"] = nullptr;

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../config/PresenceConfig.h"
-#include "../services/PresenceMeasurement.h"
+#include "../services/PresenceData.h"
 
 class PresenceController
 {
@@ -22,9 +22,12 @@ public:
         _config = config;
     }
 
-    void observe(const PresenceMeasurement& sample, uint64_t now)
+    void observe(const PresenceData& sample, uint64_t now)
     {
         if (!_config.enabled)
+            return;
+        if (sample.available && !sample.valid && _known &&
+            sample.monotonicMs - _lastValidMs > UINT64_MAX / 2)
             return;
         _received = true;
         _available = sample.available;

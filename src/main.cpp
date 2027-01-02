@@ -71,6 +71,7 @@ void loop()
 #include "services/OpenMeteoProvider.h"
 #include "services/WeatherService.h"
 #include "services/ButtonService.h"
+#include "services/TelemetryService.h"
 
 #include "app/AppEvents.h"
 #include "app/AppTopics.h"
@@ -118,9 +119,11 @@ DateTimeService dateTimeService(eventScheduler, configurationManager);
 WiFiService wifiService;
 OpenMeteoProvider weatherProvider;
 OperationScheduler operationScheduler;
-WeatherService weatherService(eventQueue, dateTimeService, weatherProvider, configurationManager,
+WeatherService weatherService(eventScheduler, dateTimeService, weatherProvider, configurationManager,
                               operationScheduler);
 ButtonService buttonService(eventScheduler, configurationManager);
+static TelemetryService telemetryService;
+static EventScheduler::ConsumerId telemetryConsumer = EventSchedulerTypes::InvalidConsumer;
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -177,11 +180,11 @@ DisplayController displayController(displayEngine);
 TimeView timeView;
 DateView dateView;
 
-IndoorTemperatureView indoorTemperatureView;
-OutdoorTemperatureView outdoorTemperatureView;
+IndoorTemperatureView indoorTemperatureView(telemetryService);
+OutdoorTemperatureView outdoorTemperatureView(telemetryService);
 
-OutdoorHumidityView humidityView;
-PressureView pressureView;
+OutdoorHumidityView humidityView(telemetryService);
+PressureView pressureView(telemetryService);
 TextView textView;
 CopyrightView copyrightView;
 GlobalAppearanceConfig globalAppearance;
@@ -202,9 +205,9 @@ void applyAppearance(const DisplayConfig& config)
 }
 SettingsView settingsView;
 ProvisioningView provisioningView(wifiService);
-AmbientLightService ambientLightService(eventQueue);
-PresenceSensorService presenceSensorService(eventQueue);
-IndoorTemperatureService indoorTemperatureService(eventQueue);
+AmbientLightService ambientLightService(eventScheduler);
+PresenceSensorService presenceSensorService(eventScheduler);
+IndoorTemperatureService indoorTemperatureService(eventScheduler);
 SettingsMailbox settingsMailbox;
 ConfigurationMailbox configurationMailbox;
 BrightnessChanges brightnessChanges;
@@ -293,14 +296,7 @@ bool initializeEventInfrastructure()
         return false;
     }
 
-    if (!eventDispatcher.subscribe(AppEvents::WeatherChanged, outdoorTemperatureView) ||
-        !eventDispatcher.subscribe(AppEvents::WeatherChanged, humidityView) ||
-        !eventDispatcher.subscribe(AppEvents::WeatherChanged, pressureView) ||
-        !eventDispatcher.subscribe(AppEvents::IndoorTemperatureChanged, indoorTemperatureView) ||
-        !eventDispatcher.subscribe(AppEvents::IndoorTemperatureChanged, settingsView) ||
-        !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, displayEngine) ||
-        !eventDispatcher.subscribe(AppEvents::AmbientLightChanged, settingsView) ||
-        !eventDispatcher.subscribe(AppEvents::PresenceChanged, displayEngine))
+    if (!eventDispatcher.subscribe(AppEvents::SettingsUpdated, indoorTemperatureView))
     {
         Serial.println("[APP] Sensor event subscription failed");
         return false;
@@ -509,6 +505,7 @@ bool initializeApplicationConfiguration()
     timeView.configure(views.time, config->display.use24HourFormat);
     dateView.configure(views.date, config->display.dateFormat);
     indoorTemperatureView.configure(views.indoor, config->display.temperatureUnit);
+    indoorTemperatureView.configureSensor(config->sensors.temperature);
     outdoorTemperatureView.configure(views.outdoor, config->display.temperatureUnit);
     humidityView.configure(views.humidity);
     pressureView.configure(views.pressure, config->display.pressureUnit);
@@ -530,6 +527,8 @@ bool initializeApplicationConfiguration()
 
     displayEngine.setViewAvailability(views.modes());
     settingsView.configure(config->display.overlays.settings, EditableSettings::from(*config), &settingsMailbox);
+    settingsView.setTelemetryService(telemetryService);
+    displayEngine.setTelemetryService(telemetryService);
     settingsView.setAddressProvider([] { return wifiService.localAddress(); });
     settingsView.setWiFiSetupRequester([] { return wifiService.requestProvisioning(); });
     displayEngine.configureProvisioning(provisioningView);
@@ -556,9 +555,9 @@ bool initializeApplicationConfiguration()
     displayEngine.configureMeasurementFreshness({
         {config->sensors.temperature.enabled, config->sensors.temperature.staleTimeoutMs},
         {config->sensors.ambientLight.enabled, config->sensors.ambientLight.staleTimeoutMs},
-        {config->sensors.presence.enabled, config->sensors.presence.staleTimeoutMs},
-        configurationManager.weatherEnabled(), configurationManager.weatherEpoch()
+        {config->sensors.presence.enabled, config->sensors.presence.staleTimeoutMs}
     });
+    telemetryService.configureWeather(configurationManager.weatherEnabled(), configurationManager.weatherEpoch());
     if (!ambientLightService.begin(config->sensors.ambientLight))
         Serial.println("[APP] AmbientLightService could not start");
     displayEngine.configurePresence(config->sensors.presence);
@@ -762,7 +761,7 @@ void setup()
     }
 
     const auto haltSchedulerStartup = [](const char* reason) {
-        Serial.printf("[STARTUP] ERROR: Display scheduler: %s; startup halted\r\n", reason);
+        Serial.printf("[STARTUP] ERROR: EventScheduler: %s; startup halted\r\n", reason);
         for (;;)
             vTaskDelay(pdMS_TO_TICKS(1000));
     };
@@ -778,7 +777,21 @@ void setup()
     registerDisplayConsumer(timeView, AppTopics::DateTimeChanged, "TimeView");
     registerDisplayConsumer(dateView, AppTopics::DateTimeChanged, "DateView");
     const auto inputConsumer = registerDisplayConsumer(inputController, AppTopics::ButtonStateChanged, "InputController");
+    const auto displayConsumer = registerDisplayConsumer(displayEngine, AppTopics::AmbientLightChanged,
+                                                         "DisplayEngine ambient light");
+    if (!eventScheduler.subscribeNotification(displayConsumer, AppTopics::PresenceChanged))
+        haltSchedulerStartup("DisplayEngine presence subscription failed");
     displayEngine.setSchedulerConsumer(inputConsumer);
+
+    telemetryConsumer = eventScheduler.registerConsumer(telemetryService, xTaskGetCurrentTaskHandle());
+    if (telemetryConsumer == EventSchedulerTypes::InvalidConsumer)
+        haltSchedulerStartup("TelemetryService consumer registration failed");
+    if (!eventScheduler.subscribeNotification(telemetryConsumer, AppTopics::WeatherChanged) ||
+        !eventScheduler.subscribeNotification(telemetryConsumer, AppTopics::AmbientLightChanged) ||
+        !eventScheduler.subscribeNotification(telemetryConsumer, AppTopics::PresenceChanged) ||
+        !eventScheduler.subscribeNotification(telemetryConsumer, AppTopics::IndoorTemperatureChanged))
+        haltSchedulerStartup("TelemetryService subscription failed");
+
     if (!eventScheduler.freezeRegistration())
         haltSchedulerStartup("registration freeze failed");
 
@@ -940,9 +953,9 @@ void loop()
         displayEngine.configureMeasurementFreshness({
             {indoor.enabled, indoor.staleTimeoutMs},
             {ambient.enabled, ambient.staleTimeoutMs},
-            {presencePolicy.enabled, presencePolicy.staleTimeoutMs},
-            configurationManager.weatherEnabled(), configurationManager.weatherEpoch()
+            {presencePolicy.enabled, presencePolicy.staleTimeoutMs}
         });
+        telemetryService.configureWeather(configurationManager.weatherEnabled(), configurationManager.weatherEpoch());
         ambientLightService.configure(ambient);
         indoorTemperatureService.configure(indoor);
         presenceSensorService.configure(presencePolicy);
@@ -1250,6 +1263,23 @@ void loop()
 #if MATRIX_CLOCK_HTTP
     restDevelopmentServer.publishStack(0, weatherService.stackHeadroom());
 #endif
-    vTaskDelay(pdMS_TO_TICKS(1000));
+    constexpr TickType_t PeriodicWaitTicks = pdMS_TO_TICKS(1000);
+    const TickType_t waitStarted = xTaskGetTickCount();
+    for (;;)
+    {
+        auto elapsed = static_cast<TickType_t>(xTaskGetTickCount() - waitStarted);
+        if (elapsed >= PeriodicWaitTicks)
+            break;
+
+        if (telemetryConsumer != EventSchedulerTypes::InvalidConsumer &&
+            eventScheduler.dispatchPending(telemetryConsumer) != 0)
+            continue;
+
+        elapsed = static_cast<TickType_t>(xTaskGetTickCount() - waitStarted);
+        // Let the wait consume the wake. A notification posted during dispatch
+        // or just before blocking makes the wait return immediately.
+        if (elapsed < PeriodicWaitTicks)
+            ulTaskNotifyTake(pdTRUE, PeriodicWaitTicks - elapsed);
+    }
 }
 #endif

@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-struct AmbientLightMeasurement
+struct AmbientLightData
 {
     uint64_t monotonicMs = 0;
     float lux = 0;

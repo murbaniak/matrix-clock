@@ -2,11 +2,16 @@
 
 #include "TemperatureView.h"
 
+class TelemetryService;
+
 class OutdoorTemperatureView final : public TemperatureView
 {
 public:
-    OutdoorTemperatureView();
+    explicit OutdoorTemperatureView(const TelemetryService& telemetry);
 
     const char* name() const override;
-    void onEvent(const Event& event) override;
+    void render(Graphics& graphics, uint64_t nowMs) override;
+
+private:
+    const TelemetryService& _telemetry;
 };

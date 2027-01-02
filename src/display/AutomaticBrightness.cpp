@@ -46,7 +46,7 @@ uint8_t AutomaticBrightness::level(float percent)
     return static_cast<uint8_t>(std::lround(percent * (255.0f / 100.0f)));
 }
 
-void AutomaticBrightness::observe(const AmbientLightMeasurement& sample, uint64_t now)
+void AutomaticBrightness::observe(const AmbientLightData& sample, uint64_t now)
 {
     const bool valid = sample.valid && std::isfinite(sample.lux) && sample.lux >= 0;
     const uint64_t elapsed = sample.monotonicMs - _lastSampleMs;

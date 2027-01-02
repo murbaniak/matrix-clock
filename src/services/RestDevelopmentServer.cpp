@@ -1468,7 +1468,7 @@ esp_err_t RestDevelopmentServer::respond(httpd_req_t* request, Route route)
             if (route == Route::Display)
                 RestReadModel::display(root, runtime);
             else
-                RestReadModel::sensors(root, runtime, nowMs(), runtime.policy.weatherEnabled);
+                RestReadModel::sensors(root, runtime, nowMs(), _configuration && _configuration->weatherEnabled());
             break;
         }
         case Route::Diagnostics:

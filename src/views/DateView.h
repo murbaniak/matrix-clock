@@ -2,10 +2,10 @@
 
 #include "View.h"
 #include "../events/EventListener.h"
-#include "../app/AppEvents.h"
 #include "../config/DateViewConfig.h"
+#include "../services/DateTimeData.h"
 
-class DateView : public View, public EventListener
+class DateView : public View, public SchedulerEventListener
 {
 public:
     DateView() = default;
@@ -14,7 +14,7 @@ public:
 
     const char* name() const override;
 
-    void onEvent(const Event& event) override;
+    void onNotification(const NotificationContext& notification) override;
 
     void render(
         Graphics& graphics,
@@ -29,5 +29,5 @@ private:
     DateViewConfig _config{};
     DateFormat _format = DateFormat::DayMonth;
 
-    AppEvents::DateTimePayload _dateTime{};
+    DateTimeData _dateTime{};
 };

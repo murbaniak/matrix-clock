@@ -5,7 +5,7 @@
 enum class ButtonId : uint8_t { Select, Plus, Minus, Set, Aux };
 enum class ButtonAction : uint8_t { Pressed, ShortPress, LongPress, Repeat, DoublePress };
 
-struct ButtonEvent
+struct ButtonStateData
 {
     ButtonId id;
     ButtonAction action;

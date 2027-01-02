@@ -119,6 +119,8 @@ public:
     bool registerRequestPolicy(TopicId topic, const RequestPolicy& policy);
     bool freezeRegistration();
     bool registrationFrozen() const;
+    // Point-in-time snapshot of whether a committed notification is pending for this consumer.
+    bool hasPendingNotification(ConsumerId consumer, TopicId topic) const;
     // Consumer identifies the calling task; dispatch may serve any consumer on
     // that task. A scheduler wake is a task-level hint for both work paths.
     // After a wake, dispatch callbacks and try each pending local intent,
@@ -362,6 +364,21 @@ private:
         bool lifecycle = false;
     };
 
+    struct PreparedDelivery
+    {
+        enum class Kind : uint8_t { Notification, Request, Response };
+
+        PayloadManager::UntypedReadLease lease;
+        RequestDelivery request;
+        ExecutionScheduler::PermitToken permit;
+        PayloadHandle ownedPayload;
+        SchedulerEventListener* listener = nullptr;
+        CorrelationId responseCorrelation = EventSchedulerTypes::InvalidCorrelation;
+        EventSchedulerTypes::CompletionStatus responseStatus = EventSchedulerTypes::CompletionStatus::InternalError;
+        TopicId topic = EventSchedulerTypes::InvalidTopic;
+        Kind kind = Kind::Notification;
+    };
+
     struct Cancellation
     {
         PayloadHandle payload;
@@ -401,6 +418,8 @@ private:
     void countBypassesLocked(const CandidateHandover& handover);
     bool hasGenerationCapacityLocked(uint8_t additional) const;
     bool captureRequestLocked(SchedulerEventQueue::EntryId id, RequestDelivery& request) const;
+    bool prepareDelivery(ConsumerId consumer, TaskHandle_t task, DeliveryActivity& activity,
+                         PreparedDelivery& prepared);
     ResponseRecord* requestResponseLocked(const RequestDelivery& request);
     bool completeRequest(SchedulerEventListener& listener, TopicId topic, const RequestDelivery& request,
                          PayloadHandle payload, PayloadManager::UntypedReadLease&& lease,

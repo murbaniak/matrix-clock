@@ -97,8 +97,8 @@ ConfigurationUpdateResult ConfigurationManager::replaceWiFiCredentials(
 int main()
 {
     assert(SettingsMenuTest::provisioningAction());
-    const ButtonEvent pressed{ButtonId::Set, ButtonAction::Pressed};
-    const ButtonEvent shortSet{ButtonId::Set, ButtonAction::ShortPress};
+    const ButtonStateData pressed{ButtonId::Set, ButtonAction::Pressed};
+    const ButtonStateData shortSet{ButtonId::Set, ButtonAction::ShortPress};
     InputGestures gestures;
     assert(gestures.accepts(pressed, 1, false));
     assert(gestures.accepts(shortSet, 1, false));

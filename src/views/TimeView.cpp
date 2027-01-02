@@ -1,5 +1,8 @@
 #include "TimeView.h"
 #include "ClockHour.h"
+#include "../app/AppEvents.h"
+#include "../app/AppTopics.h"
+#include "../events/DeliveryContexts.h"
 #include "../graphics/Graphics.h"
 
 void TimeView::configure(
@@ -27,20 +30,16 @@ void TimeView::onEvent(const Event& event)
             _config.blinkColon = result.values.blinkColon;
             _use24HourFormat = result.values.use24HourFormat;
         }
+    }
+}
+
+void TimeView::onNotification(const NotificationContext& notification)
+{
+    if (notification.topic() != AppTopics::DateTimeChanged)
         return;
-    }
 
-    if (event.id() != AppEvents::DateTimeChanged)
-    {
-        return;
-    }
-
-    AppEvents::DateTimePayload payload{};
-
-    if (event.getPayload(payload))
-    {
-        _dateTime = payload;
-    }
+    if (const auto* data = notification.get<DateTimeData>())
+        _dateTime = *data;
 }
 
 void TimeView::render(

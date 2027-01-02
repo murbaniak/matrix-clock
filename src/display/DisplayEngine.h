@@ -14,6 +14,7 @@
 #include "../config/BrightnessConfig.h"
 
 #include "../events/EventDispatcher.h"
+#include "../events/EventScheduler.h"
 
 #include "../graphics/FrameBuffer.h"
 #include "../graphics/Graphics.h"
@@ -67,6 +68,7 @@ public:
         LedMatrixDriver& driver,
         FlashWriteCoordinator& flashWriteCoordinator,
         EventDispatcher& eventDispatcher,
+        EventScheduler& eventScheduler,
         const ViewRegistry& viewRegistry,
         DisplaySequence& displaySequence
     );
@@ -78,6 +80,11 @@ public:
     ) = delete;
 
     bool begin();
+    TaskHandle_t taskHandle() const { return _taskHandle; }
+    void setSchedulerConsumer(EventScheduler::ConsumerId consumer)
+    {
+        _schedulerConsumer.store(consumer, std::memory_order_release);
+    }
 
     void setTargetBrightness(uint8_t brightness);
 
@@ -152,6 +159,8 @@ private:
     FlashWriteCoordinator& _flashWriteCoordinator;
 
     EventDispatcher& _eventDispatcher;
+    EventScheduler& _eventScheduler;
+    std::atomic<EventScheduler::ConsumerId> _schedulerConsumer{EventSchedulerTypes::InvalidConsumer};
 
     const ViewRegistry& _viewRegistry;
     DisplaySequence& _displaySequence;
@@ -235,6 +244,14 @@ private:
     static void taskEntry(void* parameter);
 
     void run();
+    void applyPendingPolicies();
+    void reportDisplayState(uint64_t nowMs, PresenceController::State output, bool manual,
+                            uint8_t targetBrightness, uint8_t currentBrightness, uint8_t restricted,
+                            PresenceController::State& lastOutput, PresenceController::Reason& lastReason,
+                            const char*& reportedState, uint64_t& brightnessReportMs);
+    void reportDisplayStatistics(uint64_t nowMs, uint8_t currentBrightness, uint64_t& statsStartMs,
+                                 uint32_t& renderedFrames, uint32_t& transmittedFrames,
+                                 uint64_t& completedAtWindowStart);
     bool processFlashWriteCoordination();
     bool pendingRefreshReady() const;
     void finishLedMatrixTest(uint64_t nowMs);

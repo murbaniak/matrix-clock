@@ -1,5 +1,6 @@
 """Compile the DateTime task against deterministic ESP32 API substitutes."""
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 
@@ -27,9 +28,12 @@ inline struct {
 } ESP;
 """,
     "freertos/FreeRTOS.h": """#pragma once
-#include <mutex>
+#include <freertos/portmacro.h>
 using TickType_t = unsigned;
 constexpr unsigned portMAX_DELAY = ~0u;
+""",
+    "freertos/portmacro.h": """#pragma once
+#include <mutex>
 using portMUX_TYPE = std::mutex;
 #define portMUX_INITIALIZER_UNLOCKED {}
 #define portENTER_CRITICAL(mux) (mux)->lock()
@@ -102,18 +106,47 @@ void sntp_set_time_sync_notification_cb(void(*)(timeval*));
 def main():
     if not ARDUINO_JSON.is_dir():
         raise SystemExit("Build Wokwi Basic first to install its ArduinoJson dependency.")
+    scheduler_runner = runpy.run_path(str(ROOT / "test" / "run-event-scheduler-host.py"))
+    queue_runner = runpy.run_path(str(ROOT / "test" / "run-event-queue-host.py"))
     with tempfile.TemporaryDirectory(prefix="matrix-clock-datetime-") as directory:
         work = Path(directory)
         for name, source in SHIMS.items():
             shim = work / name
             shim.parent.mkdir(parents=True, exist_ok=True)
             shim.write_text(source, encoding="ascii")
+        date_time_shims = work / "date-time"
+        freertos = date_time_shims / "freertos"
+        freertos.mkdir(parents=True)
+        (freertos / "FreeRTOS.h").write_text(
+            queue_runner["FREE_RTOS"] + "#include <freertos/portmacro.h>\n",
+            encoding="ascii",
+        )
+        (freertos / "semphr.h").write_text(queue_runner["SEMAPHORES"], encoding="ascii")
+        (freertos / "task.h").write_text(scheduler_runner["TASKS"] + """
+using UBaseType_t = unsigned;
+using BaseType_t = int;
+constexpr int pdPASS = 1;
+int xTaskCreatePinnedToCore(void(*entry)(void*), const char*, unsigned, void*, unsigned, TaskHandle_t*, int);
+inline int xPortGetCoreID() { return 0; }
+inline TickType_t xTaskGetTickCount() { return 0; }
+inline TickType_t pdMS_TO_TICKS(TickType_t ms) { return ms; }
+void vTaskDelayUntil(TickType_t*, TickType_t);
+void vTaskDelay(TickType_t);
+inline unsigned uxTaskGetStackHighWaterMark(void*) { return 0; }
+constexpr unsigned tskIDLE_PRIORITY = 0;
+""", encoding="ascii")
         for fixture in ("date-time-service-host", "weather-service-host", "location-resolver-host"):
             exe = work / (fixture + ".exe")
+            options = []
+            sources = [str(ROOT / "test" / (fixture + ".cpp"))]
+            if fixture == "date-time-service-host":
+                options = [f"/I{date_time_shims}", "/DMATRIX_PAYLOAD_SMALL_FAST_PATH=0"]
+                sources.extend(str(ROOT / source) for source in scheduler_runner["SOURCES"])
             subprocess.run([
                 "cl", "/nologo", "/std:c++17", "/EHsc", "/DDIAGNOSTICS_LEVEL=1",
+                *options,
                 f"/I{ROOT}", f"/I{ROOT / 'include'}", f"/I{work}", f"/I{ARDUINO_JSON}",
-                f"/Fe:{exe}", str(ROOT / "test" / (fixture + ".cpp"))
+                f"/Fe:{exe}", *sources,
             ], cwd=work, check=True)
             subprocess.run([str(exe)], cwd=work, check=True)
 

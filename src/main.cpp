@@ -24,7 +24,9 @@ void loop()
 #include "config/BrightnessChanges.h"
 #include "config/ConfigurationMailbox.h"
 #include "core/FlashWriteCoordinator.h"
+#include "core/ManagedHeapBackend.h"
 #include "core/OperationScheduler.h"
+#include "core/PayloadManager.h"
 #include <bootloader_random.h>
 #include <esp_random.h>
 #include <memory>
@@ -52,6 +54,7 @@ void loop()
 #include "events/EventQueue.h"
 #include "events/EventDispatcher.h"
 #include "events/EventListener.h"
+#include "events/EventScheduler.h"
 
 #include "config/ConfigurationManager.h"
 #include "config/ConfigurationPatchParser.h"
@@ -70,6 +73,7 @@ void loop()
 #include "services/ButtonService.h"
 
 #include "app/AppEvents.h"
+#include "app/AppTopics.h"
 #include "app/InputController.h"
 #include "app/SettingsMailbox.h"
 
@@ -101,18 +105,22 @@ EventQueue eventQueue;
 
 EventDispatcher eventDispatcher(eventQueue);
 
+static ManagedHeapBackend payloadBackend;
+static PayloadManager payloadManager(payloadBackend);
+static EventScheduler eventScheduler(payloadManager);
+
 // --------------------------------------------------
 // Application services
 // --------------------------------------------------
 
-DateTimeService dateTimeService(eventQueue, configurationManager);
+DateTimeService dateTimeService(eventScheduler, configurationManager);
 
 WiFiService wifiService;
 OpenMeteoProvider weatherProvider;
 OperationScheduler operationScheduler;
 WeatherService weatherService(eventQueue, dateTimeService, weatherProvider, configurationManager,
                               operationScheduler);
-ButtonService buttonService(eventQueue, configurationManager);
+ButtonService buttonService(eventScheduler, configurationManager);
 
 // --------------------------------------------------
 // Graphics subsystem
@@ -155,6 +163,7 @@ DisplayEngine displayEngine(
     display,
     flashWriteCoordinator,
     eventDispatcher,
+    eventScheduler,
     viewRegistry,
     displaySequence
 );
@@ -278,30 +287,7 @@ bool initializeEventInfrastructure()
         return false;
     }
 
-    if (!eventDispatcher.subscribe(
-            AppEvents::DateTimeChanged,
-            timeView))
-    {
-        Serial.println(
-            "[APP] TimeView subscription failed"
-        );
-
-        return false;
-    }
-
-    if (!eventDispatcher.subscribe(
-            AppEvents::DateTimeChanged,
-            dateView))
-    {
-        Serial.println(
-            "[APP] DateView subscription failed"
-        );
-
-        return false;
-    }
-
-    if (!eventDispatcher.subscribe(AppEvents::SettingsUpdated, inputController) ||
-        !eventDispatcher.subscribe(AppEvents::ButtonInput, inputController))
+    if (!eventDispatcher.subscribe(AppEvents::SettingsUpdated, inputController))
     {
         Serial.println("[APP] InputController subscription failed");
         return false;
@@ -681,6 +667,19 @@ void setup()
     Serial.println("Matrix Clock starting...");
     Serial.println("========================");
 
+    const auto registerPolicy = [](AppTopics::TopicId topic, const AppTopics::NotificationPolicy& policy,
+                                   const char* name) {
+        if (!eventScheduler.registerNotificationPolicy(topic, policy))
+            abortLedStartup("EventScheduler policy registration", name);
+    };
+    registerPolicy(AppTopics::DateTimeChanged, AppTopics::DateTimeChangedPolicy, "DateTimeChanged");
+    registerPolicy(AppTopics::WeatherChanged, AppTopics::WeatherChangedPolicy, "WeatherChanged");
+    registerPolicy(AppTopics::ButtonStateChanged, AppTopics::ButtonStateChangedPolicy, "ButtonStateChanged");
+    registerPolicy(AppTopics::AmbientLightChanged, AppTopics::AmbientLightChangedPolicy, "AmbientLightChanged");
+    registerPolicy(AppTopics::PresenceChanged, AppTopics::PresenceChangedPolicy, "PresenceChanged");
+    registerPolicy(AppTopics::IndoorTemperatureChanged, AppTopics::IndoorTemperatureChangedPolicy,
+                   "IndoorTemperatureChanged");
+
     // Initialize hardware.
     if (!initializeHardware())
         abortLedStartup("LED initialization", "backend setup or initial black-frame submission failed");
@@ -761,6 +760,27 @@ void setup()
         for (;;)
             vTaskDelay(pdMS_TO_TICKS(1000));
     }
+
+    const auto haltSchedulerStartup = [](const char* reason) {
+        Serial.printf("[STARTUP] ERROR: Display scheduler: %s; startup halted\r\n", reason);
+        for (;;)
+            vTaskDelay(pdMS_TO_TICKS(1000));
+    };
+    const auto registerDisplayConsumer = [&](SchedulerEventListener& listener,
+                                             AppTopics::TopicId topic, const char* name) {
+        const auto consumer = eventScheduler.registerConsumer(listener, displayEngine.taskHandle());
+        if (consumer == EventSchedulerTypes::InvalidConsumer)
+            haltSchedulerStartup(name);
+        if (!eventScheduler.subscribeNotification(consumer, topic))
+            haltSchedulerStartup(name);
+        return consumer;
+    };
+    registerDisplayConsumer(timeView, AppTopics::DateTimeChanged, "TimeView");
+    registerDisplayConsumer(dateView, AppTopics::DateTimeChanged, "DateView");
+    const auto inputConsumer = registerDisplayConsumer(inputController, AppTopics::ButtonStateChanged, "InputController");
+    displayEngine.setSchedulerConsumer(inputConsumer);
+    if (!eventScheduler.freezeRegistration())
+        haltSchedulerStartup("registration freeze failed");
 
     configurationStorage.enableRuntimeWriteProtection();
     credentialStorage.enableRuntimeWriteProtection();

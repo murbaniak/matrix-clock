@@ -3,12 +3,14 @@
 #include <cstdio>
 #include <esp_timer.h>
 #include "AppEvents.h"
+#include "AppTopics.h"
 #include "InputAction.h"
 #include "SettingsMailbox.h"
 #include "../config/BrightnessChanges.h"
 #include "../config/ConfigurationManager.h"
 #include "../display/BrightnessAdjustment.h"
 #include "../display/DisplayEngine.h"
+#include "../events/DeliveryContexts.h"
 #include "../graphics/FontSymbols.h"
 #include "../services/WeatherService.h"
 #include "../views/SettingsView.h"
@@ -129,13 +131,18 @@ void InputController::onEvent(const Event& event)
             else
                 _settingsView.receive(result, static_cast<uint64_t>(esp_timer_get_time()) / 1000);
         }
-        return;
     }
+}
 
-    ButtonEvent button{};
-    if (event.id() != AppEvents::ButtonInput || !event.getPayload(button))
+void InputController::onNotification(const NotificationContext& context)
+{
+    if (context.topic() != AppTopics::ButtonStateChanged)
+        return;
+    const auto* payload = context.get<ButtonStateData>();
+    if (!payload)
         return;
 
+    const auto& button = *payload;
     const auto index = static_cast<uint8_t>(button.id);
     if (index >= ButtonCount)
         return;
@@ -174,7 +181,7 @@ void InputController::onEvent(const Event& event)
 }
 
 void InputController::dispatchGestures(const InputGestures::Result& result, uint64_t generation,
-                                       const ButtonEvent* physical)
+                                       const ButtonStateData* physical)
 {
     for (uint8_t index = 0; index < result.count; ++index)
     {
@@ -191,7 +198,7 @@ void InputController::dispatchGestures(const InputGestures::Result& result, uint
     synchronizeGestureContext();
 }
 
-void InputController::dispatchGesture(const ButtonEvent& button, bool toggleDisplayOnly)
+void InputController::dispatchGesture(const ButtonStateData& button, bool toggleDisplayOnly)
 {
     if (button.id == ButtonId::Aux)
     {
@@ -259,7 +266,7 @@ void InputController::dispatchGesture(const ButtonEvent& button, bool toggleDisp
     }
 }
 
-const AuxActionAssignment* InputController::admitAuxAction(const ButtonEvent& button, bool toggleDisplayOnly) const
+const AuxActionAssignment* InputController::admitAuxAction(const ButtonStateData& button, bool toggleDisplayOnly) const
 {
     if (!_auxConfigReady || button.auxGeneration != _auxGeneration ||
         (_displayEngine.isModalViewActive() && !_displayEngine.temporaryViewActive()))

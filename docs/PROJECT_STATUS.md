@@ -1,5 +1,10 @@
 # Project status
 
+AR-07.26.3.2–3.4 are complete within the reported source, host and Wokwi Basic
+scope. AR-07.26.3.5 TelemetryService migration is next. See the
+[implementation record](#ar-07263234-event-scheduler-checkpoint) and
+[execution order](ROADMAP.md#integrated-checkpoint-and-next-work).
+
 The D32 software stabilization cycle is complete through D32-01.6.7.13.8.
 See the [D32 defect and acceptance record](#d32-software-stabilization).
 
@@ -16,9 +21,64 @@ Step 32 remains open for final hardware assembly, peripherals, electrical
 validation and sustained resource testing. D32-05 application investigation is
 complete, and native acceptance remains deferred.
 Retain diagnostics through commissioning. Steps 39.5 and 39.6 are functionally
-closed. BOW-01 and BOW-04 are closed. The read-only architecture deep dive is
-mandatory before further backlog implementation.
-[Execution order](ROADMAP.md#integrated-checkpoint-and-next-work)
+closed. BOW-01 and BOW-04 are closed.
+
+## AR-07.26.3.2–3.4 event scheduler checkpoint
+
+The completed scope covers scheduler startup integration, the DateTime and
+button notification migrations, and the scheduler and display stack
+refactors. The architecture and deferred migration stages are recorded in
+[ADR revision 9](EVENT_SCHEDULER_ADR_Rev9.md#23-final-implementation-roadmap-and-remaining-verification).
+
+### Verification
+
+| Check | Reported result |
+| --- | --- |
+| Production source reviews | PASS |
+| DateTimeService host tests | PASS |
+| EventScheduler host tests | 118/118 PASS |
+| ButtonService host tests | 8/8 PASS |
+| Wokwi Basic build and functional regression | PASS |
+| SELECT navigation, Settings interaction, PLUS/MINUS repeat and configured AUX short, double and long gestures | PASS |
+
+### Final resource baseline
+
+| Metric | Reported value | Requirement or target |
+| --- | ---: | ---: |
+| Static RAM | 90,104 B | |
+| Flash | 1,480,585 B | |
+| Compressed web assets | 48,319 B | |
+| LittleFS image | 131,072 B | |
+| Minimum REST heap | 8,252 B | ≥ 8,192 B |
+| Recovered REST heap after startup | 75,376 B | |
+| Largest free block | 38,900 B | |
+| Display stack headroom | 1,268 B | ≥ 1,024 B |
+| Weather stack headroom | 3,080 B | ≥ 2,048 B |
+| HTTP stack headroom | 2,116 B | ≥ 2,048 B |
+| Normal display frame rate | 30 FPS | 30 FPS |
+
+The `dispatchPending()` stack frame decreased from 368 B to 192 B and
+`DisplayEngine::run()` decreased from 896 B to 608 B. Display stack headroom
+observed after Settings progressed from 804 B to 980 B to 1,268 B, recovering
+464 B in total. The optimizations added no static RAM or task stack allocation.
+
+### Open observations and deferrals
+
+- Minimum REST heap cleared its threshold by 60 B and HTTP stack headroom by
+  68 B. The largest free block was reduced. Monitor fragmentation during
+  integration. The reported block size alone does not establish the ADR's
+  equivalent-workload comparison.
+- Temporary FPS reductions had no confirmed cause.
+- Intermittent 1–2 second AUX and SELECT response latency could not be
+  reproduced subsequently. Monitor during final integration. No priority or
+  corrective changes were approved.
+- An unassigned AUX double press exhibits short-press behaviour. Configured
+  gestures passed, and no regression was demonstrated.
+- The WeatherService host fixture build defect involving missing
+  `AutomaticBrightnessTest.h` is deferred to WeatherService migration. The
+  Wi-Fi host fixture's `ConfigurationManager` constructor issue is deferred
+  to WiFiService migration.
+- Native hardware validation remains deferred.
 
 ## BOW-01 and BOW-04 checkpoint
 

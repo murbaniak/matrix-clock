@@ -2,10 +2,10 @@
 
 #include "View.h"
 #include "../events/EventListener.h"
-#include "../app/AppEvents.h"
 #include "../config/TimeViewConfig.h"
+#include "../services/DateTimeData.h"
 
-class TimeView : public View, public EventListener
+class TimeView : public View, public EventListener, public SchedulerEventListener
 {
 public:
     TimeView() = default;
@@ -15,6 +15,7 @@ public:
     const char* name() const override;
 
     void onEvent(const Event& event) override;
+    void onNotification(const NotificationContext& notification) override;
 
     void render(
         Graphics& graphics,
@@ -29,5 +30,5 @@ private:
     TimeViewConfig _config{};
     bool _use24HourFormat = true;
 
-    AppEvents::DateTimePayload _dateTime{};
+    DateTimeData _dateTime{};
 };

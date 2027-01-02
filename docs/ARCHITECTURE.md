@@ -6,7 +6,7 @@ Matrix Clock is standalone ESP32 Arduino firmware built with PlatformIO. [main.c
 
 1. Initialize hardware and run the power-on self-test synchronously.
 2. Initialize the event queue and subscriptions, register views, establish LED transmission quiescence before initializing LittleFS and credentials.
-3. Load and apply the configuration, start services and the display engine, start ButtonService after the display task is running, and print the serial startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
+3. Load and apply the configuration and register scheduler topic policies centrally before starting services. DateTimeService starts before the display task and waits for registration to freeze before publishing scheduler notifications. Once the display task exists, register and subscribe its scheduler consumers, then freeze registration before starting ButtonService. Print the serial startup health report. Arduino's loop owns configuration transactions and accepts resolved-location messages.
 
 Standard application execution is unconditional in both profiles.
 
@@ -19,9 +19,21 @@ Standard application execution is unconditional in both profiles.
 | [ButtonService](../src/services/ButtonService.cpp) | 0 | Poll and debounce buttons, classify gestures and publish input events |
 | Arduino setup and loop | 1 | Own ConfigurationManager and commit validated resolution results |
 
-[AppEvents](../src/app/AppEvents.h) defines application messages. [EventQueue](../src/events/EventQueue.cpp) is the cross-task handoff. [EventDispatcher](../src/events/EventDispatcher.cpp) handles subscriptions and delivery in the display context after startup. Keep cross-task producers on the queue and preserve existing event policies.
+[AppTopics](../src/app/AppTopics.h) defines scheduler topics and policies.
+[EventScheduler](../src/events/EventScheduler.cpp) delivers migrated notifications
+on the display task. The current integration uses `PayloadManager` with
+`ManagedHeapBackend` provisionally and the inline payload fast path disabled.
+Legacy `AppEvents`, `EventQueue` and `EventDispatcher` temporarily coexist for
+unmigrated paths, including `SettingsUpdated`. Migrated topics use a single
+publication and delivery path.
 
-The fields in `SettingsResult` were reordered to fit the existing 64-byte event payload. Payload capacity remains 64 bytes.
+The fields in `SettingsResult` were reordered to fit the legacy 64-byte event payload.
+
+Scheduler dispatch returns from the non-inlined `prepareDelivery()` before
+invoking application callbacks. The payload lease is released before delivery
+activity ends. The display loop keeps its frame and reporting state on the
+task stack and calls three non-inlined helpers: `applyPendingPolicies()`,
+`reportDisplayState()` and `reportDisplayStatistics()`.
 
 ## LED transmission and flash coordination
 
@@ -54,9 +66,12 @@ are acceptable. Optional `MATRIX_FLASH_PROTECTION_TRACE` defaults to disabled.
 ## Buttons
 
 ButtonService runs at priority 1 with a 4,096-byte initial stack. It samples active-low GPIO
-inputs every 10 ms and debounces each input for 30 ms using monotonic time. It publishes
-typed `ButtonInput` events through the FIFO queue with no retention. The event carries
-the button ID and action. A full queue drops new button events without retry.
+inputs every 10 ms and debounces each input for 30 ms using monotonic time. It
+publishes `ButtonStateChanged` with typed `ButtonStateData` at Normal priority
+with FIFO delivery and no pending replacement or retention. The payload carries
+the button ID, action, sample timestamp, press ID and AUX generation. Only
+accepted publication succeeds. Failed initial `Pressed` admission cancels the
+gesture for that physical press.
 
 [InputController](../src/app/InputController.cpp) receives button events on the display
 task. Outside settings, SELECT short press advances through available views in sequence order,
@@ -70,7 +85,14 @@ cannot execute against a replacement assignment. When double press is
 assigned, the first short press waits for the double-press window. A
 recognized double press suppresses the constituent short presses. An
 expired window releases the pending short press, while a long press consumes
-its release. Timeout processing accounts for already queued button events.
+its release. DisplayEngine captures the producer's publication watermark
+before dispatch, refreshes retained legacy events and dispatches scheduler
+notifications before running gesture expiration. The producer publishes the
+sample time minus one millisecond as the watermark after all publication
+attempts for that sample. Expiration requires a valid captured watermark and
+no pending `ButtonStateChanged` for InputController. The point-in-time
+`hasPendingNotification()` query includes committed notifications in handover
+and partially delivered notifications whose consumer bit remains pending.
 
 Settings and provisioning take precedence over AUX commands. Presence wake
 participates in ordinary button activity, while explicit display disabling
@@ -679,8 +701,11 @@ its duration and scroll endpoint. Color-only edits preserve scrolling.
 The DateTime task reads the latest accepted revision from the configuration
 owner's existing snapshot lock on its one-second publication cadence. Timezone
 changes update the process POSIX timezone and are reflected in the next
-`DateTimeChanged` event, including local date rollover. The event uses the ESP32
-UTC clock in NTP mode. Persistence proceeds independently on its existing schedule.
+`DateTimeChanged` notification, including local date rollover. DateTimeService
+publishes typed `DateTimeData` at Normal priority with pending replacement and
+no scheduler retention. TimeView and DateView consume it on the display task.
+The service uses the ESP32 UTC clock in NTP mode and remains the authoritative
+date/time owner. Persistence proceeds independently on its existing schedule.
 
 Native SNTP uses immediate system time correction. The ESP-IDF interval setter
 only updates the delay used when lwIP schedules its next successful poll.

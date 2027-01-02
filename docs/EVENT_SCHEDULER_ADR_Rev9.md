@@ -2,7 +2,7 @@
 
 **Project:** Matrix Clock ESP32 | **Baseline:** `688b967` (user-confirmed ZIP contents; not independently Git-verified) | **Register revision:** 9, 2026-12-31
 
-**Status:** Architecture approved for incremental implementation, 2026-12-31. Revision 9 consolidates subsequent user-approved decisions in §§19–23, which are authoritative over conflicting earlier material. §§1–18 retain the decision history, baseline evidence and still-compatible requirements; they are not a standalone implementation specification. Groups A–D design review closed; outstanding source, ABI and runtime checks move into the relevant implementation gates. Next: 26.2.1 PayloadManager core, subject to a separately scoped Codex instruction. No firmware changes or tests performed by this revision.
+**Status:** Architecture approved for incremental implementation, 2026-12-31. Revision 9 consolidates subsequent user-approved decisions in §§19–23, which are authoritative over conflicting earlier material. §§1–18 retain the decision history, baseline evidence and still-compatible requirements; they are not a standalone implementation specification. Groups A–D design review closed; outstanding source, ABI and runtime checks move into the relevant implementation gates. Implementation is complete through AR-07.26.3.4 within the reported verification scope. AR-07.26.3.5 TelemetryService migration is next.
 
 **Reading order for implementation:** §§19–23, then §§17–18 for compatible payload and admission details, §§11–16 for catalogue, baseline and acceptance evidence, and earlier sections for compatible requirements and historical rationale. Original transcript references in §§1–18 refer to supplied `transcript.md`; §§19–23 record later conversation approvals without inventing transcript line numbers.
 
@@ -504,7 +504,11 @@ Repeat Group A workloads, especially A02-08.1 (operation-local weather minimum 5
 | 26.2.6 | Adapt EventQueue; EQ tests |
 | 26.2.7 | Adapt EventDispatcher; ED tests |
 | 26.2.8 | EventScheduler, internal ExecutionScheduler and common communication interfaces/base functionality; ES and combined tests |
-| 26.3 | Notifications/buttons/Telemetry; notification/display regression |
+| 26.3 | Notifications/buttons/Telemetry; notification/display regression. Phase remains open. |
+| 26.3.2 | Complete: centralized topic registration, display consumer registration and registration freeze |
+| 26.3.3 | Complete: `DateTimeChanged` / `DateTimeData`, TimeView and DateView |
+| 26.3.4 | Complete: `ButtonStateChanged` / `ButtonStateData`, InputController and dispatch/display stack optimization |
+| 26.3.5 | Next: TelemetryService migration |
 | 26.4 | Settings/display commands; remove SettingsMailbox; integration tests |
 | 26.5 | Configuration/typed PATCH/REST; remove ConfigurationMailbox/AsyncMutationSlot; REST regression |
 | 26.6 | Weather/Wi-Fi/location/persistence/wake-up; migrate all relevant authorization paths; concurrency tests |
@@ -515,4 +519,12 @@ Repeat Group A workloads, especially A02-08.1 (operation-local weather minimum 5
 | 26.9.3 | Memory/performance optimization and acceptance |
 | 26.10 | Native hardware validation, documentation, closure |
 
-Keep each stage buildable, temporary coexistence only without duplicate delivery or competing authorization for migrated paths; remove superseded components promptly. No unrelated changes. Remaining checks: V01 ownership peaks and protected capacity (PM/integration); V02 queue/correlation layout (26.2.6–8); V03 actual subscriber inventory (26.2.7/integration); V04 response record and active execution layout (26.2.8); V05 descriptor ABI/generation/read bounds (26.2.1); V06 typed PATCH and V07 replacement peak (26.5); V08 lifecycle acknowledgement (26.7); V09 wake/poll dependencies and V10 obsolete interfaces (26.3–8); V11 benchmark budgets/durations/scoring and V12 tolerances (26.9). These are implementation verification gates, not another design review. Earlier reported source inspections are not independently repeated by this revision. No firmware/build/test execution in this ADR update. Next action: narrowly scoped Codex prompt for 26.2.1, respecting §9 guardrails (explicit files, max 150 source lines per read, no builds/tests/uploads/commits/pushes unless requested; user local build without -s, Wokwi Basic default). Reopen architecture only for concrete implementation problems.
+The integrated checkpoint provisionally uses `ManagedHeapBackend` with the
+inline payload fast path disabled. Legacy infrastructure temporarily serves
+unmigrated paths. The [architecture](ARCHITECTURE.md#startup-and-task-ownership)
+records the implemented delivery and gesture behavior. The
+[checkpoint record](PROJECT_STATUS.md#ar-07263234-event-scheduler-checkpoint)
+holds the reported verification, final resource baseline and open observations.
+Backend comparison and native verification remain in their assigned phases.
+
+Keep each stage buildable, temporary coexistence only without duplicate delivery or competing authorization for migrated paths; remove superseded components promptly. No unrelated changes. Verification gates: V01 ownership peaks and protected capacity (PM/integration); V02 queue/correlation layout (26.2.6–8); V03 actual subscriber inventory (26.2.7/integration); V04 response record and active execution layout (26.2.8); V05 descriptor ABI/generation/read bounds (26.2.1); V06 typed PATCH and V07 replacement peak (26.5); V08 lifecycle acknowledgement (26.7); V09 wake/poll dependencies and V10 obsolete interfaces (26.3–8); V11 benchmark budgets/durations/scoring and V12 tolerances (26.9). These are implementation verification gates, not another design review. Future implementation prompts remain subject to §9 guardrails. Reopen architecture only for concrete implementation problems.

@@ -6,6 +6,7 @@
 #include "../core/FlashWriteCoordinator.h"
 #include "../diagnostics/PowerOnSelfTest.h"
 #include "../app/AppEvents.h"
+#include "../app/AppTopics.h"
 #include "../app/InputController.h"
 #include "../services/ButtonService.h"
 #include "../services/RestDevelopmentServer.h"
@@ -61,6 +62,7 @@ DisplayEngine::DisplayEngine(
     LedMatrixDriver& driver,
     FlashWriteCoordinator& flashWriteCoordinator,
     EventDispatcher& eventDispatcher,
+    EventScheduler& eventScheduler,
     const ViewRegistry& viewRegistry,
     DisplaySequence& displaySequence
 )
@@ -69,6 +71,7 @@ DisplayEngine::DisplayEngine(
       _driver(driver),
       _flashWriteCoordinator(flashWriteCoordinator),
       _eventDispatcher(eventDispatcher),
+      _eventScheduler(eventScheduler),
       _viewRegistry(viewRegistry),
       _displaySequence(displaySequence),
       _brightnessController(
@@ -1327,6 +1330,188 @@ bool DisplayEngine::pendingRefreshReady() const
         _flashWriteCoordinator.status().state == FlashWriteCoordinator::State::Idle;
 }
 
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void DisplayEngine::applyPendingPolicies()
+{
+    BrightnessConfig nextPolicy;
+    PresenceConfig nextPresencePolicy;
+    portENTER_CRITICAL(&_brightnessPolicyLock);
+    const bool policyReady = _brightnessPolicyReady;
+    uint32_t nextStaleTimeoutMs = 0;
+    if (policyReady)
+    {
+        nextPolicy = _pendingBrightnessPolicy;
+        nextStaleTimeoutMs = _pendingStaleTimeoutMs;
+        _brightnessPolicyReady = false;
+    }
+    const bool presencePolicyReady = _presencePolicyReady;
+    if (presencePolicyReady)
+    {
+        nextPresencePolicy = _pendingPresencePolicy;
+        _presencePolicyReady = false;
+    }
+    if (_measurementPolicyReady)
+    {
+        _measurementFreshness.configure(_pendingMeasurementPolicy);
+        _measurementPolicyReady = false;
+    }
+    portEXIT_CRITICAL(&_brightnessPolicyLock);
+    if (presencePolicyReady)
+        _presence.configure(nextPresencePolicy);
+    if (policyReady)
+    {
+        _automaticBrightness.configure(nextPolicy, nextStaleTimeoutMs);
+        _brightnessTransitionMs = nextPolicy.transitionMs;
+        configureGammaCorrection(nextPolicy.gammaTenths);
+    }
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void DisplayEngine::reportDisplayState(uint64_t nowMs, PresenceController::State output, bool manual,
+                                       uint8_t targetBrightness, uint8_t currentBrightness, uint8_t restricted,
+                                       PresenceController::State& lastOutput, PresenceController::Reason& lastReason,
+                                       const char*& reportedState, uint64_t& brightnessReportMs)
+{
+    const auto reason = _presence.reason();
+    if (output != lastOutput || reason != lastReason)
+    {
+        static constexpr const char* states[] = {"ACTIVE", "DIMMED", "OFF"};
+        static constexpr const char* reasons[] = {"initialising", "disabled", "unavailable",
+                                                 "stale", "present", "absence timer"};
+        Serial.printf("[PRESENCE-DISPLAY] %s: %s; normal=%u restricted=%u\r\n",
+                      states[static_cast<size_t>(output)], reasons[static_cast<size_t>(reason)],
+                      static_cast<unsigned>(currentBrightness), static_cast<unsigned>(restricted));
+        lastOutput = output;
+        lastReason = reason;
+    }
+
+    static constexpr const char* states[] = {"AUTO_WAITING", "AUTO_TRACKING", "AUTO_HOLD", "AUTO_FALLBACK"};
+    const char* state = manual ? "MANUAL" : states[static_cast<size_t>(_automaticBrightness.state())];
+    if (state != reportedState || nowMs - brightnessReportMs >= 5000)
+    {
+        reportedState = state;
+        brightnessReportMs = nowMs;
+        const auto& sample = _automaticBrightness.latest();
+        Serial.printf("[BRIGHTNESS] mode=%s state=%s raw=%.2f filtered=%.2f valid=%u available=%u "
+                      "fresh=%u base=%.2f%% correction=%u%% candidate=%u target=%u current=%u effective=%u\r\n",
+                      manual ? "manual" : "automatic", state, static_cast<double>(sample.lux),
+                      static_cast<double>(_automaticBrightness.filteredLux()), static_cast<unsigned>(sample.valid),
+                      static_cast<unsigned>(sample.available),
+                      static_cast<unsigned>(_automaticBrightness.hasFilteredSample()),
+                      static_cast<double>(_automaticBrightness.basePercent()),
+                      static_cast<unsigned>(_automaticBrightness.correction()),
+                      static_cast<unsigned>(_automaticBrightness.candidate()), static_cast<unsigned>(targetBrightness),
+                      static_cast<unsigned>(currentBrightness),
+                      static_cast<unsigned>(_driver.getPowerStatus().effectiveBrightness));
+    }
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void DisplayEngine::reportDisplayStatistics(uint64_t nowMs, uint8_t currentBrightness, uint64_t& statsStartMs,
+                                            uint32_t& renderedFrames, uint32_t& transmittedFrames,
+                                            uint64_t& completedAtWindowStart)
+{
+    const uint64_t statsElapsed =
+        nowMs - statsStartMs;
+
+    if (statsElapsed >= 10000ULL)
+    {
+        const float fps =
+            renderedFrames * 1000.0f /
+            statsElapsed;
+
+        const auto tx = _driver.transmissionDiagnostics();
+        const float completedFps =
+            (tx.completed - completedAtWindowStart) * 1000.0f / statsElapsed;
+        _driver.publishDisplayStatistics({
+            statsElapsed, nowMs, tx.accepted, tx.completed, tx.failed, tx.timedOut,
+            fps, completedFps, TargetFps, true
+        });
+        completedAtWindowStart = tx.completed;
+
+        Serial.printf(
+            "[DISPLAY] FPS: %.1f, "
+            "rendered: %lu, "
+            "transmitted: %lu, "
+            "stack free: %lu bytes\r\n",
+
+            fps,
+
+            static_cast<unsigned long>(
+                renderedFrames
+            ),
+
+            static_cast<unsigned long>(
+                transmittedFrames
+            ),
+
+            static_cast<unsigned long>(
+                uxTaskGetStackHighWaterMark(nullptr)
+            )
+        );
+
+        const PowerStatus& power =
+            _driver.getPowerStatus();
+
+        Serial.printf(
+            "[POWER] Target: %u, "
+            "normal: %u, "
+            "current: %u, "
+            "effective: %u, "
+            "requested: %lu mA, "
+            "estimated: %lu mA, "
+            "limited: %s\r\n",
+
+            static_cast<unsigned>(
+                _brightnessController.getTarget()
+            ),
+
+            static_cast<unsigned>(currentBrightness),
+
+            static_cast<unsigned>(
+                power.requestedBrightness
+            ),
+
+            static_cast<unsigned>(
+                power.effectiveBrightness
+            ),
+
+            static_cast<unsigned long>(
+                power.requestedCurrentMa
+            ),
+
+            static_cast<unsigned long>(
+                power.effectiveCurrentMa
+            ),
+
+            power.limitingActive ? "YES" : "NO"
+        );
+
+        if (!power.limitAchievable)
+        {
+            Serial.println(
+                "[POWER] ERROR: Current limit below idle current"
+            );
+        }
+
+        renderedFrames = 0;
+        transmittedFrames = 0;
+        statsStartMs = nowMs;
+    }
+}
+
 void DisplayEngine::run()
 {
     Serial.printf(
@@ -1387,8 +1572,6 @@ void DisplayEngine::run()
 
     const char* reportedState = nullptr;
     uint64_t brightnessReportMs = statsStartMs;
-    BrightnessConfig nextPolicy;
-    PresenceConfig nextPresencePolicy;
     Serial.println("[PRESENCE-DISPLAY] controller initialised");
     auto lastOutput = PresenceController::State::Active;
     auto lastReason = PresenceController::Reason::Initialising;
@@ -1399,42 +1582,19 @@ void DisplayEngine::run()
         if (_modalView && !temporaryViewActive() && _modalView->modalExpired(monotonicMs()))
             dismissModalView();
 
-        portENTER_CRITICAL(&_brightnessPolicyLock);
-        const bool policyReady = _brightnessPolicyReady;
-        uint32_t nextStaleTimeoutMs = 0;
-        if (policyReady)
-        {
-            nextPolicy = _pendingBrightnessPolicy;
-            nextStaleTimeoutMs = _pendingStaleTimeoutMs;
-            _brightnessPolicyReady = false;
-        }
-        const bool presencePolicyReady = _presencePolicyReady;
-        if (presencePolicyReady)
-        {
-            nextPresencePolicy = _pendingPresencePolicy;
-            _presencePolicyReady = false;
-        }
-        if (_measurementPolicyReady)
-        {
-            _measurementFreshness.configure(_pendingMeasurementPolicy);
-            _measurementPolicyReady = false;
-        }
-        portEXIT_CRITICAL(&_brightnessPolicyLock);
-        if (presencePolicyReady)
-            _presence.configure(nextPresencePolicy);
-        if (policyReady)
-        {
-            _automaticBrightness.configure(nextPolicy, nextStaleTimeoutMs);
-            _brightnessTransitionMs = nextPolicy.transitionMs;
-            configureGammaCorrection(nextPolicy.gammaTenths);
-        }
+        applyPendingPolicies();
 
         uint32_t gestureCutoffMs = 0;
         const bool cutoffValid = _buttonService && _buttonService->publicationWatermark(gestureCutoffMs);
-        const size_t dequeued = _eventDispatcher.dispatchPending();
+        _eventDispatcher.dispatchPending();
         _eventDispatcher.refreshRetainedEvents();
+        const auto schedulerConsumer = _schedulerConsumer.load(std::memory_order_acquire);
+        if (_eventScheduler.registrationFrozen())
+            _eventScheduler.dispatchPending(schedulerConsumer);
         if (_inputController)
-            _inputController->updateGestures(cutoffValid && dequeued < EventQueue::Capacity, gestureCutoffMs);
+            _inputController->updateGestures(cutoffValid &&
+                !_eventScheduler.hasPendingNotification(schedulerConsumer, AppTopics::ButtonStateChanged),
+                gestureCutoffMs);
 #if MATRIX_CLOCK_HTTP
         auto* displayCommand = configurationMailbox.claim(true);
         const auto* testCommand = displayCommand ? std::get_if<DisplayTestCommand>(&displayCommand->data) : nullptr;
@@ -1619,128 +1779,10 @@ void DisplayEngine::run()
             }
         }
 #endif
-        const auto reason = _presence.reason();
-        if (output != lastOutput || reason != lastReason)
-        {
-            static constexpr const char* states[] = {"ACTIVE", "DIMMED", "OFF"};
-            static constexpr const char* reasons[] = {"initialising", "disabled", "unavailable",
-                                                     "stale", "present", "absence timer"};
-            Serial.printf("[PRESENCE-DISPLAY] %s: %s; normal=%u restricted=%u\r\n",
-                          states[static_cast<size_t>(output)], reasons[static_cast<size_t>(reason)],
-                          static_cast<unsigned>(currentBrightness), static_cast<unsigned>(restricted));
-            lastOutput = output;
-            lastReason = reason;
-        }
-
-        static constexpr const char* states[] = {"AUTO_WAITING", "AUTO_TRACKING", "AUTO_HOLD", "AUTO_FALLBACK"};
-        const char* state = manual ? "MANUAL" : states[static_cast<size_t>(_automaticBrightness.state())];
-        if (state != reportedState || nowMs - brightnessReportMs >= 5000)
-        {
-            reportedState = state;
-            brightnessReportMs = nowMs;
-            const auto& sample = _automaticBrightness.latest();
-            Serial.printf("[BRIGHTNESS] mode=%s state=%s raw=%.2f filtered=%.2f valid=%u available=%u "
-                          "fresh=%u base=%.2f%% correction=%u%% candidate=%u target=%u current=%u effective=%u\r\n",
-                          manual ? "manual" : "automatic", state, static_cast<double>(sample.lux),
-                          static_cast<double>(_automaticBrightness.filteredLux()), static_cast<unsigned>(sample.valid),
-                          static_cast<unsigned>(sample.available),
-                          static_cast<unsigned>(_automaticBrightness.hasFilteredSample()),
-                          static_cast<double>(_automaticBrightness.basePercent()),
-                          static_cast<unsigned>(_automaticBrightness.correction()),
-                          static_cast<unsigned>(_automaticBrightness.candidate()), static_cast<unsigned>(targetBrightness),
-                          static_cast<unsigned>(currentBrightness),
-                          static_cast<unsigned>(_driver.getPowerStatus().effectiveBrightness));
-        }
-
-        // Periodic diagnostic statistics.
-
-        const uint64_t statsElapsed =
-            nowMs - statsStartMs;
-
-        if (statsElapsed >= 10000ULL)
-        {
-            const float fps =
-                renderedFrames * 1000.0f /
-                statsElapsed;
-
-            const auto tx = _driver.transmissionDiagnostics();
-            const float completedFps =
-                (tx.completed - completedAtWindowStart) * 1000.0f / statsElapsed;
-            _driver.publishDisplayStatistics({
-                statsElapsed, nowMs, tx.accepted, tx.completed, tx.failed, tx.timedOut,
-                fps, completedFps, TargetFps, true
-            });
-            completedAtWindowStart = tx.completed;
-
-            Serial.printf(
-                "[DISPLAY] FPS: %.1f, "
-                "rendered: %lu, "
-                "transmitted: %lu, "
-                "stack free: %lu bytes\r\n",
-
-                fps,
-
-                static_cast<unsigned long>(
-                    renderedFrames
-                ),
-
-                static_cast<unsigned long>(
-                    transmittedFrames
-                ),
-
-                static_cast<unsigned long>(
-                    uxTaskGetStackHighWaterMark(nullptr)
-                )
-            );
-
-            const PowerStatus& power =
-                _driver.getPowerStatus();
-
-            Serial.printf(
-                "[POWER] Target: %u, "
-                "normal: %u, "
-                "current: %u, "
-                "effective: %u, "
-                "requested: %lu mA, "
-                "estimated: %lu mA, "
-                "limited: %s\r\n",
-
-                static_cast<unsigned>(
-                    _brightnessController.getTarget()
-                ),
-
-                static_cast<unsigned>(currentBrightness),
-
-                static_cast<unsigned>(
-                    power.requestedBrightness
-                ),
-
-                static_cast<unsigned>(
-                    power.effectiveBrightness
-                ),
-
-                static_cast<unsigned long>(
-                    power.requestedCurrentMa
-                ),
-
-                static_cast<unsigned long>(
-                    power.effectiveCurrentMa
-                ),
-
-                power.limitingActive ? "YES" : "NO"
-            );
-
-            if (!power.limitAchievable)
-            {
-                Serial.println(
-                    "[POWER] ERROR: Current limit below idle current"
-                );
-            }
-
-            renderedFrames = 0;
-            transmittedFrames = 0;
-            statsStartMs = nowMs;
-        }
+        reportDisplayState(nowMs, output, manual, targetBrightness, currentBrightness, restricted,
+                           lastOutput, lastReason, reportedState, brightnessReportMs);
+        reportDisplayStatistics(nowMs, currentBrightness, statsStartMs, renderedFrames,
+                                transmittedFrames, completedAtWindowStart);
 
         // Maintain an average of 30 FPS even when
         // the frame interval is a fractional tick.

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../services/ButtonEvent.h"
+#include "../services/ButtonStateData.h"
 
 enum class InputAction : uint8_t
 {
@@ -20,7 +20,7 @@ enum class InputAction : uint8_t
     DismissTemporaryView
 };
 
-inline InputAction inputAction(const ButtonEvent& button, bool modalActive, bool settingsActive = false,
+inline InputAction inputAction(const ButtonStateData& button, bool modalActive, bool settingsActive = false,
                                bool provisioningActive = false, bool temporaryActive = false)
 {
     if (button.action == ButtonAction::DoublePress)

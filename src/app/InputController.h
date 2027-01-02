@@ -15,7 +15,7 @@ class WeatherService;
 struct SettingsRequest;
 enum class MenuCommand : uint8_t;
 
-class InputController : public EventListener
+class InputController : public EventListener, public SchedulerEventListener
 {
 public:
     InputController(DisplayEngine& displayEngine, SettingsView& settingsView, SettingsMailbox& settingsMailbox,
@@ -29,6 +29,7 @@ public:
     bool synchronizeAuxConfig();
     void updateGestures(bool cutoffValid, uint32_t cutoffMs);
     void onEvent(const Event& event) override;
+    void onNotification(const NotificationContext& context) override;
 
 private:
     DisplayEngine& _displayEngine;
@@ -62,9 +63,9 @@ private:
 
     uint64_t synchronizeGestureContext();
     void dispatchGestures(const InputGestures::Result& result, uint64_t generation,
-                          const ButtonEvent* physical = nullptr);
-    void dispatchGesture(const ButtonEvent& button, bool toggleDisplayOnly);
-    const AuxActionAssignment* admitAuxAction(const ButtonEvent& button, bool toggleDisplayOnly) const;
+                          const ButtonStateData* physical = nullptr);
+    void dispatchGesture(const ButtonStateData& button, bool toggleDisplayOnly);
+    const AuxActionAssignment* admitAuxAction(const ButtonStateData& button, bool toggleDisplayOnly) const;
     void dispatchAuxAction(const AuxActionAssignment& assignment);
     void adjustBrightness(bool increase);
     bool toggleBrightnessMode();

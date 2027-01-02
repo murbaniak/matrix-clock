@@ -12,7 +12,12 @@ The mandatory execution order is:
 
 1. **BOW-01 — CLOSED.** LED matrix test.
 2. **BOW-04 — CLOSED.** Immediate display ON/OFF.
-3. **Architecture deep dive — NEXT.** EventQueue, EventDispatcher, Mailbox and Operation Scheduler.
+3. **Event scheduler migration.** The architecture deep dive is complete.
+   AR-07.26.3.2–3.4 are complete through scheduler integration, DateTimeService
+   and ButtonService migration. **AR-07.26.3.5 TelemetryService migration is next.**
+   Subsequent migration steps remain open.
+   [Migration plan](EVENT_SCHEDULER_ADR_Rev9.md#23-final-implementation-roadmap-and-remaining-verification) ·
+   [Checkpoint evidence](PROJECT_STATUS.md#ar-07263234-event-scheduler-checkpoint)
 4. **BOW-02.** Configurable device name.
 5. **BOW-03.** Network addressing, subject to design approval.
 6. **BOW-05.** Local favicon.
@@ -22,8 +27,7 @@ The mandatory execution order is:
 10. **Step 41.** Documentation.
 11. **Step 42.** Final commissioning.
 
-Complete the architecture review before further backlog implementation. Start
-read-only and assess the current design from first principles:
+The completed architecture review covered:
 
 - Event queue capacities, payload sizes, retained events and replacement policies.
 - Dispatcher execution context, reentrancy and coupling.
@@ -33,8 +37,8 @@ read-only and assess the current design from first principles:
 - Static and transient memory, peak concurrency and fragmentation.
 - Simpler alternatives and proportionality to a resource-constrained home appliance.
 
-Discuss the findings and alternatives and obtain explicit approval before any
-architectural implementation changes.
+The approved decisions and remaining implementation gates are recorded in
+[ADR revision 9](EVENT_SCHEDULER_ADR_Rev9.md).
 
 ## Completed in the baseline
 

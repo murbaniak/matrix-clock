@@ -9,14 +9,16 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "../app/AppEvents.h"
+#include "DateTimeData.h"
+#include "../app/AppTopics.h"
+#include "../events/EventScheduler.h"
 #include "../config/ConfigurationManager.h"
 
 DateTimeService* DateTimeService::_callbackTarget = nullptr;
 
 DateTimeService::DateTimeService(
-    EventQueue& eventQueue, const ConfigurationManager& configuration)
-    : _eventQueue(eventQueue), _configuration(configuration)
+    EventScheduler& eventScheduler, const ConfigurationManager& configuration)
+    : _eventScheduler(eventScheduler), _configuration(configuration)
 {
 }
 
@@ -157,9 +159,12 @@ void DateTimeService::updateNtp()
 
 void DateTimeService::publishDateTime()
 {
+    if (!_eventScheduler.registrationFrozen())
+        return;
+
     const uint64_t nowMs = monotonicMs();
 
-    AppEvents::DateTimePayload payload{};
+    DateTimeData payload{};
 
     payload.monotonicMs = nowMs;
 
@@ -232,12 +237,8 @@ void DateTimeService::publishDateTime()
         }
     }
 
-    const PublishResult result = _eventQueue.publish(
-        AppEvents::createDateTimeChanged(payload)
-    );
-
-    if (result != PublishResult::Enqueued &&
-        result != PublishResult::Replaced)
+    const auto result = _eventScheduler.publish<DateTimeData>(AppTopics::DateTimeChanged, payload);
+    if (result != EventScheduler::AdmissionResult::Accepted)
     {
         Serial.printf(
             "[DATETIME] Event publication failed: %u\r\n",

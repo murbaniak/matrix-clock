@@ -7,11 +7,11 @@ class InputGestures
 public:
     struct Result
     {
-        ButtonEvent events[2]{};
+        ButtonStateData events[2]{};
         bool toggleDisplayOnly[2]{};
         uint8_t count = 0;
 
-        void append(const ButtonEvent& event, bool restricted = false)
+        void append(const ButtonStateData& event, bool restricted = false)
         {
             events[count] = event;
             toggleDisplayOnly[count++] = restricted;
@@ -24,7 +24,7 @@ public:
         return index < ButtonCount && _gestures[index].route != Route::None;
     }
 
-    bool accepts(const ButtonEvent& button, uint64_t generation, bool consumePress, bool wakeOnly = false)
+    bool accepts(const ButtonStateData& button, uint64_t generation, bool consumePress, bool wakeOnly = false)
     {
         const auto index = static_cast<uint8_t>(button.id);
         if (index >= ButtonCount)
@@ -83,7 +83,7 @@ public:
         return result;
     }
 
-    Result recognize(const ButtonEvent& button, uint64_t generation, bool consumePress,
+    Result recognize(const ButtonStateData& button, uint64_t generation, bool consumePress,
                      bool wakeOnly = false, bool toggleDisplayOnly = false)
     {
         Result result;
@@ -172,7 +172,7 @@ private:
         Route route = Route::None;
         uint32_t pressId = 0;
         uint32_t pressSampleMs = 0;
-        ButtonEvent pending{};
+        ButtonStateData pending{};
         bool doublePressEnabled = false;
         bool hasPending = false;
         bool reserved = false;

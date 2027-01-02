@@ -215,162 +215,213 @@ bool EventScheduler::registrationFrozen() const
     return _dispatcher.registrationFrozen();
 }
 
+bool EventScheduler::hasPendingNotification(ConsumerId consumer, TopicId topic) const
+{
+    const std::lock_guard<MetadataMutex> lock(_metadataMutex);
+    if (!_dispatcher.registrationFrozen() || !validTopic(topic) || !_dispatcher.consumer(consumer))
+    {
+        return false;
+    }
+
+    const uint16_t subscriber = _dispatcher.subscriberBit(consumer);
+    if ((_dispatcher.notificationSubscribers(topic) & subscriber) == 0)
+    {
+        return false;
+    }
+
+    for (size_t slot = 0; slot < SchedulerEventQueue::Capacity; ++slot)
+    {
+        QueueEntry entry;
+        if (_queue.inspect(slot, entry) && entry.type() == QueueEventType::Notification &&
+            entry.topic == topic && (entry.pendingSubscribers & subscriber) != 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+bool EventScheduler::prepareDelivery(ConsumerId consumer, TaskHandle_t task, DeliveryActivity& activity,
+                                     PreparedDelivery& prepared)
+{
+    CandidateHandover handover;
+    bool response = false;
+    bool isRequest = false;
+    {
+        std::unique_lock<MetadataMutex> lock(_metadataMutex);
+        const auto* caller = _dispatcher.consumer(consumer);
+        if (!_dispatcher.registrationFrozen() || !task || !caller || caller->task != task)
+        {
+            return false;
+        }
+
+        const auto consumers = consumerMaskLocked();
+        const bool permitAvailable = _execution.available();
+        const auto winner = selectCandidateLocked(consumers, permitAvailable);
+        if (!winner.consumers || (winner.queueId && winner.type == QueueEventType::ExecutionIntent))
+        {
+            return false;
+        }
+        response = !winner.queueId;
+        isRequest = !response && winner.type == QueueEventType::Request;
+        prepared.topic = winner.topic;
+        if (isRequest && !captureRequestLocked(winner.queueId, prepared.request))
+        {
+            lock.unlock();
+            failInvariant("selected request has no matching response reservation");
+        }
+        if (response)
+        {
+            const auto& record = _responses[winner.identifier - ResponseRecord::DeliveryOrderOffset];
+            prepared.topic = record.topic;
+            prepared.responseCorrelation = record.correlationId;
+            prepared.responseStatus = record.status;
+        }
+        if (!beginHandoverLocked(task, winner, consumers, permitAvailable, handover))
+        {
+            return false;
+        }
+        activity.lifecycle = lifecycleCandidate(handover.identifier);
+        if (activity.lifecycle)
+        {
+            ++_activeLifecycle;
+        }
+        else
+        {
+            if (_activeOrdinary == UINT16_MAX)
+            {
+                lock.unlock();
+                failInvariant("ordinary delivery activity counter exhausted");
+            }
+            ++_activeOrdinary;
+        }
+        activity.active = true;
+        prepared.listener = _dispatcher.consumer(handover.consumer)->listener;
+    }
+
+    const auto claimedPayload = handover.payload;
+    const auto read = response && !claimedPayload ? PayloadManager::Result::Ok :
+                      _payloadManager.read(claimedPayload, prepared.lease);
+    const bool acquired = read == PayloadManager::Result::Ok;
+    const bool needsPermit = isRequest && prepared.request.operation != EventSchedulerTypes::NoExecutionOperation;
+    const auto nowMs = needsPermit ? admissionMilliseconds() : 0;
+    SchedulerEventQueue::Delivery delivery;
+    WakeTargets wake;
+    bool confirmed = false;
+    bool aborted = true;
+    bool invalidHandover = false;
+    {
+        const std::lock_guard<MetadataMutex> lock(_metadataMutex);
+        const auto identifier = handover.identifier;
+        const auto recipient = handover.consumer;
+        invalidHandover = isRequest && !requestResponseLocked(prepared.request);
+        const bool lifecycleBlocked = !response && (activity.lifecycle ? _lifecycleRecovering :
+                                      _lifecycleState == LifecycleState::Cancelling);
+        if (acquired && !invalidHandover && !lifecycleBlocked && (!needsPermit || _execution.available()))
+        {
+            confirmed = finishHandoverLocked(handover, true, delivery);
+            invalidHandover = !confirmed;
+        }
+        if (confirmed)
+        {
+            if (needsPermit)
+            {
+            prepared.permit = _execution.grant(recipient, prepared.request.operation,
+                                               prepared.request.admittedMs, nowMs);
+            }
+            countBypassesLocked(handover);
+            collectWakeTargetsLocked(wake, task);
+        }
+        else
+        {
+            aborted = finishHandoverLocked(handover, false, delivery);
+            if (aborted)
+            {
+                collectWakeTargetsLocked(wake, nullptr, identifier);
+            }
+        }
+    }
+    if (!aborted)
+    {
+        failInvariant("delivery handover could not be aborted");
+    }
+    if (invalidHandover)
+    {
+        failInvariant("delivery handover lost its reserved metadata");
+    }
+    if (!acquired && read != PayloadManager::Result::ReaderLimit)
+    {
+        reportPayloadFailure("delivery payload acquisition", read);
+        failInvariant("queued delivery could not read its owned payload");
+    }
+    if (confirmed && needsPermit && !prepared.permit)
+    {
+        failInvariant("confirmed request could not acquire its execution permit");
+    }
+    wake.notify();
+    if (!confirmed)
+    {
+        if (prepared.lease)
+        {
+            prepared.lease.reset();
+            reconsiderWakeTargets();
+        }
+        else if (read == PayloadManager::Result::ReaderLimit)
+        {
+            // A reader may have departed while the claim hid this entry
+            // from arbitration. Check once after making it visible again.
+            // If still saturated, a subsequent reader release supplies
+            // the next wake.
+            if (_payloadManager.read(claimedPayload, prepared.lease) == PayloadManager::Result::Ok)
+            {
+                prepared.lease.reset();
+                reconsiderWakeTargets();
+            }
+        }
+        return false;
+    }
+
+    if (isRequest)
+    {
+        prepared.kind = PreparedDelivery::Kind::Request;
+    }
+    else if (response)
+    {
+        prepared.kind = PreparedDelivery::Kind::Response;
+    }
+    if (isRequest || delivery.removed)
+    {
+        prepared.ownedPayload = delivery.payload;
+    }
+    return true;
+}
+
 size_t EventScheduler::dispatchPending(ConsumerId consumer)
 {
     const auto task = xTaskGetCurrentTaskHandle();
     size_t delivered = 0;
     for (;;)
     {
+        // Destroy the prepared lease before completing delivery activity.
         DeliveryActivity activity(*this);
-        CandidateHandover handover;
-        SchedulerEventListener* listener = nullptr;
-        TopicId topic = EventSchedulerTypes::InvalidTopic;
-        QueueEventType type = QueueEventType::Notification;
-        bool response = false;
-        RequestDelivery request;
-        CorrelationId responseCorrelation = EventSchedulerTypes::InvalidCorrelation;
-        auto responseStatus = EventSchedulerTypes::CompletionStatus::InternalError;
+        PreparedDelivery prepared;
+        if (!prepareDelivery(consumer, task, activity, prepared))
         {
-            std::unique_lock<MetadataMutex> lock(_metadataMutex);
-            const auto* caller = _dispatcher.consumer(consumer);
-            if (!_dispatcher.registrationFrozen() || !task || !caller || caller->task != task)
-            {
-                break;
-            }
-
-            const auto consumers = consumerMaskLocked();
-            const bool permitAvailable = _execution.available();
-            const auto winner = selectCandidateLocked(consumers, permitAvailable);
-            if (!winner.consumers || (winner.queueId && winner.type == QueueEventType::ExecutionIntent))
-            {
-                break;
-            }
-            response = !winner.queueId;
-            type = winner.type;
-            topic = winner.topic;
-            if (!response && type == QueueEventType::Request && !captureRequestLocked(winner.queueId, request))
-            {
-                lock.unlock();
-                failInvariant("selected request has no matching response reservation");
-            }
-            if (response)
-            {
-                const auto& record = _responses[winner.identifier - ResponseRecord::DeliveryOrderOffset];
-                topic = record.topic;
-                responseCorrelation = record.correlationId;
-                responseStatus = record.status;
-            }
-            if (!beginHandoverLocked(task, winner, consumers, permitAvailable, handover))
-            {
-                break;
-            }
-            activity.lifecycle = lifecycleCandidate(handover.identifier);
-            if (activity.lifecycle)
-            {
-                ++_activeLifecycle;
-            }
-            else
-            {
-                if (_activeOrdinary == UINT16_MAX)
-                {
-                    lock.unlock();
-                    failInvariant("ordinary delivery activity counter exhausted");
-                }
-                ++_activeOrdinary;
-            }
-            activity.active = true;
-            listener = _dispatcher.consumer(handover.consumer)->listener;
-        }
-
-        PayloadManager::UntypedReadLease lease;
-        const auto claimedPayload = handover.payload;
-        const auto read = response && !claimedPayload ? PayloadManager::Result::Ok :
-                          _payloadManager.read(claimedPayload, lease);
-        const bool acquired = read == PayloadManager::Result::Ok;
-        const bool isRequest = !response && type == QueueEventType::Request;
-        const bool needsPermit = isRequest && request.operation != EventSchedulerTypes::NoExecutionOperation;
-        const auto nowMs = needsPermit ? admissionMilliseconds() : 0;
-        SchedulerEventQueue::Delivery delivery;
-        ExecutionScheduler::PermitToken permit;
-        WakeTargets wake;
-        bool confirmed = false;
-        bool aborted = true;
-        bool invalidHandover = false;
-        {
-            const std::lock_guard<MetadataMutex> lock(_metadataMutex);
-            const auto identifier = handover.identifier;
-            const auto recipient = handover.consumer;
-            invalidHandover = isRequest && !requestResponseLocked(request);
-            const bool lifecycleBlocked = !response && (activity.lifecycle ? _lifecycleRecovering :
-                                          _lifecycleState == LifecycleState::Cancelling);
-            if (acquired && !invalidHandover && !lifecycleBlocked && (!needsPermit || _execution.available()))
-            {
-                confirmed = finishHandoverLocked(handover, true, delivery);
-                invalidHandover = !confirmed;
-            }
-            if (confirmed)
-            {
-                if (needsPermit)
-                {
-                    permit = _execution.grant(recipient, request.operation, request.admittedMs, nowMs);
-                }
-                countBypassesLocked(handover);
-                collectWakeTargetsLocked(wake, task);
-            }
-            else
-            {
-                aborted = finishHandoverLocked(handover, false, delivery);
-                if (aborted)
-                {
-                    collectWakeTargetsLocked(wake, nullptr, identifier);
-                }
-            }
-        }
-        if (!aborted)
-        {
-            failInvariant("delivery handover could not be aborted");
-        }
-        if (invalidHandover)
-        {
-            failInvariant("delivery handover lost its reserved metadata");
-        }
-        if (!acquired && read != PayloadManager::Result::ReaderLimit)
-        {
-            reportPayloadFailure("delivery payload acquisition", read);
-            failInvariant("queued delivery could not read its owned payload");
-        }
-        if (confirmed && needsPermit && !permit)
-        {
-            failInvariant("confirmed request could not acquire its execution permit");
-        }
-        wake.notify();
-        if (!confirmed)
-        {
-            if (lease)
-            {
-                lease.reset();
-                reconsiderWakeTargets();
-            }
-            else if (read == PayloadManager::Result::ReaderLimit)
-            {
-                // A reader may have departed while the claim hid this entry
-                // from arbitration. Check once after making it visible again.
-                // If still saturated, a subsequent reader release supplies
-                // the next wake.
-                if (_payloadManager.read(claimedPayload, lease) == PayloadManager::Result::Ok)
-                {
-                    lease.reset();
-                    reconsiderWakeTargets();
-                }
-            }
             break;
         }
 
-        if (isRequest)
+        if (prepared.kind == PreparedDelivery::Kind::Request)
         {
-            const bool invoke = !needsPermit || static_cast<bool>(permit);
-            const bool completed = completeRequest(*listener, topic, request, delivery.payload,
-                                                   std::move(lease), permit, invoke);
+            const bool invoke = prepared.request.operation == EventSchedulerTypes::NoExecutionOperation ||
+                                static_cast<bool>(prepared.permit);
+            const bool completed = completeRequest(*prepared.listener, prepared.topic, prepared.request,
+                                                   prepared.ownedPayload, std::move(prepared.lease),
+                                                   prepared.permit, invoke);
             delivered += invoke;
             if (!completed)
             {
@@ -379,20 +430,21 @@ size_t EventScheduler::dispatchPending(ConsumerId consumer)
         }
         else
         {
-            const bool heldLease = static_cast<bool>(lease);
-            if (delivery.removed)
+            const bool heldLease = static_cast<bool>(prepared.lease);
+            if (prepared.ownedPayload)
             {
-                releaseDeliveryPayload(delivery.payload);
+                releaseDeliveryPayload(prepared.ownedPayload);
             }
-            if (response)
+            if (prepared.kind == PreparedDelivery::Kind::Response)
             {
-                ResponseContext context(topic, responseCorrelation, responseStatus, std::move(lease));
-                listener->onResponse(context);
+                ResponseContext context(prepared.topic, prepared.responseCorrelation, prepared.responseStatus,
+                                        std::move(prepared.lease));
+                prepared.listener->onResponse(context);
             }
             else
             {
-                const NotificationContext context(topic, std::move(lease));
-                listener->onNotification(context);
+                const NotificationContext context(prepared.topic, std::move(prepared.lease));
+                prepared.listener->onNotification(context);
             }
             ++delivered;
             if (heldLease)

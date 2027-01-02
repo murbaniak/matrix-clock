@@ -1,4 +1,6 @@
 #include "DateView.h"
+#include "../app/AppTopics.h"
+#include "../events/DeliveryContexts.h"
 #include "../graphics/Graphics.h"
 
 void DateView::configure(
@@ -16,19 +18,13 @@ const char* DateView::name() const
     return "Date";
 }
 
-void DateView::onEvent(const Event& event)
+void DateView::onNotification(const NotificationContext& notification)
 {
-    if (event.id() != AppEvents::DateTimeChanged)
-    {
+    if (notification.topic() != AppTopics::DateTimeChanged)
         return;
-    }
 
-    AppEvents::DateTimePayload payload{};
-
-    if (event.getPayload(payload))
-    {
-        _dateTime = payload;
-    }
+    if (const auto* data = notification.get<DateTimeData>())
+        _dateTime = *data;
 }
 
 void DateView::render(

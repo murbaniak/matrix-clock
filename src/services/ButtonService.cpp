@@ -5,9 +5,9 @@
 
 #include "BoardConfig.h"
 #include "ButtonState.h"
-#include "../app/AppEvents.h"
+#include "../app/AppTopics.h"
 #include "../config/ConfigurationManager.h"
-#include "../events/EventQueue.h"
+#include "../events/EventScheduler.h"
 
 namespace
 {
@@ -28,7 +28,6 @@ namespace
     };
 
     constexpr size_t ButtonCount = sizeof(Buttons) / sizeof(Buttons[0]);
-    static_assert(sizeof(ButtonEvent) <= Event::MaxPayloadSize);
 
     uint64_t monotonicMs()
     {
@@ -103,14 +102,15 @@ void ButtonService::run()
                     auxGeneration = _configurationManager.auxGeneration();
             }
 
-            const auto result = _queue.publish(AppEvents::createButtonInput(
-                {button.id, action, static_cast<uint32_t>(now), pressIds[i], aux ? auxGeneration : 0}));
-            if (action == ButtonAction::Pressed && result != PublishResult::Enqueued)
+            const bool accepted = _scheduler.publish<ButtonStateData>(AppTopics::ButtonStateChanged,
+                ButtonStateData{button.id, action, static_cast<uint32_t>(now), pressIds[i], aux ? auxGeneration : 0})
+                == EventSchedulerTypes::AdmissionResult::Accepted;
+            if (action == ButtonAction::Pressed && !accepted)
                 states[i].cancelGesture();
 
             char line[48];
             const int length = snprintf(line, sizeof(line), "[BUTTON] %s %s%s\r\n",
-                button.name, actionName(action), result == PublishResult::Enqueued ? "" : " (dropped)");
+                button.name, actionName(action), accepted ? "" : " (dropped)");
             if (length > 0 && length < static_cast<int>(sizeof(line)) &&
                 Serial.availableForWrite() >= length)
             {

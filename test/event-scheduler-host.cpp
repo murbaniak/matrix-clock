@@ -22,6 +22,23 @@
 
 struct EventSchedulerHostTestAccess
 {
+    using Handover = EventScheduler::CandidateHandover;
+
+    static bool beginNotificationHandover(EventScheduler& scheduler, TaskHandle_t task, Handover& handover) {
+        const std::lock_guard<EventScheduler::MetadataMutex> lock(scheduler._metadataMutex);
+        const auto consumers = scheduler.consumerMaskLocked();
+        const bool permitAvailable = scheduler._execution.available();
+        const auto winner = scheduler.selectCandidateLocked(consumers, permitAvailable);
+        return winner.queueId && winner.type == QueueEventType::Notification &&
+               scheduler.beginHandoverLocked(task, winner, consumers, permitAvailable, handover);
+    }
+
+    static bool abortNotificationHandover(EventScheduler& scheduler, Handover& handover) {
+        const std::lock_guard<EventScheduler::MetadataMutex> lock(scheduler._metadataMutex);
+        SchedulerEventQueue::Delivery delivery;
+        return scheduler.finishHandoverLocked(handover, false, delivery);
+    }
+
     static void initializeGeneration(EventScheduler& scheduler, uint64_t generation) {
         const std::lock_guard<EventScheduler::MetadataMutex> lock(scheduler._metadataMutex);
         if (generation == 0 || scheduler._generation != 0 ||
@@ -2958,6 +2975,102 @@ void generationExhaustionRollbackR02() {
     CHECK(Access::generation(f.scheduler) == maximum);
     f.checkRecovered();
 }
+void pendingNotificationValidation() {
+    Fixture f;
+    const auto subscriber = f.addConsumer(0, 0);
+    const auto unsubscribed = f.addConsumer(1, 1);
+    f.notification(1, {}, {subscriber});
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, 1));
+    f.freeze();
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, 1));
+
+    CHECK(f.scheduler.publish<TestPayload>(1, TestPayload{1}) == Admission::Accepted);
+    CHECK(!f.scheduler.hasPendingNotification(EventSchedulerTypes::InvalidConsumer, 1));
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, EventSchedulerTypes::InvalidTopic));
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, SchedulerEventDispatcher::TopicSlots));
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, 2));
+    CHECK(!f.scheduler.hasPendingNotification(unsubscribed, 1));
+    CHECK(f.dispatch(0, subscriber) == 1);
+    f.checkRecovered();
+}
+
+void pendingNotificationPublication() {
+    Fixture f;
+    const auto subscriber = f.addConsumer(0, 0);
+    f.notification(1, {}, {subscriber});
+    f.notification(2, {}, {subscriber});
+    f.freeze();
+
+    CHECK(f.scheduler.publish<TestPayload>(1, TestPayload{1}) == Admission::Accepted);
+    CHECK(f.scheduler.hasPendingNotification(subscriber, 1));
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, 2));
+    CHECK(f.scheduler.publish<TestPayload>(1, TestPayload{2}) == Admission::Accepted);
+    CHECK(f.scheduler.diagnostics().queue.occupancy == 2);
+    CHECK(f.scheduler.hasPendingNotification(subscriber, 1));
+    CHECK(f.dispatch(0, subscriber) == 2);
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, 1));
+    f.checkRecovered();
+}
+
+void pendingNotificationPartialDelivery() {
+    Fixture f;
+    const auto first = f.addConsumer(0, 0);
+    const auto second = f.addConsumer(1, 1);
+    f.notification(1, {}, {first, second});
+    f.freeze();
+
+    CHECK(f.scheduler.publish<TestPayload>(1, TestPayload{1}) == Admission::Accepted);
+    CHECK(f.scheduler.hasPendingNotification(first, 1));
+    CHECK(f.scheduler.hasPendingNotification(second, 1));
+    CHECK(f.dispatch(0, first) == 1);
+    CHECK(!f.scheduler.hasPendingNotification(first, 1));
+    CHECK(f.scheduler.hasPendingNotification(second, 1));
+    CHECK(f.dispatch(1, second) == 1);
+    CHECK(!f.scheduler.hasPendingNotification(first, 1));
+    CHECK(!f.scheduler.hasPendingNotification(second, 1));
+    f.checkRecovered();
+}
+
+void pendingNotificationHandover() {
+    using Access = EventSchedulerHostTestAccess;
+    Fixture f;
+    const auto subscriber = f.addConsumer(0, 0);
+    f.notification(1, {}, {subscriber});
+    f.freeze();
+
+    CHECK(f.scheduler.publish<TestPayload>(1, TestPayload{1}) == Admission::Accepted);
+    Access::Handover handover;
+    CHECK(Access::beginNotificationHandover(f.scheduler, &f.tasks[0], handover));
+    CHECK(f.scheduler.hasPendingNotification(subscriber, 1));
+    CHECK(Access::abortNotificationHandover(f.scheduler, handover));
+    CHECK(f.scheduler.hasPendingNotification(subscriber, 1));
+    CHECK(f.dispatch(0, subscriber) == 1);
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, 1));
+    f.checkRecovered();
+}
+
+void pendingNotificationUncommittedAdmission() {
+    Fixture f;
+    const auto subscriber = f.addConsumer(0, 0);
+    f.notification(1, {}, {subscriber});
+    f.freeze();
+
+    Gate constructing, resume;
+    auto admission = runTask(f.tasks[1], [&] {
+        return f.scheduler.publish<GatedPayload>(1, f.lifetime, 1, &constructing, &resume);
+    });
+    constructing.wait();
+    const auto staged = f.scheduler.diagnostics();
+    const bool pendingWhileReserved = f.scheduler.hasPendingNotification(subscriber, 1);
+    resume.open();
+    CHECK(await(admission) == Admission::Accepted);
+    CHECK(staged.stagedOrdinaryAdmissions == 1 && staged.queue.ordinaryReservations == 1);
+    CHECK(!pendingWhileReserved);
+    CHECK(f.scheduler.hasPendingNotification(subscriber, 1));
+    CHECK(f.dispatch(0, subscriber) == 1);
+    CHECK(!f.scheduler.hasPendingNotification(subscriber, 1));
+    f.checkRecovered();
+}
 } // namespace
 
 int main() {
@@ -2995,7 +3108,10 @@ int main() {
         {"ES17.01", queueAndPayloadAccounting}, {"ES17.02", responseAccounting},
         {"ES17.03", executionAccounting}, {"ES17.04", lifecycleAccounting},
         {"ES18.01", randomizedConcurrentOne}, {"ES18.02", randomizedConcurrentTwo},
-        {"ES19.01-R02", reservedGenerationCapacityR02}, {"ES19.02-R02", generationExhaustionRollbackR02}
+        {"ES19.01-R02", reservedGenerationCapacityR02}, {"ES19.02-R02", generationExhaustionRollbackR02},
+        {"ES20.01", pendingNotificationValidation}, {"ES20.02", pendingNotificationPublication},
+        {"ES20.03", pendingNotificationPartialDelivery}, {"ES20.04", pendingNotificationHandover},
+        {"ES20.05", pendingNotificationUncommittedAdmission}
     };
     unsigned smokeFailures = 0, functionalFailures = 0;
     for (const auto& test : tests) {
@@ -3012,7 +3128,7 @@ int main() {
         }
     }
     std::cout << "ES-INFRA " << (smokeFailures ? "FAIL" : "PASS") << " failures=" << smokeFailures << '\n';
-    std::cout << "ES01-ES19 " << (functionalFailures ? "FAIL" : "PASS")
+    std::cout << "ES01-ES20 " << (functionalFailures ? "FAIL" : "PASS")
               << " failures=" << functionalFailures << '\n';
     return smokeFailures || functionalFailures ? 1 : 0;
 }

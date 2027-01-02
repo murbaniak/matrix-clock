@@ -5,16 +5,16 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include "../events/EventQueue.h"
 #include "../config/DateTimeConfig.h"
 #include "../config/DateTimeRuntimeConfig.h"
 
 class ConfigurationManager;
+class EventScheduler;
 
 class DateTimeService
 {
 public:
-    DateTimeService(EventQueue& eventQueue, const ConfigurationManager& configuration);
+    DateTimeService(EventScheduler& eventScheduler, const ConfigurationManager& configuration);
 
     DateTimeService(const DateTimeService&) = delete;
     DateTimeService& operator=(const DateTimeService&) = delete;
@@ -44,7 +44,7 @@ private:
 
     static constexpr uint32_t PublishIntervalMs = 1000;
 
-    EventQueue& _eventQueue;
+    EventScheduler& _eventScheduler;
     const ConfigurationManager& _configuration;
     uint32_t _revision = 0;
 
